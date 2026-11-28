@@ -1,14 +1,14 @@
 """PI-715: the review gate must be satisfiable by the agents that actually review.
 
-`setup-github.sh --protect` required an approving review on every profile. GitHub
+`setup-github.sh --protect` once required an approving review on every profile. GitHub
 refuses self-approval and the bot reviewers (Copilot, Codex) submit COMMENTED,
 never APPROVED — so on a solo repo `reviewDecision` never left REVIEW_REQUIRED and
 `watch-pr.sh --merge` could only ever merge via `--admin`. A bypass on every PR
 is worse than no gate.
 
-Solo profiles now require zero approvals, and `watch-pr.sh` gates instead on the
-question an agent workflow can answer: has a review landed, and are its comments
-resolved?
+ADR-031 since requires one approval on every profile again (a one-human repo
+approves from a second identity); `watch-pr.sh` still gates on the question an
+agent workflow can answer: has a review landed, and are its comments resolved?
 """
 
 from __future__ import annotations
@@ -29,33 +29,9 @@ def _read(target: Path, name: str) -> str:
     return (target / _SCRIPTS / name).read_text()
 
 
-def test_setup_github_requires_no_approval_only_when_advisory(tmp_target: Path):
-    scaffold(tmp_target, fallback_preset(), fallback_variables())
-    body = _read(tmp_target, "setup-github.sh")
-    # The branch-protection count is enforcement-derived, not a literal 1: zero
-    # only on an explicitly recorded advisory posture (ADR-031).
-    assert "REQUIRED_APPROVALS=0" in body
-    # Hard: at least 1, keeping a stricter live count (#1145 review); behaviour in
-    # tests/admission/integration/test_posture_hardening.py.
-    assert "REQUIRED_APPROVALS=$((LIVE_APPROVALS > 1 ? LIVE_APPROVALS : 1))" in body
-    protection = body.split('cat >"$PROTECTION" <<JSON', 1)[1].split("\nJSON", 1)[0]
-    assert '"required_approving_review_count": $REQUIRED_APPROVALS' in protection
-    assert '"required_approving_review_count": 1' not in protection
-    # The owner-binding ruleset starts at 1 and keeps a stricter live count.
-    assert "RULESET_APPROVALS=1" in body
-    assert '"required_approving_review_count": $RULESET_APPROVALS' in body
-    # Unresolved comments still block the merge, on every profile.
-    assert '"required_conversation_resolution": true' in body
-
-
-def test_setup_github_requires_an_approval_under_hard_enforcement(tmp_target: Path):
-    # ADR-031: keyed on the recorded enforcement, not the profile.
-    scaffold(tmp_target, fallback_preset(), fallback_variables())
-    body = _read(tmp_target, "setup-github.sh")
-    assert 'if [ "$ENFORCEMENT" = "hard" ]; then' in body
-    hard_branch = body.split('if [ "$ENFORCEMENT" = "hard" ]; then', 1)[1][:120]
-    assert "REQUIRED_APPROVALS=$((LIVE_APPROVALS > 1 ? LIVE_APPROVALS : 1))" in hard_branch
-    assert "ENFORCE_ADMINS=true" in hard_branch
+# setup-github.sh's approval counts are exercised against a stubbed gh in
+# tests/admission/integration/test_strict_posture.py and test_posture_hardening.py
+# (ADR-031); the text checks that stood here passed on the pre-change script.
 
 
 def test_monitor_pr_gates_on_reviews_and_unresolved_threads(tmp_target: Path):

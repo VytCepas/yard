@@ -87,15 +87,23 @@ def test_every_row_is_either_checked_here_or_live_only() -> None:
     assert set(_rows()) == _SCAFFOLD_CHECKED | _LIVE_ONLY
 
 
+def _row(row_id: str, detail: object = "") -> str:
+    """Failure message naming the register row a scaffold fell below."""
+    assert row_id in _rows(), f"{row_id} is not a contracts/posture.tsv row"
+    return f"posture row {row_id}: {_rows()[row_id]['requirement']} [{detail}]"
+
+
 def test_config_rows(scaffolds: dict[str, Path]) -> None:
     for language, target in scaffolds.items():
         v = _record(target)
-        assert v["enforcement"] == "hard", language
-        assert not v.get("enforcement_lowered"), language
-        assert not v["lifecycle_off"] and v["lifecycle_tier"] != "none", language
-        assert (target / "renovate.json").is_file(), language
-        assert v[language] == "true" and v["language"] == language, language
-        assert (target / ".github" / "CODEOWNERS").is_file(), language
+        assert v["enforcement"] == "hard", _row("config.enforcement", language)
+        assert not v.get("is_enforcement_lowered"), _row("config.enforcement", language)
+        assert not v["lifecycle_off"], _row("config.lifecycle", language)
+        assert v["lifecycle_tier"] != "none", _row("config.lifecycle", language)
+        assert (target / "renovate.json").is_file(), _row("config.renovate", language)
+        assert v[language] == "true", _row("config.language", language)
+        assert v["language"] == language, _row("config.language", language)
+        assert (target / ".github" / "CODEOWNERS").is_file(), _row("github.codeowners", language)
 
 
 def test_ci_runs_the_lint_and_type_gates(scaffolds: dict[str, Path]) -> None:
@@ -110,15 +118,16 @@ def test_ci_runs_the_lint_and_type_gates(scaffolds: dict[str, Path]) -> None:
     for language, target in scaffolds.items():
         ci = (target / ".github" / "workflows" / "ci.yml").read_text()
         justfile = (target / "justfile").read_text()
-        assert "just typecheck" in ci, language
+        assert "just typecheck" in ci, _row("ci.lint-wired", language)
         for tool in tools[language]:
-            assert tool in ci or ("just lint" in ci and tool in justfile), (language, tool)
+            wired = tool in ci or ("just lint" in ci and tool in justfile)
+            assert wired, _row("ci.lint-wired", f"{language}: {tool}")
 
 
 def test_node_tsconfig(scaffolds: dict[str, Path]) -> None:
     requirement = _rows()["node.tsconfig"]["requirement"]
     m = re.search(r"set (.+?) to true", requirement)
-    assert m
+    assert m, _row("node.tsconfig", "requirement text no longer parses")
     flags = [f.strip() for f in m.group(1).replace(" and ", ", ").split(",") if f.strip()]
     root = scaffolds["node"]
     config = json.loads((root / "tsconfig.json").read_text())
@@ -129,43 +138,54 @@ def test_node_tsconfig(scaffolds: dict[str, Path]) -> None:
             break
         config = json.loads((root / config["extends"]).read_text())
     for flag in flags:
-        assert options.get(flag) is True, flag
-    assert options.get("allowUnreachableCode") is False
+        assert options.get(flag) is True, _row("node.tsconfig", flag)
+    assert options.get("allowUnreachableCode") is False, _row(
+        "node.tsconfig", "allowUnreachableCode"
+    )
 
 
 def test_node_eslint(scaffolds: dict[str, Path]) -> None:
     text = (scaffolds["node"] / "eslint.config.mjs").read_text()
-    for needle in ("strictTypeChecked", "stylisticTypeChecked", "eslint-plugin-security"):
-        assert needle in text, needle
+    # Matched as live config lines, not words: a comment naming a preset does
+    # not apply it (a removed spread survived the word match).
+    for pattern in (
+        r"^\s*\.\.\.tseslint\.configs\.strictTypeChecked,",
+        r"^\s*\.\.\.tseslint\.configs\.stylisticTypeChecked,",
+        r"^import security from \"eslint-plugin-security\";",
+        r"^\s*security\.configs\.recommended,",
+    ):
+        assert re.search(pattern, text, re.MULTILINE), _row("node.eslint", pattern)
 
 
 def test_python_ruff(scaffolds: dict[str, Path]) -> None:
     text = (scaffolds["python"] / "ruff.toml").read_text()
     select = re.search(r"(?ms)^select = \[(.*?)\]", text)
-    assert select
+    assert select, _row("python.ruff", "no select list")
     selected = set(re.findall(r'"([A-Z0-9]+)"', select.group(1)))
     missing = set(_parenthesised(_rows()["python.ruff"]["requirement"])) - selected
-    assert not missing, missing
+    assert not missing, _row("python.ruff", sorted(missing))
 
 
 def test_python_mypy(scaffolds: dict[str, Path]) -> None:
     text = (scaffolds["python"] / "mypy.ini").read_text()
-    assert re.search(r"(?m)^strict = True$", text)
+    assert re.search(r"(?m)^strict = True$", text), _row("python.mypy")
 
 
 def test_go_golangci(scaffolds: dict[str, Path]) -> None:
     text = (scaffolds["go"] / ".golangci.yml").read_text()
     enabled = set(re.findall(r"(?m)^\s+- ([a-z0-9]+)\s*(?:#.*)?$", text))
     missing = set(_parenthesised(_rows()["go.golangci"]["requirement"])) - enabled
-    assert not missing, missing
+    assert not missing, _row("go.golangci", sorted(missing))
 
 
 def test_rust_clippy(scaffolds: dict[str, Path]) -> None:
     target = scaffolds["rust"]
-    assert "just lint" in (target / ".github" / "workflows" / "ci.yml").read_text()
+    ci = (target / ".github" / "workflows" / "ci.yml").read_text()
+    assert "just lint" in ci, _row("rust.clippy", "CI does not run just lint")
     clippy_lines = [
         ln for ln in (target / "justfile").read_text().splitlines() if "cargo clippy" in ln
     ]
-    assert clippy_lines
+    assert clippy_lines, _row("rust.clippy", "no cargo clippy in the justfile")
     for line in clippy_lines:
-        assert "-D warnings" in line and "-D clippy::pedantic" in line, line
+        assert "-D warnings" in line, _row("rust.clippy", line.strip())
+        assert "-D clippy::pedantic" in line, _row("rust.clippy", line.strip())

@@ -356,7 +356,8 @@ class TestIssueMetadataScaffold:
     def test_setup_github_script_created(self):
         script = self.target / ".agents" / "scripts" / "setup-github.sh"
         content = script.read_text()
-        assert "branches/main/protection" in content
+        # Which branch is protected is driven behaviourally (the default branch,
+        # ADR-031): test_posture_hardening.py::test_protection_follows_the_repos_default_branch.
         assert "Copilot code review" in content
         # Bare check-run name GitHub actually reports — not the "Validate PR /"
         # prefixed form, which never matched and left main `blocked` (PI #555).
@@ -674,7 +675,7 @@ exit 2
         cfg = self.target / ".agents" / "config.yaml"
         cfg.write_text(
             cfg.read_text().replace(
-                "enforcement: hard", "enforcement: advisory\n  enforcement_lowered: true", 1
+                "enforcement: hard", "enforcement: advisory\n  is_enforcement_lowered: true", 1
             )
         )
 

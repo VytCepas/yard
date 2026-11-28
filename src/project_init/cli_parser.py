@@ -461,7 +461,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Enforcement posture (ADR-031): hard (default, every profile — branch "
             "protection and an owner-binding ruleset, no admin bypass). advisory "
-            "lowers it and is recorded in .agents/config.yaml (enforcement_lowered) "
+            "lowers it and is recorded in .agents/config.yaml (is_enforcement_lowered) "
             "for a posture checker to report"
         ),
     )

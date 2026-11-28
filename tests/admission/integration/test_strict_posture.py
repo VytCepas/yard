@@ -26,6 +26,7 @@ for a in "$@"; do
   prev="$a"
 done
 case "$*" in
+  *defaultBranchRef*) echo "main" ;;
   *"repo view"*) echo "o/r" ;;
   *) : ;;
 esac
@@ -67,7 +68,7 @@ def test_every_profile_renders_hard_enforcement(tmp_path: Path, profile: str) ->
     target = tmp_path / "p"
     assert _scaffold(target, "--language", "python", "--profile", profile) == 0
     assert _project_field(target, "enforcement") == "hard"
-    assert _project_field(target, "enforcement_lowered") is None
+    assert _project_field(target, "is_enforcement_lowered") is None
     assert _record(target)["enforcement"] == "hard"
 
 
@@ -75,8 +76,8 @@ def test_advisory_only_through_the_explicit_flag_and_recorded(tmp_path: Path) ->
     target = tmp_path / "p"
     assert _scaffold(target, "--language", "python", "--enforcement", "advisory") == 0
     assert _project_field(target, "enforcement") == "advisory"
-    assert _project_field(target, "enforcement_lowered") == "true"
-    assert _record(target)["enforcement_lowered"] == "true"
+    assert _project_field(target, "is_enforcement_lowered") == "true"
+    assert _record(target)["is_enforcement_lowered"] == "true"
 
 
 def _run_setup(target: Path, tmp_path: Path) -> list[str]:
@@ -124,10 +125,15 @@ def test_setup_github_applies_protection_and_ruleset_without_a_flag(tmp_path: Pa
     assert isinstance(reviews, dict)
     assert reviews["required_approving_review_count"] == 1
     assert protection["allow_force_pushes"] is False
+    assert protection["required_conversation_resolution"] is True
 
     ruleset = _input_after(calls, "rulesets")
     assert ruleset["bypass_actors"] == []
     assert ruleset["enforcement"] == "active"
+    rules = ruleset["rules"]
+    assert isinstance(rules, list)
+    (pull_request,) = [r for r in rules if r["type"] == "pull_request"]
+    assert pull_request["parameters"]["required_approving_review_count"] == 1
 
 
 def test_setup_github_keeps_advisory_only_when_recorded(tmp_path: Path) -> None:
@@ -137,6 +143,10 @@ def test_setup_github_keeps_advisory_only_when_recorded(tmp_path: Path) -> None:
 
     protection = _input_after(calls, "branches/main/protection")
     assert protection["enforce_admins"] is False
+    reviews = protection["required_pull_request_reviews"]
+    assert isinstance(reviews, dict)
+    assert reviews["required_approving_review_count"] == 0  # PI-715, only when lowered
+    assert protection["required_conversation_resolution"] is True
     assert not [c for c in calls if "rulesets" in c and "-X" in c]
 
 
@@ -158,16 +168,16 @@ class TestUpgradeRaisesEnforcement:
     def test_an_explicit_lowering_is_kept(self) -> None:
         from project_init.upgrade import _raise_enforcement
 
-        v = _raise_enforcement({"enforcement": "advisory", "enforcement_lowered": "true"})
+        v = _raise_enforcement({"enforcement": "advisory", "is_enforcement_lowered": "true"})
         assert v["enforcement"] == "advisory"
 
     def test_upgrade_flag_sets_and_clears_the_lowering(self) -> None:
         from project_init.upgrade import _raise_enforcement
 
         lowered = _raise_enforcement({"enforcement": "hard"}, "advisory")
-        assert (lowered["enforcement"], lowered["enforcement_lowered"]) == ("advisory", "true")
+        assert (lowered["enforcement"], lowered["is_enforcement_lowered"]) == ("advisory", "true")
         raised = _raise_enforcement(lowered, "hard")
-        assert (raised["enforcement"], raised["enforcement_lowered"]) == ("hard", "")
+        assert (raised["enforcement"], raised["is_enforcement_lowered"]) == ("hard", "")
 
     def test_the_visible_line_follows_the_record(self) -> None:
         from project_init.upgrade import _refresh_enforcement_line
@@ -181,15 +191,15 @@ class TestUpgradeRaisesEnforcement:
 
         text = (
             "project:\n  name: p\n  enforcement: advisory\n"
-            "  enforcement_lowered: true   # set by --enforcement advisory\nlanguage: none\n"
+            "  is_enforcement_lowered: true   # set by --enforcement advisory\nlanguage: none\n"
         )
-        out = _refresh_enforcement_line(text, {"enforcement": "hard", "enforcement_lowered": ""})
-        assert "enforcement_lowered" not in out
+        out = _refresh_enforcement_line(text, {"enforcement": "hard", "is_enforcement_lowered": ""})
+        assert "is_enforcement_lowered" not in out
         assert "  enforcement: hard\n" in out
         kept = _refresh_enforcement_line(
-            text, {"enforcement": "advisory", "enforcement_lowered": "true"}
+            text, {"enforcement": "advisory", "is_enforcement_lowered": "true"}
         )
-        assert "  enforcement_lowered: true" in kept
+        assert "  is_enforcement_lowered: true" in kept
 
 
 class TestLanguageDetection:
@@ -250,3 +260,54 @@ class TestLanguageDetection:
         target = tmp_path / "app"
         assert _scaffold(target) == 0
         assert re.search(r"(?m)^language: none\b", (target / ".agents/config.yaml").read_text())
+
+
+class TestUpgradeEndToEnd:
+    """The two migration-note promises, through run_upgrade / the upgrade CLI."""
+
+    def _legacy_advisory_project(self, tmp_path: Path) -> Path:
+        # A pre-ADR-031 individual-profile scaffold: advisory by default, no marker.
+        from project_init.scaffold import load_preset, scaffold
+        from project_init.upgrade import write_scaffold_record
+        from tests.helpers import make_variables
+
+        target = tmp_path / "p"
+        variables = make_variables(enforcement="advisory", is_enforcement_lowered="")
+        created = scaffold(target, load_preset("obsidian-only"), variables, strict=True)
+        write_scaffold_record(target, "obsidian-only", variables, created)
+        assert _project_field(target, "enforcement") == "advisory"
+        return target
+
+    def test_a_defaulted_advisory_becomes_hard_on_apply(self, tmp_path: Path) -> None:
+        from project_init.upgrade import run_upgrade
+
+        target = self._legacy_advisory_project(tmp_path)
+        assert run_upgrade(target, apply=True, accept_new=["all"]) == 0
+        assert _project_field(target, "enforcement") == "hard"
+        assert _project_field(target, "is_enforcement_lowered") is None
+        assert _record(target)["enforcement"] == "hard"
+
+    def test_upgrade_enforcement_advisory_records_the_lowering(self, tmp_path: Path) -> None:
+        from project_init.subcommands import _upgrade_main
+
+        target = self._legacy_advisory_project(tmp_path)
+        assert (
+            _upgrade_main(
+                [
+                    str(target),
+                    "--apply",
+                    "--force",
+                    "--accept-new",
+                    "all",
+                    "--enforcement",
+                    "advisory",
+                ]
+            )
+            == 0
+        )
+        assert _project_field(target, "enforcement") == "advisory"
+        assert _project_field(target, "is_enforcement_lowered") == "true"
+        assert _record(target)["is_enforcement_lowered"] == "true"
+        # ...and a later plain upgrade keeps it, because it is now recorded.
+        assert _upgrade_main([str(target), "--apply", "--force", "--accept-new", "all"]) == 0
+        assert _project_field(target, "enforcement") == "advisory"

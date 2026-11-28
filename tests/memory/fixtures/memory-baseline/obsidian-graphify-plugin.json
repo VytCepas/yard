@@ -35,7 +35,7 @@
   ".agents/rules/python.md": "8746afb3b5712a43909858c46d339f58153e4ff26c824c36115f6ac39689237f",
   ".agents/rules/rust.md": "f6b0fe59613e22243fb5a28eb3de56f7a596b1d1b82dbc8f9348a6029d15812c",
   ".agents/rules/typescript.md": "1aa0a585241a4995d0bd68275504c21a83517256fd6f146e8b6ab9759e3575eb",
-  ".agents/scripts/README.md": "af1b992e1a91485515050314dce0bdad48bbcfa2550af95b38e668374a08853d",
+  ".agents/scripts/README.md": "90b382ef5467ab5253d6fc66cdbcfc4ca52a96a72276e4464cf4f270b4ee25cf",
   ".agents/scripts/create-issue.sh": "fb322b5dfe9bfc3cfae1d9d941677cc7326993048a41dd00727e521e656e7f2c",
   ".agents/scripts/create-pr-without-issue.sh": "cf73806658f67c63614d94bec80a253ce9879be8e4c16a35aadc1eb11f8b43d2",
   ".agents/scripts/finish-pr.sh": "eaa794835c7958d88466e57972227392d1f85119ff8e1c2fbcd41d8da0b4790e",

@@ -99,7 +99,7 @@ _PLUGIN_VERSION_LINE_RE = re.compile(
 )
 # Same value-only shape for the visible `enforcement:` line (ADR-031).
 _ENFORCEMENT_LINE_RE = re.compile(r"^(\s*enforcement:[ \t]*)[^\s#]*", re.MULTILINE)
-_ENFORCEMENT_LOWERED_LINE_RE = re.compile(r"^[ \t]*enforcement_lowered:.*\n?", re.MULTILINE)
+_ENFORCEMENT_LOWERED_LINE_RE = re.compile(r"^[ \t]*is_enforcement_lowered:.*\n?", re.MULTILINE)
 # A never-clobber sibling: `<file>.new` or `<file>.new.N` (see scaffold._new_sibling).
 _SIBLING_RE = re.compile(r"\.new(\.\d+)?$")
 
@@ -332,7 +332,7 @@ def _overlay_off_defaults() -> dict[str, str]:
         # ADR-031: hard for every profile. A record that predates the field
         # never chose a lower posture, so it gets the default, not advisory.
         "enforcement": "hard",
-        "enforcement_lowered": "",
+        "is_enforcement_lowered": "",
         "no_egress": "",
         "egress_ok": "true",
         # Single trunk: feature PRs target the default branch.
@@ -1586,15 +1586,15 @@ def _raise_enforcement(variables: dict[str, str], explicit: str | None = None) -
 
     Before ADR-031 the individual and standalone profiles recorded
     ``enforcement: advisory`` by default, so a recorded ``advisory`` alone is
-    an omission, not a choice. Only ``enforcement_lowered`` — written by an
+    an omission, not a choice. Only ``is_enforcement_lowered`` — written by an
     explicit ``--enforcement advisory`` (*explicit*, now or on an earlier run)
     — keeps it; an explicit ``hard`` clears it.
     """
     v = dict(variables)
-    v.setdefault("enforcement_lowered", "")
+    v.setdefault("is_enforcement_lowered", "")
     if explicit is not None:
-        v["enforcement_lowered"] = "true" if explicit == "advisory" else ""
-    if v["enforcement_lowered"]:
+        v["is_enforcement_lowered"] = "true" if explicit == "advisory" else ""
+    if v["is_enforcement_lowered"]:
         v["enforcement"] = "advisory"
         return v
     if v.get("enforcement", "hard") != "hard":
@@ -1625,7 +1625,7 @@ def _refresh_enforcement_line(text: str, variables: dict[str, str]) -> str:
     if not block:
         return text
     body = _ENFORCEMENT_LINE_RE.sub(lambda m: f"{m.group(1)}{value}", block.group(1), count=1)
-    if not variables.get("enforcement_lowered"):
+    if not variables.get("is_enforcement_lowered"):
         # An `upgrade --enforcement hard` clears the record; a visible marker
         # left behind would claim a lowering that no longer exists.
         body = _ENFORCEMENT_LOWERED_LINE_RE.sub("", body)
@@ -2675,7 +2675,7 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
     """Entry point for the upgrade subcommand; returns a process exit code.
 
     *enforcement* (``--enforcement``) sets the posture explicitly: ``advisory``
-    records ``enforcement_lowered``, ``hard`` clears it (ADR-031). Omitted, a
+    records ``is_enforcement_lowered``, ``hard`` clears it (ADR-031). Omitted, a
     recorded explicit lowering is kept and anything else becomes ``hard``.
 
     *adopt* (``--adopt-base``) records the current render of those paths as

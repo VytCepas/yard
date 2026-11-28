@@ -24,6 +24,7 @@ _GH_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$CALLS"
 case "$*" in
   *"rulesets --jq"*|*"rulesets"*--jq*) echo "42" ;;          # a baseline ruleset exists
+  *defaultBranchRef*)                  echo "main" ;;
   *"repo view"*)                       echo "o/r" ;;
   *) : ;;
 esac

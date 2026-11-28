@@ -114,9 +114,9 @@ fi
   echo "   up (e.g. PI-761 made the Python matrix run per-PR on the floor version"
   echo "   only, so 'Lint and test (3.12)' and friends stopped being reported)."
   echo ""
-  # --protect is REQUIRED: without it setup-github.sh never touches protection
-  # or the ruleset, so the "remedy" would silently do nothing at all.
-  echo "   Fix: re-run  .agents/scripts/setup-github.sh --protect"
+  # setup-github.sh re-syncs protection and the ruleset on every run (ADR-031);
+  # --protect is no longer needed.
+  echo "   Fix: re-run  .agents/scripts/setup-github.sh"
   echo "   It requires the single 'CI gate' job, which needs: the whole matrix and"
   echo "   the secret scan — so it stays correct across any future matrix change."
 } >&2

@@ -19,8 +19,11 @@ from project_init.__main__ import main
 
 # Logs every call (and any --input body) to $CALLS. FAIL_MATCH (substring) or
 # FAIL_EXACT (whole argv) makes that call fail with $FAIL_MSG on stderr.
-# LIVE_PROTECTION is what the --jq read of live branch protection prints
-# (unset: 404, branch not protected); RULESET_ID is the existing baseline's id.
+# STUB_PROTECTION is what the --jq read of live branch protection prints (unset:
+# 404, branch not protected); STUB_RULESET_ID is the existing baseline's id and
+# STUB_RULESET_APPROVALS its live approval count; STUB_DEFAULT_BRANCH the repo's.
+# STUB_-prefixed because the script's own variables are exported to gh when they
+# share a name with an inherited env var (RULESET_ID="" would blank the stub's).
 _GH_STUB = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CALLS"
 prev=""
@@ -31,11 +34,13 @@ done
 if [ -n "${FAIL_EXACT:-}" ] && [ "$*" = "$FAIL_EXACT" ]; then echo "$FAIL_MSG" >&2; exit 1; fi
 if [ -n "${FAIL_MATCH:-}" ] && [[ "$*" == *"$FAIL_MATCH"* ]]; then echo "$FAIL_MSG" >&2; exit 1; fi
 case "$*" in
+  *defaultBranchRef*) echo "${STUB_DEFAULT_BRANCH:-main}" ;;
   *"repo view"*) echo "o/r" ;;
-  *"branches/main/protection --jq"*)
-    if [ -n "${LIVE_PROTECTION:-}" ]; then printf '%b\n' "$LIVE_PROTECTION"
+  *"/protection --jq"*)
+    if [ -n "${STUB_PROTECTION:-}" ]; then printf '%b\n' "$STUB_PROTECTION"
     else echo "gh: Branch not protected (HTTP 404)" >&2; exit 1; fi ;;
-  *"rulesets --jq"*) if [ -n "${RULESET_ID:-}" ]; then echo "$RULESET_ID"; fi ;;
+  *"rulesets --jq"*) if [ -n "${STUB_RULESET_ID:-}" ]; then echo "$STUB_RULESET_ID"; fi ;;
+  *"rulesets/"*"--jq"*) echo "${STUB_RULESET_APPROVALS:-1}" ;;
 esac
 exit 0
 """
@@ -245,7 +250,7 @@ def test_a_server_error_on_the_rulesets_probe_is_not_called_a_plan_limit(
     proc, _ = _setup(
         project,
         tmp_path,
-        FAIL_EXACT="api repos/o/r/rulesets",
+        FAIL_MATCH="rulesets --jq",
         FAIL_MSG="gh: Server Error (HTTP 502)",
     )
     assert proc.returncode == 1, proc.stdout
@@ -259,7 +264,7 @@ def test_a_plan_without_rulesets_is_named_and_still_fails_hard(
     proc, _ = _setup(
         project,
         tmp_path,
-        FAIL_EXACT="api repos/o/r/rulesets",
+        FAIL_MATCH="rulesets --jq",
         FAIL_MSG=(
             "gh: Upgrade to GitHub Pro or make this repository public to enable this "
             "feature. (HTTP 403)"
@@ -292,32 +297,32 @@ def test_a_clean_run_still_exits_zero(project: Path, tmp_path: Path) -> None:
 def test_advisory_config_refuses_to_lower_live_protection(
     advisory_project: Path, tmp_path: Path
 ) -> None:
-    proc, calls = _setup(advisory_project, tmp_path, LIVE_PROTECTION="true\t1")
+    proc, calls = _setup(advisory_project, tmp_path, STUB_PROTECTION="true\t1")
     assert proc.returncode == 3, proc.stdout + proc.stderr
-    assert "--allow-downgrade" in proc.stderr
+    assert "--allow-lowering" in proc.stderr
     assert not [c for c in calls if "-X" in c], "\n".join(calls)  # nothing written
 
 
 def test_advisory_config_refuses_to_skip_an_existing_ruleset(
     advisory_project: Path, tmp_path: Path
 ) -> None:
-    proc, calls = _setup(advisory_project, tmp_path, RULESET_ID="42")
+    proc, calls = _setup(advisory_project, tmp_path, STUB_RULESET_ID="42")
     assert proc.returncode == 3, proc.stdout + proc.stderr
     assert not [c for c in calls if "-X" in c], "\n".join(calls)
 
 
-def test_allow_downgrade_lowers_only_with_the_recorded_marker(
+def test_allow_lowering_lowers_only_with_the_recorded_marker(
     advisory_project: Path, tmp_path: Path
 ) -> None:
-    proc, calls = _setup(advisory_project, tmp_path, "--allow-downgrade", LIVE_PROTECTION="true\t1")
+    proc, calls = _setup(advisory_project, tmp_path, "--allow-lowering", STUB_PROTECTION="true\t1")
     assert proc.returncode == 0, proc.stderr
     (protection,) = _writes(calls, "branches/main/protection")
     assert protection["enforce_admins"] is False
     assert not [c for c in calls if "rulesets" in c and "-X DELETE" in c]
 
 
-def test_allow_downgrade_without_the_marker_lowers_nothing(project: Path, tmp_path: Path) -> None:
-    proc, calls = _setup(project, tmp_path, "--allow-downgrade", LIVE_PROTECTION="true\t1")
+def test_allow_lowering_without_the_marker_lowers_nothing(project: Path, tmp_path: Path) -> None:
+    proc, calls = _setup(project, tmp_path, "--allow-lowering", STUB_PROTECTION="true\t1")
     assert proc.returncode == 0, proc.stderr
     (protection,) = _writes(calls, "branches/main/protection")
     assert protection["enforce_admins"] is True
@@ -325,7 +330,7 @@ def test_allow_downgrade_without_the_marker_lowers_nothing(project: Path, tmp_pa
 
 
 def test_hard_keeps_a_stricter_live_approval_count(project: Path, tmp_path: Path) -> None:
-    proc, calls = _setup(project, tmp_path, LIVE_PROTECTION="true\t2")
+    proc, calls = _setup(project, tmp_path, STUB_PROTECTION="true\t2")
     assert proc.returncode == 0, proc.stderr
     (protection,) = _writes(calls, "branches/main/protection")
     reviews = protection["required_pull_request_reviews"]
@@ -352,3 +357,73 @@ def test_a_nested_marker_of_another_language_is_named(
     err = capsys.readouterr().err
     assert "frontend/package.json" in err
     assert "go.mod" not in err  # dependency trees are not the project's own code
+
+
+# --- A. a failed read of the live ruleset never writes a lower value -----------
+
+
+def test_a_stricter_live_ruleset_count_is_kept(project: Path, tmp_path: Path) -> None:
+    proc, calls = _setup(project, tmp_path, STUB_RULESET_ID="42", STUB_RULESET_APPROVALS="2")
+    assert proc.returncode == 0, proc.stderr
+    (ruleset,) = _writes(calls, "rulesets/42")
+    rules = ruleset["rules"]
+    assert isinstance(rules, list)
+    (pull_request,) = [r for r in rules if r["type"] == "pull_request"]
+    assert pull_request["parameters"]["required_approving_review_count"] == 2
+
+
+def test_an_unreadable_live_ruleset_stops_the_run_before_any_write(
+    project: Path, tmp_path: Path
+) -> None:
+    proc, calls = _setup(
+        project,
+        tmp_path,
+        STUB_RULESET_ID="42",
+        FAIL_MATCH="rulesets/42 --jq",
+        FAIL_MSG="gh: Bad Gateway (HTTP 502)",
+    )
+    assert proc.returncode == 1, proc.stdout
+    assert "HTTP 502" in proc.stderr
+    assert not [c for c in calls if "-X" in c], "\n".join(calls)
+    assert "updated" not in proc.stdout
+
+
+# --- C. only GitHub's plan-limit wording is called a plan limit ---------------
+
+
+def test_a_server_error_mentioning_a_plan_word_is_not_a_plan_limit(
+    project: Path, tmp_path: Path
+) -> None:
+    proc, _ = _setup(
+        project,
+        tmp_path,
+        FAIL_MATCH="rulesets --jq",
+        FAIL_MSG="gh: Server Error, explanation unavailable (HTTP 500)",
+    )
+    assert proc.returncode == 1, proc.stdout
+    assert "HTTP 500" in proc.stderr
+    assert "plan has no rulesets" not in proc.stderr
+
+
+# --- D. under hard, protection and ruleset bind the same (default) branch ------
+
+
+def test_hard_refuses_a_non_default_branch(project: Path, tmp_path: Path) -> None:
+    proc, calls = _setup(project, tmp_path, "develop")
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "default branch (main)" in proc.stderr
+    assert not [c for c in calls if "-X" in c], "\n".join(calls)
+
+
+def test_protection_follows_the_repos_default_branch(project: Path, tmp_path: Path) -> None:
+    proc, calls = _setup(project, tmp_path, STUB_DEFAULT_BRANCH="trunk")
+    assert proc.returncode == 0, proc.stderr
+    assert _writes(calls, "branches/trunk/protection")
+    assert not _writes(calls, "branches/main/protection")
+
+
+def test_advisory_may_protect_another_branch(advisory_project: Path, tmp_path: Path) -> None:
+    # No ruleset under advisory, so there is no second layer to split from.
+    proc, calls = _setup(advisory_project, tmp_path, "develop")
+    assert proc.returncode == 0, proc.stderr
+    assert _writes(calls, "branches/develop/protection")

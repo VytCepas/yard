@@ -42,7 +42,7 @@ class TestProfileBundles:
         v = _vars("individual")
         assert v["profile"] == "individual"
         assert v["enforcement"] == "hard"
-        assert v["enforcement_lowered"] == ""
+        assert v["is_enforcement_lowered"] == ""
         assert v["plugin_mode"] == "true"
         assert v["no_plugin"] == ""
 
@@ -50,7 +50,7 @@ class TestProfileBundles:
         v = _vars("standalone")
         assert v["profile"] == "standalone"
         assert v["enforcement"] == "hard"
-        assert v["enforcement_lowered"] == ""
+        assert v["is_enforcement_lowered"] == ""
         assert v["plugin_mode"] == ""
         assert v["no_plugin"] == "true"
 

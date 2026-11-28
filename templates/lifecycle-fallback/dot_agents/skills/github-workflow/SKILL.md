@@ -29,7 +29,7 @@ Types: `feat` `fix` `chore` `docs` `test`
 You (the agent) work on **feature/PR branches only — never push or commit to the production ref (`main`)**. On any auto-deploy platform, write access to the production branch *is* production-deploy access. This is enforced two ways:
 
 - **Fast-feedback (in-repo):** the command guard blocks `git push main`/`master`, `gh pr merge`, and `gh api .../merge` — but a hook is editable, so treat it as a guard rail, not the boundary.
-- **The real boundary (server-side), tiered by profile (ADR-013):** run `.agents/scripts/setup-github.sh --protect` once with admin rights. For the **`org`** profile it installs rulesets with an *empty bypass list* (plus GitHub Environment reviewers for services) — a **hard** boundary no agent can edit or bypass. For **`individual`/`standalone`** it installs classic branch protection that is **advisory** (`enforce_admins=false`, so an admin-capable token can override it) — useful, but not a hard production gate; move to the `org` profile (or add a second human approver / Environment reviewer) when you need one.
+- **The real boundary (server-side), the same for every profile (ADR-031):** run `.agents/scripts/setup-github.sh` once with admin rights. It installs branch protection (`enforce_admins=true`, one approving review) and a ruleset with an *empty bypass list* (plus GitHub Environment reviewers for services on `org`) — a **hard** boundary no agent can edit or bypass, and no admin can merge past. A repo with one human approves from a second identity (an agent's App authors the PR). Only a posture lowered explicitly (`is_enforcement_lowered: true` in `.agents/config.yaml`) gets the advisory variant (`enforce_admins=false`, no ruleset).
 
 ## Standard lifecycle
 
@@ -85,7 +85,7 @@ force-merge path above) is refused. GitHub refuses self-approval and bot reviewe
 only ever COMMENT, so a repo with one human needs a second identity: the PR is
 authored by an agent's GitHub App identity and the human approves it. Unresolved
 comments open a review cycle (exit 2). Only a posture lowered explicitly
-(`enforcement_lowered: true` in `.agents/config.yaml`) keeps the old zero-approval,
+(`is_enforcement_lowered: true` in `.agents/config.yaml`) keeps the old zero-approval,
 admin-merge path (PI-715).
 
 **Before applying any comment:** read the current file state. Check whether the

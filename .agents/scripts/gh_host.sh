@@ -70,7 +70,7 @@ gh_profile() {
 }
 
 # Enforcement posture (ADR-031): hard for every profile. advisory only when
-# config.yaml records BOTH `enforcement: advisory` and `enforcement_lowered: true`
+# config.yaml records BOTH `enforcement: advisory` and `is_enforcement_lowered: true`
 # — the pair only an explicit --enforcement advisory writes. A bare advisory line
 # is the pre-ADR-031 default, not a choice, and reads as hard; so do absent,
 # unreadable or anything else. Anchored on this file's location like gh_profile.
@@ -79,7 +79,7 @@ gh_enforcement() {
   cfg="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../config.yaml"
   if [ -f "$cfg" ]; then
     enf=$(sed -nE 's/^[[:space:]]*enforcement:[[:space:]]*([a-z]+).*/\1/p' "$cfg" | head -1)
-    lowered=$(sed -nE 's/^[[:space:]]*enforcement_lowered:[[:space:]]*([a-z]+).*/\1/p' "$cfg" | head -1)
+    lowered=$(sed -nE 's/^[[:space:]]*is_enforcement_lowered:[[:space:]]*([a-z]+).*/\1/p' "$cfg" | head -1)
   fi
   if [ "$enf" = "advisory" ] && [ "$lowered" = "true" ]; then
     printf 'advisory\n'

@@ -126,7 +126,7 @@ class ScaffoldInputs:
     bootstrap: bool = False
     # Enforcement posture (ADR-031, superseding ADR-013 §5): "hard" for every
     # profile. "advisory" only from an explicit --enforcement advisory, which is
-    # recorded (enforcement_lowered) so a posture checker sees it.
+    # recorded (is_enforcement_lowered) so a posture checker sees it.
     enforcement: str = "hard"
 
 
@@ -848,11 +848,11 @@ def _build_variables(
         # multi_model. A flag-only overlay (no preset var in v1).
         "observability": "true" if inputs.observability else "",
         # Distribution profile (ADR-013, #247): recorded + drives delivery.
-        # Enforcement is hard for every profile (ADR-031); enforcement_lowered
+        # Enforcement is hard for every profile (ADR-031); is_enforcement_lowered
         # records an explicit --enforcement advisory so it is never by omission.
         "profile": inputs.profile,
         "enforcement": _profile_enforcement(inputs.profile, inputs.enforcement),
-        "enforcement_lowered": "true" if inputs.enforcement == "advisory" else "",
+        "is_enforcement_lowered": "true" if inputs.enforcement == "advisory" else "",
         # Single trunk: feature PRs target 'main'. Pinned to 'main' (not the live
         # default branch) so the rendered workflows and gh_host's base_branch()
         # agree. Templates that key off the trunk (ci.yml, validate-pr.yml,

@@ -35,8 +35,8 @@ project:
   project_init_plugin_version: {{project_init_plugin_version}}  # plugin payload version (ADR-010)
   profile: {{profile}}     # individual | standalone | org — distribution profile (ADR-013)
   enforcement: {{enforcement}}      # hard (every profile, ADR-031) | advisory — only via an explicit --enforcement advisory
-{{#if enforcement_lowered}}  enforcement_lowered: true   # set by --enforcement advisory; a posture checker reports it (yard contracts/posture.tsv, row config.enforcement)
-{{/if enforcement_lowered}}  project_init_host: {{project_init_host}}  # upstream GitHub host (github.com | *.ghe.com | GHES) — #255/#259
+{{#if is_enforcement_lowered}}  is_enforcement_lowered: true   # set by --enforcement advisory; a posture checker reports it (yard contracts/posture.tsv, row config.enforcement)
+{{/if is_enforcement_lowered}}  project_init_host: {{project_init_host}}  # upstream GitHub host (github.com | *.ghe.com | GHES) — #255/#259
   project_key: ""          # e.g. "PI" → branches use feat/PI-42-slug, PR titles use feat(PI-42):
   github_project_number: 1 # numeric GitHub Project V2 board number{{#if lifecycle}} — single source of truth read by board-automation.yml, create-issue.sh, and setup-github.sh (#556){{/if lifecycle}}
 {{#if lifecycle}}  review_cycles: {{review_cycles}}       # review-fix passes watch-pr.sh runs before it stops asking (#714); 0 = no review control, merge on green CI. Override per-run with PI_REVIEW_CYCLES.

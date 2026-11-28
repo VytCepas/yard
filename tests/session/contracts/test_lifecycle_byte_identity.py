@@ -134,6 +134,7 @@ review. Deliberate content change, not move-drift — only the
 after verifying every other file still matched.
 The same PI-715 change reworded the `github-workflow` SKILL.md (`--no-review` is no longer the routine merge path); its hash was re-pinned in the no_plugin combos only, where the skill ships as a file rather than through the plugin.
 ADR-031 (#1144) reworded the same SKILL.md again (hard enforcement for every profile: one approval, no admin bypass); its hash was re-pinned in the no_plugin combos only, after verifying every other file still matched.
+The same change reworded `.agents/scripts/README.md`'s `setup-github.sh` line (protection is applied by default, no `--protect`); its hash was re-pinned across all four combos, after verifying every other file still matched.
 
 Exception (PI-687): `agents/explore.md` gained a four-step orientation contract —
 read CODE_MAP/MEMORY/CAPABILITIES first to pick targets, verify every specific

@@ -26,7 +26,7 @@ Scaffolded with [project-init]({{project_init_url}}) on {{created_date}}.
 {{#if lifecycle}}| Command | `/request-review` | mark PR ready for review, optional agent review |
 | Script | `create-issue.sh <type> "desc"` | create typed issue, prints issue number |
 | Script | `create-pr-without-issue.sh <type> "desc"` | branch + push + draft PR without an issue |
-| Script | `setup-github.sh [branch] [--protect]` | provision board fields and review settings; `--protect` applies baseline branch protection |
+| Script | `setup-github.sh [branch]` | provision board fields and review settings, and apply branch protection plus the owner-binding ruleset (hard by default, ADR-031) |
 | Script | `start-issue.sh <n> <type>` | branch + draft PR |
 | Script | `promote-review.sh` | mark PR ready (board card moves automatically) |
 | Script | `watch-pr.sh <n> [--merge]` | wait for CI; --merge squash-merges when clean |
@@ -104,7 +104,7 @@ Without GitHub-native auto-merge, `watch-pr.sh --merge` still works by merging e
 Run the scaffolded setup helper after creating the repository:
 
 ```bash
-.agents/scripts/setup-github.sh --protect
+.agents/scripts/setup-github.sh
 ```
 
 It attempts to configure branch protection, required checks, conversation resolution, and Copilot code review. If GitHub does not expose a setting through the API or your token lacks permission, it prints the manual setup step.
@@ -164,7 +164,7 @@ git add … && git commit -m "fix(<KEY>-<n>): Fix failing tests"
 .agents/scripts/create-issue.sh <type> "description" --priority high --area docs --size S --acceptance "Done when ..."  # new issue → prints issue number
 .agents/scripts/start-issue.sh <n> <type>             # branch + draft PR
 .agents/scripts/create-pr-without-issue.sh fix "description" # no-issue branch + draft PR
-.agents/scripts/setup-github.sh --protect            # one-time governance setup + branch protection
+.agents/scripts/setup-github.sh                      # governance setup + branch protection + ruleset (re-run to re-sync)
 .agents/scripts/promote-review.sh                     # mark PR ready for review
 .agents/scripts/watch-pr.sh <n> --merge             # wait for CI, merge when clean
 .agents/scripts/finish-pr.sh <n>                      # push, ready, monitor, merge

@@ -94,7 +94,7 @@ def _upgrade_main(argv: list[str]) -> int:
         help=(
             "Set the enforcement posture on this upgrade (ADR-031). Omitted: hard, "
             "unless an earlier explicit --enforcement advisory is recorded. "
-            "advisory records enforcement_lowered in .agents/config.yaml"
+            "advisory records is_enforcement_lowered in .agents/config.yaml"
         ),
     )
     p.add_argument(

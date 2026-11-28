@@ -12,7 +12,7 @@ status: unreviewed
 project-init's guardrails are **hybrid** (ADR-007): only some bind server-side.
 Since ADR-031 the *hard* layer binds by default for **every** profile; it is
 lowered only by an explicit `--enforcement advisory`, recorded as
-`enforcement_lowered: true` in `.agents/config.yaml`.
+`is_enforcement_lowered: true` in `.agents/config.yaml`.
 
 ## Classification
 

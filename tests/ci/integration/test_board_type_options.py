@@ -70,7 +70,7 @@ if query and "organization(login" in query:
     print(json.dumps({"data": {"organization": None}, "errors": [{"type": "NOT_FOUND"}]}))
     sys.exit(1)
 if args[:2] == ["repo", "view"]:
-    resp = {"nameWithOwner": "o/r"}
+    resp = {"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}}
 elif body is not None and "variables" in body:  # a GraphQL field update
     resp = canned("update.json")
     if resp is None:  # echo back: every option sent keeps its id, new ones get one

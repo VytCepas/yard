@@ -53,21 +53,25 @@ node lint, type and CI checks were scaffolded.
    `--protect`. `--protect` is still accepted and changes nothing.
 3. **A lower posture is explicit and recorded, never by omission.** The only
    route is `--enforcement advisory` (at scaffold, or on `upgrade`), which
-   records `enforcement: advisory` plus `enforcement_lowered: true` in
+   records `enforcement: advisory` plus `is_enforcement_lowered: true` in
    `.agents/config.yaml` and the scaffold record. The scripts read the visible
    lines and are advisory only when both are present; a bare `advisory` line
    (the old default), an absent line, anything else reads as `hard`. An upgrade raises a recorded `advisory` that carries no
-   `enforcement_lowered` to `hard`, because before this decision `advisory` was
+   `is_enforcement_lowered` to `hard`, because before this decision `advisory` was
    the default, not a choice.
 4. **`setup-github.sh` never lowers live protection, and fails loudly.** It
    reads the live branch protection and ruleset first, because the config comes
    from whichever checkout runs it: a stricter live approval count is kept, and
    an advisory config that would drop `enforce_admins`, approvals or the
-   existing ruleset is refused (exit 3) unless `--allow-downgrade` is passed —
+   existing ruleset is refused (exit 3) unless `--allow-lowering` is passed —
    which takes effect only with the recorded marker and never deletes the
-   ruleset. A protection layer GitHub did not accept ends the run non-zero with
-   GitHub's own error; a plan without rulesets is named as that only when GitHub
-   says so.
+   ruleset. A live state it cannot read (protection, the ruleset list or the
+   ruleset itself) stops the run before any write, so a lower value is never
+   written blind. A protection layer GitHub did not accept ends the run non-zero
+   with GitHub's own error; a plan without rulesets is named as that only when
+   GitHub's message says so. Under hard enforcement the branch argument must be
+   the default branch (exit 2 otherwise): the ruleset binds `~DEFAULT_BRANCH`, so
+   protecting another branch would put the two layers on different branches.
 5. **Admin-merge is refused under hard enforcement.** `watch-pr.sh` refuses
    every admin path (`--admin`, `--no-review`, exhausted review cycles) unless
    the posture was lowered explicitly.

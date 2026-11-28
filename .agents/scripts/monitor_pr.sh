@@ -9,10 +9,10 @@
 # --merge: squash-merge and delete branch automatically when all checks pass.
 # --review-cycle N: current review fix cycle count (0-based, default 0).
 #   When N >= MAX_REVIEW_CYCLES and review/decision is still failing or pending,
-#   force-merges with --admin.
-# --no-review: skip all review waiting and admin-merge after CI passes.
-#   Use ONLY for solo-dev PRs where no human reviewer will ever respond.
-#   Do NOT use to avoid addressing legitimate review feedback.
+#   it reaches for an --admin merge — refused under hard enforcement (below).
+# --no-review: skip all review waiting; a PR the rules still block goes to an
+#   --admin merge, refused under hard enforcement. Do NOT use it to avoid
+#   addressing legitimate review feedback.
 # --admin: allow an admin override when the PR is BLOCKED by branch protection
 #   AFTER the review gate passed (e.g. an unresolved conversation). Without it,
 #   a post-review BLOCKED state fails with guidance instead of silently
@@ -26,12 +26,14 @@
 #   2. Exit 2 -> review comments printed -> read and address them, push
 #   3. Re-run with --review-cycle 1
 #   4. Exit 2 again -> address remaining comments, push
-#   5. Re-run with --review-cycle 2 -> admin-merge fires if still blocked
+#   5. Re-run with --review-cycle 2 -> if still blocked: under hard enforcement
+#      it stops (exit 1) — get the approval and resolve the threads; only an
+#      explicitly lowered posture admin-merges here.
 #
 # Review cycle policy:
-#   Two fix cycles are required before admin-merge is allowed. This ensures
-#   review feedback (including Copilot comments) is read and addressed at
-#   least once before force-merging.
+#   Two fix cycles are required before an admin-merge is even attempted, so
+#   review feedback (including Copilot comments) is read and addressed at least
+#   once.
 #
 # Ignored (informational) checks — PI-837:
 #   `monitor_ignore_checks` in .agents/config.yaml (single-line JSON array of
@@ -877,7 +879,7 @@ if [ "$MODE" = "--merge" ]; then
   elif [ "$MERGE_STATE" = "BLOCKED" ]; then
     # The review gate already passed to reach here, so BLOCKED means a DIFFERENT
     # branch-protection rule is unmet — most often an unresolved review thread
-    # (required_conversation_resolution, which setup_github.sh --protect itself
+    # (required_conversation_resolution, which setup_github.sh itself
     # provisions). Auto-admin-merging past it on cycle 0 silently defeats the
     # protection this very tool set up, so it now requires an explicit --admin
     # opt-in (2026-07 review).
