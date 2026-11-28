@@ -539,6 +539,57 @@ def detect_languages(target: Path) -> dict[str, list[str]]:
     return found
 
 
+# Directories a nested-marker search never enters: dependency, build, VCS and
+# agent trees hold other projects' markers, not this repo's own code.
+_NESTED_SKIP = frozenset(
+    {
+        ".git",
+        ".agents",
+        ".claude",
+        ".venv",
+        "venv",
+        "node_modules",
+        "vendor",
+        "target",
+        "dist",
+        "build",
+        "__pycache__",
+        ".tox",
+        ".mypy_cache",
+        ".ruff_cache",
+    }
+)
+_NESTED_DEPTH = 3
+
+
+def detect_nested_languages(target: Path) -> dict[str, list[str]]:
+    """Return ``{language: [relative marker path, ...]}`` for markers BELOW *target*'s root.
+
+    Up to three directory levels down, skipping dependency/build/VCS trees. A
+    root-level marker is :func:`detect_languages`' business, not this one's.
+    """
+    found: dict[str, list[str]] = {}
+    if not target.is_dir():
+        return found
+    by_name = {m: lang for lang, markers in LANGUAGE_MARKERS.items() for m in markers}
+    frontier = [p for p in sorted(target.iterdir()) if p.is_dir() and p.name not in _NESTED_SKIP]
+    for _depth in range(_NESTED_DEPTH):
+        nxt: list[Path] = []
+        for d in frontier:
+            try:
+                entries = sorted(d.iterdir())
+            except OSError:
+                continue
+            for e in entries:
+                if e.is_dir():
+                    if e.name not in _NESTED_SKIP and not e.is_symlink():
+                        nxt.append(e)
+                elif e.name in by_name:
+                    found.setdefault(by_name[e.name], []).append(e.relative_to(target).as_posix())
+        frontier = nxt
+    return found
+
+
 _LANGUAGE_COMMANDS: dict[str, tuple[str, str, str, str]] = {
     "python": (
         "uv run ruff check .",

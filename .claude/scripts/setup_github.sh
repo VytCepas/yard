@@ -6,10 +6,20 @@
 #   repository ruleset to the default branch, by default (ADR-031): require CI
 #   green, one approving review, resolved threads; block force-push and
 #   deletion; no admin bypass. Idempotent: both are update-or-replace.
-#   The posture is read from .agents/config.yaml `enforcement:` — hard unless
-#   an explicit `--enforcement advisory` was recorded, which keeps classic
-#   protection with the admin escape and no ruleset.
-#   --protect  accepted for compatibility; protection is the default now.
+#   The posture is read from .agents/config.yaml — hard unless an explicit
+#   `--enforcement advisory` was recorded (`enforcement: advisory` AND
+#   `enforcement_lowered: true`), which keeps classic protection with the admin
+#   escape and no ruleset.
+#   It never LOWERS live protection: the live branch protection and ruleset are
+#   read first, a stricter live approval count is kept, and an advisory config
+#   that would drop enforce_admins, approvals or an existing ruleset is refused
+#   (exit 3) — the config comes from whichever checkout runs this, so a branch
+#   could otherwise downgrade the live repo.
+#   Exit 1 when any protection layer was not applied, naming GitHub's error.
+#   --protect          accepted for compatibility; protection is the default now.
+#   --allow-downgrade  with a recorded advisory posture only: lower live
+#                      protection deliberately (the ruleset is left in place,
+#                      never deleted).
 #
 # Requires: gh and admin permission on the repository.
 
@@ -32,9 +42,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/gh_host.sh"
 
 BRANCH="main"
+ALLOW_DOWNGRADE=0
 for arg in "$@"; do
   case "$arg" in
   --protect) ;; # the default now (ADR-031); accepted so old callers keep working
+  --allow-downgrade) ALLOW_DOWNGRADE=1 ;;
   --*)
     echo "Unknown option: $arg" >&2
     exit 1
@@ -65,19 +77,57 @@ if [ "$ENFORCEMENT" = "advisory" ]; then
   echo "NOTE: enforcement is advisory because it was lowered explicitly (enforcement_lowered); a posture check reports it."
 fi
 
+# A protection layer that was not applied is a failure, not a warning: the run
+# ends non-zero and names GitHub's own error (stderr of the failing call).
+GH_ERR=$(mktemp)
+PROTECTION=$(mktemp)
+RULESET=$(mktemp)
+trap 'rm -f "$GH_ERR" "$PROTECTION" "$RULESET"' EXIT
+FAILED_LAYERS=""
+layer_failed() {
+  echo "ERROR: $1 was not applied: $(tr '\n' ' ' <"$GH_ERR")" >&2
+  FAILED_LAYERS="$FAILED_LAYERS $2"
+}
+
+# --- read the live state first: this script never lowers it -----------------
+LIVE_ADMINS=false
+LIVE_APPROVALS=0
+if LIVE=$(gh api "repos/$OWNER/$NAME/branches/$BRANCH/protection" \
+  --jq '[.enforce_admins.enabled, (.required_pull_request_reviews.required_approving_review_count // 0)] | @tsv' 2>"$GH_ERR"); then
+  LIVE_ADMINS=$(printf '%s\n' "$LIVE" | cut -f1)
+  LIVE_APPROVALS=$(printf '%s\n' "$LIVE" | cut -f2)
+elif ! grep -q "HTTP 404" "$GH_ERR"; then
+  # Unreadable (403, 5xx, network): we cannot prove a write would not lower it.
+  echo "ERROR: cannot read live branch protection for $BRANCH: $(tr '\n' ' ' <"$GH_ERR")" >&2
+  exit 1
+fi
+case "$LIVE_APPROVALS" in '' | *[!0-9]*) LIVE_APPROVALS=0 ;; esac
+RULESET_ID=$(gh api "repos/$OWNER/$NAME/rulesets" \
+  --jq '.[]? | select(.name == "project-init-baseline") | .id' 2>/dev/null | head -1 || true)
+
+if [ "$ENFORCEMENT" = "advisory" ] && [ "$ALLOW_DOWNGRADE" != 1 ]; then
+  if [ "$LIVE_ADMINS" = "true" ] || [ "$LIVE_APPROVALS" -gt 0 ] || [ -n "$RULESET_ID" ]; then
+    echo "ERROR: refusing to lower live protection on $BRANCH (enforce_admins=$LIVE_ADMINS," >&2
+    echo "  approvals=$LIVE_APPROVALS, baseline ruleset=${RULESET_ID:-none}): this checkout's" >&2
+    echo "  .agents/config.yaml records advisory enforcement. Nothing was changed." >&2
+    echo "  Re-run with --allow-downgrade to lower it deliberately (ADR-031)." >&2
+    exit 3
+  fi
+fi
+if [ "$ALLOW_DOWNGRADE" = 1 ] && [ "$ENFORCEMENT" = "hard" ]; then
+  echo "NOTE: --allow-downgrade ignored — enforcement is hard (no recorded enforcement_lowered)."
+fi
+
 # Repo merge policy: squash-only + delete-branch-on-merge. Squash keeps history
 # linear (one commit per PR) and reuses the PR title (ADR-006); deleting the head
 # branch on merge keeps the branch list clean.
 if gh api "repos/$OWNER/$NAME" -X PATCH \
   -F allow_squash_merge=true -F allow_merge_commit=false \
-  -F allow_rebase_merge=false -F delete_branch_on_merge=true >/dev/null 2>&1; then
+  -F allow_rebase_merge=false -F delete_branch_on_merge=true >/dev/null 2>"$GH_ERR"; then
   echo "Repo merge policy: squash-only + delete-branch-on-merge"
 else
-  echo "WARNING: could not set repo merge policy (admin permission?)." >&2
+  layer_failed "the repo merge policy" merge-policy
 fi
-
-PROTECTION=$(mktemp)
-trap 'rm -f "$PROTECTION"' EXIT
 
 # Contexts must match the bare check-run names GitHub reports — NOT
 # "<workflow> / <job name>" (PI #555). Two traps avoided here:
@@ -96,8 +146,9 @@ trap 'rm -f "$PROTECTION"' EXIT
 # App identity and the human approves it. PI-715's zero-approval default
 # survives only under an explicitly recorded advisory posture, where the admin
 # escape is the point. required_conversation_resolution stays on either way.
+# A stricter live approval count is kept, never lowered to the baseline's 1.
 if [ "$ENFORCEMENT" = "hard" ]; then
-  REQUIRED_APPROVALS=1
+  REQUIRED_APPROVALS=$((LIVE_APPROVALS > 1 ? LIVE_APPROVALS : 1))
   ENFORCE_ADMINS=true
 else
   REQUIRED_APPROVALS=0
@@ -126,23 +177,34 @@ cat >"$PROTECTION" <<JSON
 }
 JSON
 
-if gh api "repos/$OWNER/$NAME/branches/$BRANCH/protection" -X PUT --input "$PROTECTION" >/dev/null; then
+if gh api "repos/$OWNER/$NAME/branches/$BRANCH/protection" -X PUT --input "$PROTECTION" >/dev/null 2>"$GH_ERR"; then
   echo "Branch protection applied to $BRANCH"
 else
-  echo "WARNING: could not apply branch protection. Check admin permissions and repository plan." >&2
+  layer_failed "branch protection on $BRANCH" branch-protection
 fi
 
 # Repository ruleset (#251, ADR-031): the hard enforcement layer, for every
 # profile. A ruleset with an empty bypass_actors binds *everyone*
 # (owners/admins included), so it cannot be admin-bypassed. Forks do NOT
 # inherit branch/tag rulesets, so it is applied directly to this repo.
-# Feature-probe first and warn (never fail) without rulesets.
+# The probe's error is kept: only GitHub saying the plan lacks rulesets is
+# reported as that; any other failure (403, 5xx, network) is named as itself.
 if [ "$ENFORCEMENT" != "hard" ]; then
-  echo "Enforcement is advisory (recorded explicitly) — no owner-binding ruleset."
-elif gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1; then
-  RULESET=$(mktemp)
-  trap 'rm -f "$PROTECTION" "$RULESET"' EXIT
-  cat >"$RULESET" <<'RULESET_JSON'
+  if [ -n "$RULESET_ID" ]; then
+    echo "Enforcement is advisory (--allow-downgrade) — existing ruleset $RULESET_ID left in place, not deleted."
+  else
+    echo "Enforcement is advisory (recorded explicitly) — no owner-binding ruleset."
+  fi
+elif gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>"$GH_ERR"; then
+  # Keep a stricter approval count an owner set on the live ruleset.
+  RULESET_APPROVALS=1
+  if [ -n "$RULESET_ID" ]; then
+    LIVE_RULESET_APPROVALS=$(gh api "repos/$OWNER/$NAME/rulesets/$RULESET_ID" \
+      --jq '[.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count] | max // 0' 2>/dev/null || true)
+    case "$LIVE_RULESET_APPROVALS" in '' | *[!0-9]*) LIVE_RULESET_APPROVALS=0 ;; esac
+    [ "$LIVE_RULESET_APPROVALS" -gt 1 ] && RULESET_APPROVALS=$LIVE_RULESET_APPROVALS
+  fi
+  cat >"$RULESET" <<RULESET_JSON
 {
   "name": "project-init-baseline",
   "target": "branch",
@@ -152,7 +214,7 @@ elif gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1; then
     { "type": "non_fast_forward" },
     { "type": "deletion" },
     { "type": "pull_request", "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": $RULESET_APPROVALS,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
         "require_last_push_approval": false,
@@ -171,21 +233,22 @@ RULESET_JSON
   # blocking every PR, and re-running this script — the remedy every diagnostic
   # points at — changed nothing (PI-825). Idempotence is the whole point of a
   # setup script you are told to re-run.
-  RULESET_ID=$(gh api "repos/$OWNER/$NAME/rulesets" \
-    --jq '.[]? | select(.name == "project-init-baseline") | .id' 2>/dev/null | head -1)
   if [ -n "$RULESET_ID" ]; then
-    if gh api "repos/$OWNER/$NAME/rulesets/$RULESET_ID" -X PUT --input "$RULESET" >/dev/null 2>&1; then
+    if gh api "repos/$OWNER/$NAME/rulesets/$RULESET_ID" -X PUT --input "$RULESET" >/dev/null 2>"$GH_ERR"; then
       echo "Repository ruleset 'project-init-baseline' updated (id $RULESET_ID) — required checks re-synced"
     else
-      echo "WARNING: could not update the existing repository ruleset (plan/permission insufficient)." >&2
+      layer_failed "the repository ruleset update (id $RULESET_ID)" ruleset
     fi
-  elif gh api "repos/$OWNER/$NAME/rulesets" -X POST --input "$RULESET" >/dev/null 2>&1; then
+  elif gh api "repos/$OWNER/$NAME/rulesets" -X POST --input "$RULESET" >/dev/null 2>"$GH_ERR"; then
     echo "Repository ruleset 'project-init-baseline' applied (binds everyone — empty bypass)"
   else
-    echo "WARNING: could not create the repository ruleset (plan/permission insufficient)." >&2
+    layer_failed "the repository ruleset" ruleset
   fi
+elif grep -qiE "upgrade to github|not available|not enabled for this|plan" "$GH_ERR"; then
+  echo "ERROR: this repository's plan has no rulesets, so the owner-binding layer is missing: $(tr '\n' ' ' <"$GH_ERR")" >&2
+  FAILED_LAYERS="$FAILED_LAYERS ruleset"
 else
-  echo "Rulesets API unavailable on this host/plan — relying on branch protection only." >&2
+  layer_failed "the repository ruleset (rulesets API probe failed)" ruleset
 fi
 
 if gh api "repos/$OWNER/$NAME/code-review-settings" -X PUT -f copilot_code_review_enabled=true >/dev/null 2>&1; then
@@ -456,4 +519,9 @@ else
         ]
       }) { projectV2Field { ... on ProjectV2SingleSelectField { id } } }
     }" "$TYPE_OPTIONS"
+fi
+
+if [ -n "$FAILED_LAYERS" ]; then
+  echo "ERROR: protection not fully applied (enforcement: $ENFORCEMENT) — failed:$FAILED_LAYERS. Fix the error above and re-run." >&2
+  exit 1
 fi

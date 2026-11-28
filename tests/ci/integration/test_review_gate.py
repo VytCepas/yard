@@ -35,12 +35,15 @@ def test_setup_github_requires_no_approval_only_when_advisory(tmp_target: Path):
     # The branch-protection count is enforcement-derived, not a literal 1: zero
     # only on an explicitly recorded advisory posture (ADR-031).
     assert "REQUIRED_APPROVALS=0" in body
-    assert "REQUIRED_APPROVALS=1" in body
+    # Hard: at least 1, keeping a stricter live count (#1145 review); behaviour in
+    # tests/admission/integration/test_posture_hardening.py.
+    assert "REQUIRED_APPROVALS=$((LIVE_APPROVALS > 1 ? LIVE_APPROVALS : 1))" in body
     protection = body.split('cat >"$PROTECTION" <<JSON', 1)[1].split("\nJSON", 1)[0]
     assert '"required_approving_review_count": $REQUIRED_APPROVALS' in protection
     assert '"required_approving_review_count": 1' not in protection
-    # The owner-binding ruleset keeps its own literal 1 (ADR-031: every profile).
-    assert '"required_approving_review_count": 1' in body
+    # The owner-binding ruleset starts at 1 and keeps a stricter live count.
+    assert "RULESET_APPROVALS=1" in body
+    assert '"required_approving_review_count": $RULESET_APPROVALS' in body
     # Unresolved comments still block the merge, on every profile.
     assert '"required_conversation_resolution": true' in body
 
@@ -51,7 +54,7 @@ def test_setup_github_requires_an_approval_under_hard_enforcement(tmp_target: Pa
     body = _read(tmp_target, "setup-github.sh")
     assert 'if [ "$ENFORCEMENT" = "hard" ]; then' in body
     hard_branch = body.split('if [ "$ENFORCEMENT" = "hard" ]; then', 1)[1][:120]
-    assert "REQUIRED_APPROVALS=1" in hard_branch
+    assert "REQUIRED_APPROVALS=$((LIVE_APPROVALS > 1 ? LIVE_APPROVALS : 1))" in hard_branch
     assert "ENFORCE_ADMINS=true" in hard_branch
 
 

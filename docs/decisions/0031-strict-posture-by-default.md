@@ -55,19 +55,32 @@ node lint, type and CI checks were scaffolded.
    route is `--enforcement advisory` (at scaffold, or on `upgrade`), which
    records `enforcement: advisory` plus `enforcement_lowered: true` in
    `.agents/config.yaml` and the scaffold record. The scripts read the visible
-   line and treat anything but `advisory` — absent, unreadable, misspelt — as
-   `hard`. An upgrade raises a recorded `advisory` that carries no
+   lines and are advisory only when both are present; a bare `advisory` line
+   (the old default), an absent line, anything else reads as `hard`. An upgrade raises a recorded `advisory` that carries no
    `enforcement_lowered` to `hard`, because before this decision `advisory` was
    the default, not a choice.
-4. **Admin-merge is refused under hard enforcement.** `watch-pr.sh` refuses
+4. **`setup-github.sh` never lowers live protection, and fails loudly.** It
+   reads the live branch protection and ruleset first, because the config comes
+   from whichever checkout runs it: a stricter live approval count is kept, and
+   an advisory config that would drop `enforce_admins`, approvals or the
+   existing ruleset is refused (exit 3) unless `--allow-downgrade` is passed —
+   which takes effect only with the recorded marker and never deletes the
+   ruleset. A protection layer GitHub did not accept ends the run non-zero with
+   GitHub's own error; a plan without rulesets is named as that only when GitHub
+   says so.
+5. **Admin-merge is refused under hard enforcement.** `watch-pr.sh` refuses
    every admin path (`--admin`, `--no-review`, exhausted review cycles) unless
    the posture was lowered explicitly.
-5. **An existing tree's languages decide the scaffold.** A root
+6. **An existing tree's languages decide the scaffold.** A root
    `package.json`/`tsconfig.json` means node, `pyproject.toml`/`setup.py`/
    `setup.cfg` python, `go.mod` go, `Cargo.toml` rust. With no `--language`,
    the one language found is used and named on stderr; a `--language` (flag or
    wizard answer) that leaves a present language out is refused; two languages
    at the root are refused, since a scaffold renders one language's checks.
+   A marker of another language up to three levels below the root
+   (`frontend/package.json`) is named on stderr, not refused: it is usually its
+   own package, scaffolded as its own project, and refusing would make every
+   such monorepo un-adoptable. Dependency and build trees are not searched.
    Never a silent `none`.
 
 ## Consequences

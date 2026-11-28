@@ -221,6 +221,7 @@ project-init variable resolution: flag→prompt→preset precedence + template c
 - `def agent_layers` — Template layers contributed by the selected agents (no fallback).
 - `def deploy_identity_error` — Schema-pattern gate for the captured deploy identity (PI-899).
 - `def detect_languages` — Return ``{language: [marker, ...]}`` for each language present in *target*.
+- `def detect_nested_languages` — Return ``{language: [relative marker path, ...]}`` for markers BELOW *target*'s root.
 - `def package_name` — Snake form of *project_slug* — the Python package/module identifier.
 - `def render_run_command` — Fill ``{project_slug}`` in a language ``run_command``.
 

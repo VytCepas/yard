@@ -679,7 +679,7 @@ if [ "$NO_REVIEW" -eq 1 ] && [ "$MODE" = "--merge" ]; then
   # Anything else is a server-side rule the review gate cannot satisfy, which is what
   # --admin is for — and what _admin_merge refuses where hard enforcement must bind.
   echo "PR #$PR_NUMBER is $MERGE_STATE — a plain merge will not take it."
-  _admin_merge
+  _admin_merge || exit 1 # a refusal is the last word (set -e already stops here)
   exit 0
 fi
 
@@ -710,7 +710,7 @@ fi
 
 if [ "$MODE" = "--merge" ] && [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ] && [ "$REVIEW_DECISION" = "REVIEW_REQUIRED" ]; then
   echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — skipping reviewer wait and force-merging with admin override."
-  _admin_merge
+  _admin_merge || exit 1 # a refusal is the last word (set -e already stops here)
   exit 0
 fi
 
@@ -773,7 +773,7 @@ if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ]; then
   if [ "$MODE" = "--merge" ]; then
     if [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ]; then
       echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — force-merging with admin override."
-      _admin_merge
+      _admin_merge || exit 1
       exit 0
     else
       NEXT=$((REVIEW_CYCLE + 1))
@@ -799,7 +799,7 @@ if [ "$REVIEW_DECISION" = "REVIEW_REQUIRED" ]; then
   if [ "$MODE" = "--merge" ]; then
     if [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ]; then
       echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — force-merging with admin override."
-      _admin_merge
+      _admin_merge || exit 1
       exit 0
     else
       NEXT=$((REVIEW_CYCLE + 1))
@@ -883,7 +883,7 @@ if [ "$MODE" = "--merge" ]; then
     # opt-in (2026-07 review).
     if [ "$ALLOW_ADMIN" -eq 1 ]; then
       echo "PR is blocked by branch protection — merging with admin override (--admin)."
-      _admin_merge
+      _admin_merge || exit 1
     else
       echo "ERROR: PR #$PR_NUMBER is BLOCKED by branch protection after the review gate" >&2
       echo "  passed — typically an unresolved review conversation, or a required" >&2

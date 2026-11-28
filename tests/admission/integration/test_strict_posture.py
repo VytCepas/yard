@@ -176,6 +176,21 @@ class TestUpgradeRaisesEnforcement:
         out = _refresh_enforcement_line(text, {"enforcement": "hard"})
         assert "  enforcement: hard      # comment\n" in out
 
+    def test_a_cleared_lowering_drops_the_visible_marker(self) -> None:
+        from project_init.upgrade import _refresh_enforcement_line
+
+        text = (
+            "project:\n  name: p\n  enforcement: advisory\n"
+            "  enforcement_lowered: true   # set by --enforcement advisory\nlanguage: none\n"
+        )
+        out = _refresh_enforcement_line(text, {"enforcement": "hard", "enforcement_lowered": ""})
+        assert "enforcement_lowered" not in out
+        assert "  enforcement: hard\n" in out
+        kept = _refresh_enforcement_line(
+            text, {"enforcement": "advisory", "enforcement_lowered": "true"}
+        )
+        assert "  enforcement_lowered: true" in kept
+
 
 class TestLanguageDetection:
     def test_a_single_language_is_adopted(self, tmp_path: Path) -> None:

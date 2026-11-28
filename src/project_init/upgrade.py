@@ -99,6 +99,7 @@ _PLUGIN_VERSION_LINE_RE = re.compile(
 )
 # Same value-only shape for the visible `enforcement:` line (ADR-031).
 _ENFORCEMENT_LINE_RE = re.compile(r"^(\s*enforcement:[ \t]*)[^\s#]*", re.MULTILINE)
+_ENFORCEMENT_LOWERED_LINE_RE = re.compile(r"^[ \t]*enforcement_lowered:.*\n?", re.MULTILINE)
 # A never-clobber sibling: `<file>.new` or `<file>.new.N` (see scaffold._new_sibling).
 _SIBLING_RE = re.compile(r"\.new(\.\d+)?$")
 
@@ -1624,6 +1625,10 @@ def _refresh_enforcement_line(text: str, variables: dict[str, str]) -> str:
     if not block:
         return text
     body = _ENFORCEMENT_LINE_RE.sub(lambda m: f"{m.group(1)}{value}", block.group(1), count=1)
+    if not variables.get("enforcement_lowered"):
+        # An `upgrade --enforcement hard` clears the record; a visible marker
+        # left behind would claim a lowering that no longer exists.
+        body = _ENFORCEMENT_LOWERED_LINE_RE.sub("", body)
     head = head[: block.start(1)] + body + head[block.end(1) :]
     return head + sep + tail
 

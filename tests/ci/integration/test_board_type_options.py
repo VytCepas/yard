@@ -71,7 +71,7 @@ if query and "organization(login" in query:
     sys.exit(1)
 if args[:2] == ["repo", "view"]:
     resp = {"nameWithOwner": "o/r"}
-elif body is not None:
+elif body is not None and "variables" in body:  # a GraphQL field update
     resp = canned("update.json")
     if resp is None:  # echo back: every option sent keeps its id, new ones get one
         opts = [{"id": o.get("id") or "NEW_" + o["name"]} for o in body["variables"]["opts"]]

@@ -52,9 +52,11 @@ class TestHardLayerRuleset:
         assert "non_fast_forward" in s
 
     def test_setup_feature_probes_rulesets(self):
+        # The probe keeps GitHub's error (#1145 review): only a plan limit is
+        # reported as one; the behaviour is driven in test_posture_hardening.py.
         s = _SETUP.read_text()
-        assert 'gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1' in s
-        assert "Rulesets API unavailable" in s  # graceful degradation
+        assert 'gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>"$GH_ERR"' in s
+        assert "plan has no rulesets" in s
 
 
 class TestClassificationDoc:

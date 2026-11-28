@@ -23,6 +23,7 @@ from project_init.variables import (
     _text_field_error,
     deploy_identity_error,
     detect_languages,
+    detect_nested_languages,
 )
 
 _MCP_RETIRED = (
@@ -631,7 +632,26 @@ def _validate_existing_target(
 ) -> None:
     """The post-input checks on an existing *target*: its languages and its config."""
     _reject_language_tree_mismatch(language, detected, target, parser)
+    _note_nested_languages(language, target)
     _validate_existing_config(target, parser)
+
+
+def _note_nested_languages(language: str, target: Path) -> None:
+    """Name each nested marker of a language this scaffold does not check.
+
+    Warned, not refused: a subdirectory with its own manifest is usually its own
+    package (a frontend/ beside a Python root), which is scaffolded as its own
+    project, and refusing would make every such monorepo un-adoptable. But it
+    is never silent — the user is told which checks this scaffold will not run.
+    """
+    for lang, paths in detect_nested_languages(target).items():
+        if lang == language:
+            continue
+        sys.stderr.write(
+            f"note: {target} also holds {lang} below its root ({', '.join(paths)}); this "
+            f"scaffold does not lint, type-check or CI-gate it. Scaffold that directory "
+            f"as its own project (--language {lang}) to give it those checks.\n"
+        )
 
 
 def _ensure_target_dir(target: Path, parser: argparse.ArgumentParser) -> None:
