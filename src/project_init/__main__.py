@@ -67,7 +67,13 @@ from project_init.cli_parser import (
     _require_non_interactive_args as _require_non_interactive_args,
 )
 from project_init.cli_parser import (
+    _resolve_language_from_tree as _resolve_language_from_tree,
+)
+from project_init.cli_parser import (
     _validate_existing_config as _validate_existing_config,
+)
+from project_init.cli_parser import (
+    _validate_existing_target as _validate_existing_target,
 )
 from project_init.cli_parser import (
     _validate_text_inputs as _validate_text_inputs,
@@ -439,13 +445,17 @@ def _cli(argv: list[str]) -> int:
 
     _reject_bare_subcommand_target(args.target, parser)
     target = Path(args.target).resolve()
+    # An existing tree's languages decide --language when it is absent, and
+    # refuse one that contradicts them (contracts/posture.tsv config.language).
+    detected_languages = _resolve_language_from_tree(args, target, parser)
     # Before the target directory is created (PI-20) and before any prompt.
     # --language is optional; a non-interactive run resolves an absent one to
     # "none" (see _resolve_inputs), so validate against that rather than letting
     # None read as "unknown" and slip the flag through (PR #713 review). In an
     # interactive run the language is still unknown here — the wizard warns.
-    effective_language = args.language or ("none" if args.non_interactive else None)
-    _reject_python_version_without_python(args.python_version, effective_language, parser)
+    _reject_python_version_without_python(
+        args.python_version, args.language or ("none" if args.non_interactive else None), parser
+    )
     _reject_conflicting_python_version(args.python_version, target, parser)
 
     # Select preset BEFORE creating the target directory — a typo'd --preset
@@ -478,6 +488,7 @@ def _cli(argv: list[str]) -> int:
             no_plugin=args.no_plugin,
             profile=args.profile,
             no_egress=args.no_egress,
+            cli_enforcement=args.enforcement,
             cli_python_version=args.python_version,
             cli_review_cycles=args.review_cycles,
             cli_deploy_app=args.deploy_app,
@@ -522,7 +533,8 @@ def _cli(argv: list[str]) -> int:
             cli_agents=args.agents,
         )
     _validate_text_inputs(inputs, parser)
-    _validate_existing_config(target, parser)
+    # The wizard may pick a language other than the detected default.
+    _validate_existing_target(inputs.language, detected_languages, target, parser)
     _ensure_target_dir(target, parser)
 
     # Agent overlays append to the preset's layers (PI-137); --no-plugin

@@ -76,14 +76,17 @@ the merged or auto-merge-enabled status.
    ```bash
    .agents/scripts/watch-pr.sh <pr-number> --merge --review-cycle <N>
    ```
-4. After 1 review-fix cycle, the script auto force-merges with `--admin`.
+4. After 1 review-fix cycle the script reaches for `--admin`, which hard enforcement refuses: get the approval and resolve the threads instead.
 
-**Merging needs no bypass (PI-715).** `individual`/`standalone` profiles require
-zero approving reviews — an approval is unsatisfiable there, since GitHub refuses
-self-approval and bot reviewers only ever COMMENT. A PR merges once CI is green, a
-review has landed, and every review thread is resolved. Unresolved comments open a
-review cycle (exit 2) rather than being force-merged: `required_conversation_resolution`
-would reject the merge anyway, and `--admin` would discard feedback nobody answered.
+**Merging needs one approval and has no bypass (ADR-031).** Enforcement is hard
+for every profile: branch protection and the owner-binding ruleset require one
+approving review and resolved threads, and bind admins, so `--admin` (and every
+force-merge path above) is refused. GitHub refuses self-approval and bot reviewers
+only ever COMMENT, so a repo with one human needs a second identity: the PR is
+authored by an agent's GitHub App identity and the human approves it. Unresolved
+comments open a review cycle (exit 2). Only a posture lowered explicitly
+(`enforcement_lowered: true` in `.agents/config.yaml`) keeps the old zero-approval,
+admin-merge path (PI-715).
 
 **Before applying any comment:** read the current file state. Check whether the
 comment is stale (already fixed), contradicts conventions, or is correct. Never

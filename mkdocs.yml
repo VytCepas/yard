@@ -57,6 +57,7 @@ nav:
     - Session-scoped reminder injection: decisions/0028-session-scoped-reminder-injection.md
     - Gateway wizard (six-ask default path): decisions/0029-gateway-wizard.md
     - macOS and Linux only, WSL2 for Windows: decisions/0030-macos-linux-wsl2-only.md
+    - Strictest posture by default, every profile: decisions/0031-strict-posture-by-default.md
   - Development:
     - Template system: development/template-system.md
     - Memory descriptor: development/memory-descriptor.md

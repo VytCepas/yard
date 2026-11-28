@@ -2,9 +2,14 @@
 # Configure or check GitHub repository governance for the scaffolded workflow.
 #
 # Usage: setup_github.sh [branch] [--protect]
-#   --protect  apply baseline branch protection to the default branch
-#              (require CI green, require PR review, block force-push).
-#              Idempotent: the PUT endpoint replaces the existing config.
+#   Applies the repo merge policy, branch protection and the owner-binding
+#   repository ruleset to the default branch, by default (ADR-031): require CI
+#   green, one approving review, resolved threads; block force-push and
+#   deletion; no admin bypass. Idempotent: both are update-or-replace.
+#   The posture is read from .agents/config.yaml `enforcement:` — hard unless
+#   an explicit `--enforcement advisory` was recorded, which keeps classic
+#   protection with the admin escape and no ruleset.
+#   --protect  accepted for compatibility; protection is the default now.
 #
 # Requires: gh and admin permission on the repository.
 
@@ -27,10 +32,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/gh_host.sh"
 
 BRANCH="main"
-PROTECT=0
 for arg in "$@"; do
   case "$arg" in
-  --protect) PROTECT=1 ;;
+  --protect) ;; # the default now (ADR-031); accepted so old callers keep working
   --*)
     echo "Unknown option: $arg" >&2
     exit 1
@@ -39,6 +43,7 @@ for arg in "$@"; do
   esac
 done
 
+ENFORCEMENT="$(gh_enforcement)"
 HOST="$(gh_host)"
 if ! gh auth status -h "$HOST" >/dev/null 2>&1; then
   echo "ERROR: gh is not authenticated for $HOST. Run: gh auth login --hostname $HOST" >&2
@@ -53,48 +58,52 @@ WEB_BASE="https://$HOST"
 echo "Configuring GitHub governance for $REPO ($BRANCH)"
 # Default endpoint: repos/$OWNER/$NAME/branches/main/protection
 
-if [ "$PROTECT" = 1 ]; then
-  # Repo merge policy: squash-only + delete-branch-on-merge. Squash keeps history
-  # linear (one commit per PR) and reuses the PR title (ADR-006); deleting the head
-  # branch on merge keeps the branch list clean.
-  if gh api "repos/$OWNER/$NAME" -X PATCH \
-    -F allow_squash_merge=true -F allow_merge_commit=false \
-    -F allow_rebase_merge=false -F delete_branch_on_merge=true >/dev/null 2>&1; then
-    echo "Repo merge policy: squash-only + delete-branch-on-merge"
-  else
-    echo "WARNING: could not set repo merge policy (admin permission?)." >&2
-  fi
+# Protection no longer waits for --protect (ADR-031). A lower posture comes
+# only from the recorded config, never from a flag left off.
+echo "Enforcement: $ENFORCEMENT (.agents/config.yaml)"
+if [ "$ENFORCEMENT" = "advisory" ]; then
+  echo "NOTE: enforcement is advisory because it was lowered explicitly (enforcement_lowered); a posture check reports it."
+fi
 
-  PROTECTION=$(mktemp)
-  trap 'rm -f "$PROTECTION"' EXIT
+# Repo merge policy: squash-only + delete-branch-on-merge. Squash keeps history
+# linear (one commit per PR) and reuses the PR title (ADR-006); deleting the head
+# branch on merge keeps the branch list clean.
+if gh api "repos/$OWNER/$NAME" -X PATCH \
+  -F allow_squash_merge=true -F allow_merge_commit=false \
+  -F allow_rebase_merge=false -F delete_branch_on_merge=true >/dev/null 2>&1; then
+  echo "Repo merge policy: squash-only + delete-branch-on-merge"
+else
+  echo "WARNING: could not set repo merge policy (admin permission?)." >&2
+fi
 
-  # Contexts must match the bare check-run names GitHub reports — NOT
-  # "<workflow> / <job name>" (PI #555). Two traps avoided here:
-  #   1. CI's lint job is a matrix, so its check-runs are "Lint and test (3.11)"…
-  #      not "Lint and test"; requiring the un-expanded/prefixed name never matches
-  #      and leaves the branch permanently `blocked`. Instead require the single
-  #      "CI gate" job (ci.yml), which `needs:` the whole matrix + secret scan —
-  #      robust to matrix changes and language-agnostic.
-  #   2. review/decision is a derived status only posted on review events and is
-  #      unsatisfiable for a solo owner (you can't approve your own PR), so it is
-  #      NOT required here — it stays the advisory signal monitor_pr.sh treats it as.
-  #
-  # PI-715: an *approving review* is unsatisfiable for exactly the same reason,
-  # and requiring one anyway was the bug. GitHub refuses self-approval, and the
-  # bot reviewers (Copilot, Codex) submit COMMENTED, never APPROVED — so on a
-  # solo repo reviewDecision never left REVIEW_REQUIRED and every merge became an
-  # `--admin` override of a gate that enforce_admins=false was never enforcing.
-  # A bypass on every PR is strictly worse than no gate: it trains the operator
-  # to reach for --no-review. org keeps the requirement (real reviewers exist).
-  # required_conversation_resolution stays on for EVERY profile — that is what
-  # actually enforces "resolve the review comments before merging", and unlike an
-  # approval, an agent can satisfy it.
-  if [ "$(gh_profile)" = "org" ]; then
-    REQUIRED_APPROVALS=1
-  else
-    REQUIRED_APPROVALS=0
-  fi
-  cat >"$PROTECTION" <<JSON
+PROTECTION=$(mktemp)
+trap 'rm -f "$PROTECTION"' EXIT
+
+# Contexts must match the bare check-run names GitHub reports — NOT
+# "<workflow> / <job name>" (PI #555). Two traps avoided here:
+#   1. CI's lint job is a matrix, so its check-runs are "Lint and test (3.11)"…
+#      not "Lint and test"; requiring the un-expanded/prefixed name never matches
+#      and leaves the branch permanently `blocked`. Instead require the single
+#      "CI gate" job (ci.yml), which `needs:` the whole matrix + secret scan —
+#      robust to matrix changes and language-agnostic.
+#   2. review/decision is a derived status only posted on review events and is
+#      unsatisfiable for a solo owner (you can't approve your own PR), so it is
+#      NOT required here — it stays the advisory signal monitor_pr.sh treats it as.
+#
+# ADR-031: hard enforcement requires one approving review and binds admins,
+# whatever the profile. GitHub refuses self-approval, so a repo with one human
+# needs a second identity to approve — e.g. the PR is authored by an agent's
+# App identity and the human approves it. PI-715's zero-approval default
+# survives only under an explicitly recorded advisory posture, where the admin
+# escape is the point. required_conversation_resolution stays on either way.
+if [ "$ENFORCEMENT" = "hard" ]; then
+  REQUIRED_APPROVALS=1
+  ENFORCE_ADMINS=true
+else
+  REQUIRED_APPROVALS=0
+  ENFORCE_ADMINS=false
+fi
+cat >"$PROTECTION" <<JSON
 {
   "required_status_checks": {
     "strict": true,
@@ -103,7 +112,7 @@ if [ "$PROTECT" = 1 ]; then
       "Check PR title, branch, and linked issue"
     ]
   },
-  "enforce_admins": false,
+  "enforce_admins": $ENFORCE_ADMINS,
   "required_pull_request_reviews": {
     "required_approving_review_count": $REQUIRED_APPROVALS,
     "dismiss_stale_reviews": true,
@@ -117,25 +126,23 @@ if [ "$PROTECT" = 1 ]; then
 }
 JSON
 
-  if gh api "repos/$OWNER/$NAME/branches/$BRANCH/protection" -X PUT --input "$PROTECTION" >/dev/null; then
-    echo "Branch protection applied to $BRANCH"
-  else
-    echo "WARNING: could not apply branch protection. Check admin permissions and repository plan." >&2
-  fi
+if gh api "repos/$OWNER/$NAME/branches/$BRANCH/protection" -X PUT --input "$PROTECTION" >/dev/null; then
+  echo "Branch protection applied to $BRANCH"
+else
+  echo "WARNING: could not apply branch protection. Check admin permissions and repository plan." >&2
+fi
 
-  # Repository ruleset (#251): the org profile's "hard" enforcement layer. A
-  # ruleset with an empty bypass_actors binds *everyone* (owners/admins included),
-  # so it cannot be admin-bypassed — unlike classic branch protection
-  # (enforce_admins=false above). Applied ONLY under the org profile;
-  # individual/standalone keep advisory branch protection (admin escape hatch
-  # intact), per ADR-013. Forks do NOT inherit branch/tag rulesets, so the org
-  # applies it directly. Feature-probe first and warn (never fail) without rulesets.
-  if [ "$(gh_profile)" != "org" ]; then
-    echo "Profile is not 'org' — keeping advisory branch protection only (no owner-binding ruleset)."
-  elif gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1; then
-    RULESET=$(mktemp)
-    trap 'rm -f "$PROTECTION" "$RULESET"' EXIT
-    cat >"$RULESET" <<'RULESET_JSON'
+# Repository ruleset (#251, ADR-031): the hard enforcement layer, for every
+# profile. A ruleset with an empty bypass_actors binds *everyone*
+# (owners/admins included), so it cannot be admin-bypassed. Forks do NOT
+# inherit branch/tag rulesets, so it is applied directly to this repo.
+# Feature-probe first and warn (never fail) without rulesets.
+if [ "$ENFORCEMENT" != "hard" ]; then
+  echo "Enforcement is advisory (recorded explicitly) — no owner-binding ruleset."
+elif gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1; then
+  RULESET=$(mktemp)
+  trap 'rm -f "$PROTECTION" "$RULESET"' EXIT
+  cat >"$RULESET" <<'RULESET_JSON'
 {
   "name": "project-init-baseline",
   "target": "branch",
@@ -159,29 +166,26 @@ JSON
   "bypass_actors": []
 }
 RULESET_JSON
-    # Update-or-create, not create-only. A POST that fails because the ruleset
-    # already exists left a STALE ruleset in place forever: its required checks kept
-    # blocking every PR, and re-running this script — the remedy every diagnostic
-    # points at — changed nothing (PI-825). Idempotence is the whole point of a
-    # setup script you are told to re-run.
-    RULESET_ID=$(gh api "repos/$OWNER/$NAME/rulesets" \
-      --jq '.[]? | select(.name == "project-init-baseline") | .id' 2>/dev/null | head -1)
-    if [ -n "$RULESET_ID" ]; then
-      if gh api "repos/$OWNER/$NAME/rulesets/$RULESET_ID" -X PUT --input "$RULESET" >/dev/null 2>&1; then
-        echo "Repository ruleset 'project-init-baseline' updated (id $RULESET_ID) — required checks re-synced"
-      else
-        echo "WARNING: could not update the existing repository ruleset (plan/permission insufficient)." >&2
-      fi
-    elif gh api "repos/$OWNER/$NAME/rulesets" -X POST --input "$RULESET" >/dev/null 2>&1; then
-      echo "Repository ruleset 'project-init-baseline' applied (binds everyone — empty bypass)"
+  # Update-or-create, not create-only. A POST that fails because the ruleset
+  # already exists left a STALE ruleset in place forever: its required checks kept
+  # blocking every PR, and re-running this script — the remedy every diagnostic
+  # points at — changed nothing (PI-825). Idempotence is the whole point of a
+  # setup script you are told to re-run.
+  RULESET_ID=$(gh api "repos/$OWNER/$NAME/rulesets" \
+    --jq '.[]? | select(.name == "project-init-baseline") | .id' 2>/dev/null | head -1)
+  if [ -n "$RULESET_ID" ]; then
+    if gh api "repos/$OWNER/$NAME/rulesets/$RULESET_ID" -X PUT --input "$RULESET" >/dev/null 2>&1; then
+      echo "Repository ruleset 'project-init-baseline' updated (id $RULESET_ID) — required checks re-synced"
     else
-      echo "WARNING: could not create the repository ruleset (plan/permission insufficient)." >&2
+      echo "WARNING: could not update the existing repository ruleset (plan/permission insufficient)." >&2
     fi
+  elif gh api "repos/$OWNER/$NAME/rulesets" -X POST --input "$RULESET" >/dev/null 2>&1; then
+    echo "Repository ruleset 'project-init-baseline' applied (binds everyone — empty bypass)"
   else
-    echo "Rulesets API unavailable on this host/plan — relying on branch protection only." >&2
+    echo "WARNING: could not create the repository ruleset (plan/permission insufficient)." >&2
   fi
 else
-  echo "Skipping branch protection (pass --protect to apply: require CI green, require review, block force-push)"
+  echo "Rulesets API unavailable on this host/plan — relying on branch protection only." >&2
 fi
 
 if gh api "repos/$OWNER/$NAME/code-review-settings" -X PUT -f copilot_code_review_enabled=true >/dev/null 2>&1; then

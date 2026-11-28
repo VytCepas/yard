@@ -88,6 +88,16 @@ def _upgrade_main(argv: list[str]) -> int:
         ),
     )
     p.add_argument(
+        "--enforcement",
+        choices=["hard", "advisory"],
+        default=None,
+        help=(
+            "Set the enforcement posture on this upgrade (ADR-031). Omitted: hard, "
+            "unless an earlier explicit --enforcement advisory is recorded. "
+            "advisory records enforcement_lowered in .agents/config.yaml"
+        ),
+    )
+    p.add_argument(
         "--non-interactive",
         action="store_true",
         help="Accepted for CLI symmetry — upgrade never prompts unless -i is given",
@@ -221,6 +231,7 @@ def _upgrade_main(argv: list[str]) -> int:
         decline_new=args.decline_new,
         interactive=args.interactive,
         adopt=args.adopt_base,
+        enforcement=args.enforcement,
     )
     if args.apply and rc == 0:
         _print_undo_hint(git_status, target)

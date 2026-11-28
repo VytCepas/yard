@@ -161,7 +161,9 @@ def _type_field(options: list[tuple[str, str]]) -> dict:
 
 
 def _updates(calls: list[dict]) -> list[dict]:
-    return [c["body"] for c in calls if c["body"] is not None]
+    # Board field mutations only: since ADR-031 the same run also PUTs branch
+    # protection and the ruleset, whose bodies carry no GraphQL query.
+    return [c["body"] for c in calls if c["body"] is not None and "query" in c["body"]]
 
 
 def test_a_new_board_gets_every_type_the_board_automation_maps(target: Path, tmp_path: Path):

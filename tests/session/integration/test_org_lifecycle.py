@@ -64,4 +64,4 @@ class TestOrgEndToEnd:
         setup = (target / ".agents" / "scripts" / "setup-github.sh").read_text()
         assert '"bypass_actors": []' in setup  # ruleset binds everyone
         monitor = (target / ".agents" / "scripts" / "watch-pr.sh").read_text()
-        assert "admin-merge is refused under the org profile" in monitor
+        assert "admin-merge is refused under hard enforcement" in monitor

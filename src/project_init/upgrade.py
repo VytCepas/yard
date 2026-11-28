@@ -97,6 +97,8 @@ _VERSION_LINE_RE = re.compile(r"^(\s*project_init_version:\s*).*$", re.MULTILINE
 _PLUGIN_VERSION_LINE_RE = re.compile(
     r"^(\s*project_init_plugin_version:[ \t]*)[^\s#]*", re.MULTILINE
 )
+# Same value-only shape for the visible `enforcement:` line (ADR-031).
+_ENFORCEMENT_LINE_RE = re.compile(r"^(\s*enforcement:[ \t]*)[^\s#]*", re.MULTILINE)
 # A never-clobber sibling: `<file>.new` or `<file>.new.N` (see scaffold._new_sibling).
 _SIBLING_RE = re.compile(r"\.new(\.\d+)?$")
 
@@ -326,7 +328,10 @@ def _overlay_off_defaults() -> dict[str, str]:
         "plugin_mode": "",
         "no_plugin": "true",
         "profile": "individual",
-        "enforcement": "advisory",
+        # ADR-031: hard for every profile. A record that predates the field
+        # never chose a lower posture, so it gets the default, not advisory.
+        "enforcement": "hard",
+        "enforcement_lowered": "",
         "no_egress": "",
         "egress_ok": "true",
         # Single trunk: feature PRs target the default branch.
@@ -1575,6 +1580,54 @@ def _ensure_context_key(text: str) -> str:
     return head + sep + tail
 
 
+def _raise_enforcement(variables: dict[str, str], explicit: str | None = None) -> dict[str, str]:
+    """Lift a recorded posture to ``hard`` unless it was lowered explicitly (ADR-031).
+
+    Before ADR-031 the individual and standalone profiles recorded
+    ``enforcement: advisory`` by default, so a recorded ``advisory`` alone is
+    an omission, not a choice. Only ``enforcement_lowered`` — written by an
+    explicit ``--enforcement advisory`` (*explicit*, now or on an earlier run)
+    — keeps it; an explicit ``hard`` clears it.
+    """
+    v = dict(variables)
+    v.setdefault("enforcement_lowered", "")
+    if explicit is not None:
+        v["enforcement_lowered"] = "true" if explicit == "advisory" else ""
+    if v["enforcement_lowered"]:
+        v["enforcement"] = "advisory"
+        return v
+    if v.get("enforcement", "hard") != "hard":
+        sys.stderr.write(
+            "note: enforcement is now hard for every profile (ADR-031); this project "
+            f"recorded '{v.get('enforcement')}' by default, so the upgrade raises it. "
+            "Run .agents/scripts/setup-github.sh to apply branch protection and the "
+            "owner-binding ruleset. To keep advisory, run the upgrade with "
+            "--enforcement advisory, which records the choice.\n"
+        )
+    v["enforcement"] = "hard"
+    return v
+
+
+def _refresh_enforcement_line(text: str, variables: dict[str, str]) -> str:
+    """Rewrite the visible ``project.enforcement`` to the recorded value (ADR-031).
+
+    gh-host.sh's gh_enforcement() reads this line, not the scaffold record, so
+    an upgrade that raised the record but left the line advisory would change
+    nothing the scripts do. Scoped to the ``project:`` block like the plugin
+    version line; the trailing comment survives.
+    """
+    value = variables.get("enforcement")
+    if not value:
+        return text
+    head, sep, tail = text.partition(_RECORD_MARKER)
+    block = _PROJECT_BLOCK_RE.search(head)
+    if not block:
+        return text
+    body = _ENFORCEMENT_LINE_RE.sub(lambda m: f"{m.group(1)}{value}", block.group(1), count=1)
+    head = head[: block.start(1)] + body + head[block.end(1) :]
+    return head + sep + tail
+
+
 def _refresh_plugin_version_line(text: str, variables: dict[str, str]) -> str:
     """Rewrite the visible ``project_init_plugin_version`` to the recorded value.
 
@@ -1686,6 +1739,7 @@ def apply_drift(
         text = config_path.read_text(encoding="utf-8")
         text = _VERSION_LINE_RE.sub(rf"\g<1>{variables['project_init_version']}", text, count=1)
         text = _refresh_plugin_version_line(text, variables)
+        text = _refresh_enforcement_line(text, variables)
         text = _ensure_visible_project_fields(text, staging)
         text = _ensure_context_key(text)
         text = _ensure_ci_block(text)
@@ -2611,8 +2665,13 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
     decline_new: list[str] | None = None,
     interactive: bool = False,
     adopt: list[str] | None = None,
+    enforcement: str | None = None,
 ) -> int:
     """Entry point for the upgrade subcommand; returns a process exit code.
+
+    *enforcement* (``--enforcement``) sets the posture explicitly: ``advisory``
+    records ``enforcement_lowered``, ``hard`` clears it (ADR-031). Omitted, a
+    recorded explicit lowering is kept and anything else becomes ``hard``.
 
     *adopt* (``--adopt-base``) records the current render of those paths as
     their merge base in ``.agents/.upgrade-base.json`` and exits; the adopted
@@ -2655,7 +2714,7 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
     # Backfill fields added after older projects were scaffolded so the strict
     # re-render never crashes (configs predating #247/#248).
     variables.setdefault("profile", "individual")
-    variables.setdefault("enforcement", "advisory")
+    variables = _raise_enforcement(variables, enforcement)
     # The plugin payload tracks the running scaffolder (ADR-010): bump it
     # unconditionally, like project_init_version above. A setdefault is dead
     # here — _backfill_variables has already seeded the migration default

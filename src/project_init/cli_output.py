@@ -126,7 +126,10 @@ def _emit_scaffold_output(  # noqa: PLR0913 — one arg per piece of the result
     # Interactive runs skip it as before — the wizard's prompts covered it.
     if args.non_interactive:
         _print_profile_notice(
-            inputs.profile, no_plugin=inputs.no_plugin, no_egress=inputs.no_egress
+            inputs.profile,
+            no_plugin=inputs.no_plugin,
+            no_egress=inputs.no_egress,
+            enforcement=inputs.enforcement,
         )
     _print_summary(
         target,
@@ -335,7 +338,9 @@ def _is_git_marker(path: Path) -> bool:
     return (path / "HEAD").exists() or (path / "commondir").exists()
 
 
-def _print_profile_notice(profile: str, *, no_plugin: bool, no_egress: bool) -> None:
+def _print_profile_notice(
+    profile: str, *, no_plugin: bool, no_egress: bool, enforcement: str | None = None
+) -> None:
     """Surface the resolved profile and its egress posture (#247/#258).
 
     Called on the non-interactive path so a default is never applied silently:
@@ -352,7 +357,7 @@ def _print_profile_notice(profile: str, *, no_plugin: bool, no_egress: bool) -> 
     console.print(
         f"[cyan]Profile:[/cyan] {profile} — {_PROFILE_SUMMARY[profile]}\n"
         f"[cyan]Delivery:[/cyan] {delivery}; {egress}; "
-        f"[cyan]enforcement:[/cyan] {_profile_enforcement(profile)}"
+        f"[cyan]enforcement:[/cyan] {_profile_enforcement(profile, enforcement)}"
     )
 
 

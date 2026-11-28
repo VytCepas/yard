@@ -133,7 +133,7 @@ def test_preview_echo_surfaces_the_security_resolution(monkeypatch, capsys):
     _enter_only(monkeypatch)
     out = capsys.readouterr().out
     assert "Standard setup" in out
-    assert "advisory" in out  # enforcement mode (individual profile)
+    assert "individual / hard" in out  # enforcement is hard for every profile (ADR-031)
     assert "marketplace egress on" in out
     assert "github / 2" in out  # lifecycle / review cycles
     assert "claude" in out  # agent surfaces

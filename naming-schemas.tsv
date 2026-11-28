@@ -4,3 +4,4 @@ id	header	columns	key	refs	owner	read_by	note
 templates/base/vendor/naming/registry/*.tsv	=	=standards/naming/*.tsv	=		standard	bin/standard-vendor.sh	a vendored copy of a standards/naming register: its schema is the original's
 templates/base/vendor/naming/MANIFEST.tsv	none	path sha256 source	path		standard	bin/standard-vendor.sh	the vendored package's files and their hashes
 templates/base/contracts/fresh-checks.tsv	=	=contracts/fresh-checks.tsv	=		doc	bin/doc-fresh-verify.sh	the generated-file table every scaffold ships: its schema is the standard's fresh-checks.tsv row
+contracts/posture.tsv	row	id scope requirement decided_by	id		gate	tests/policy/contracts/test_posture_register.py	the strictest safety and quality posture every scaffold starts at and keeps (ADR-031); a posture checker reads its rows

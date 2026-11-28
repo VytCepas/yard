@@ -107,11 +107,14 @@ class TestLicensePicker:
 
 
 class TestBranchProtectionBootstrap:
-    def test_protect_flag_gates_protection(self):
+    def test_protection_is_not_gated_on_a_flag(self):
+        # ADR-031: protection is the default; --protect is accepted but gates
+        # nothing. The behaviour is exercised in tests/admission/integration/
+        # test_strict_posture.py with a stubbed gh.
         script = _SETUP_GITHUB.read_text()
         assert "--protect" in script
-        assert 'if [ "$PROTECT" = 1 ]' in script
-        assert "Skipping branch protection" in script
+        assert '"$PROTECT"' not in script
+        assert "Skipping branch protection" not in script
 
     def test_protection_baseline_is_complete(self):
         """CI green + PR review + no force-push: the documented baseline."""

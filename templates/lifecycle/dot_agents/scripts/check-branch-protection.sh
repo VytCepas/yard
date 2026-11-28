@@ -41,7 +41,7 @@ fi
 BRANCH=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || echo main)
 
 # Required contexts, from BOTH enforcement layers. setup-github.sh writes classic
-# branch protection AND (org profile) a `project-init-baseline` repository ruleset,
+# branch protection AND (hard enforcement) a `project-init-baseline` repository ruleset,
 # each carrying its own required_status_checks. Reading only the classic layer means
 # a PR blocked solely by a stale RULESET check is told "all required checks are
 # reported" — a false REASSURANCE, which is worse than the false alarm this script

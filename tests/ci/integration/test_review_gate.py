@@ -29,27 +29,30 @@ def _read(target: Path, name: str) -> str:
     return (target / _SCRIPTS / name).read_text()
 
 
-def test_setup_github_requires_no_approval_on_solo_profiles(tmp_target: Path):
+def test_setup_github_requires_no_approval_only_when_advisory(tmp_target: Path):
     scaffold(tmp_target, fallback_preset(), fallback_variables())
     body = _read(tmp_target, "setup-github.sh")
-    # The branch-protection count is now profile-derived, not a literal 1.
+    # The branch-protection count is enforcement-derived, not a literal 1: zero
+    # only on an explicitly recorded advisory posture (ADR-031).
     assert "REQUIRED_APPROVALS=0" in body
     assert "REQUIRED_APPROVALS=1" in body
     protection = body.split('cat >"$PROTECTION" <<JSON', 1)[1].split("\nJSON", 1)[0]
     assert '"required_approving_review_count": $REQUIRED_APPROVALS' in protection
     assert '"required_approving_review_count": 1' not in protection
-    # The org-only ruleset keeps its own literal 1 — real reviewers exist there.
+    # The owner-binding ruleset keeps its own literal 1 (ADR-031: every profile).
     assert '"required_approving_review_count": 1' in body
     # Unresolved comments still block the merge, on every profile.
     assert '"required_conversation_resolution": true' in body
 
 
-def test_setup_github_keeps_the_approval_requirement_for_org(tmp_target: Path):
+def test_setup_github_requires_an_approval_under_hard_enforcement(tmp_target: Path):
+    # ADR-031: keyed on the recorded enforcement, not the profile.
     scaffold(tmp_target, fallback_preset(), fallback_variables())
     body = _read(tmp_target, "setup-github.sh")
-    assert 'if [ "$(gh_profile)" = "org" ]; then' in body
-    org_branch = body.split('if [ "$(gh_profile)" = "org" ]; then', 1)[1][:120]
-    assert "REQUIRED_APPROVALS=1" in org_branch
+    assert 'if [ "$ENFORCEMENT" = "hard" ]; then' in body
+    hard_branch = body.split('if [ "$ENFORCEMENT" = "hard" ]; then', 1)[1][:120]
+    assert "REQUIRED_APPROVALS=1" in hard_branch
+    assert "ENFORCE_ADMINS=true" in hard_branch
 
 
 def test_monitor_pr_gates_on_reviews_and_unresolved_threads(tmp_target: Path):

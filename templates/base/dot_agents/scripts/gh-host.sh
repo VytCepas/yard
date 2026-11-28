@@ -69,6 +69,21 @@ gh_profile() {
   printf '%s\n' "${prof:-individual}"
 }
 
+# Enforcement posture (ADR-031): hard for every profile. advisory only when
+# config.yaml records it, which only an explicit --enforcement advisory writes.
+# Absent, unreadable or anything else reads as hard — a lower posture is never
+# reached by omission. Anchored on this file's location like gh_profile.
+gh_enforcement() {
+  local cfg enf=""
+  cfg="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../config.yaml"
+  [ -f "$cfg" ] && enf=$(sed -nE 's/^[[:space:]]*enforcement:[[:space:]]*([a-z]+).*/\1/p' "$cfg" | head -1)
+  if [ "$enf" = "advisory" ]; then
+    printf 'advisory\n'
+  else
+    printf 'hard\n'
+  fi
+}
+
 # Review-fix cycles watch-pr.sh runs before it stops asking for another pass
 # (#714). 0 means no review control: merge as soon as CI is green. Anchored on
 # this file's location for the same reason gh_profile is. Falls back to 2 — the

@@ -61,7 +61,7 @@
   ".agents/skills/add-hook/SKILL.md": "cf47db7eeef4253ede701110e0034b7f32d62709c658934b498c5951daf6a997",
   ".agents/skills/audit/SKILL.md": "7cfbdd754f6ffb9ec7a008d9ac92fa623b5609e90bca2dc7fe6f124b4199efb5",
   ".agents/skills/create-issue/SKILL.md": "f2ab7074dc8be37b74681ada44dec3a46475a9060d5058131746b2ae15d55cbc",
-  ".agents/skills/github-workflow/SKILL.md": "3574509026b104bf603dd84c7b45d070fb5f77b648acf77b759ff4e5da3d90a3",
+  ".agents/skills/github-workflow/SKILL.md": "3ed3bd4fb64aca713b0d42ac78e6a90fcfd97ee313dd80eb4dfdfaf4c9eeacbd",
   ".agents/skills/plan/SKILL.md": "9b322b54db87e5cae21f858c0c2f824bd78bbfba6f70364847a7fcbe7431ba06",
   ".agents/skills/report-upstream-issue/SKILL.md": "bdd6d7f430ca8fe7937b3a538c69ec784067e455d16404c3973751477635ca30",
   ".agents/skills/request-review/SKILL.md": "95bf7594f25e9b457e27c7bdc1e18603dd8174dd8879c9cbb15195ebeaba4d7e",

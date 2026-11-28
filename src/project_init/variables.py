@@ -124,6 +124,10 @@ class ScaffoldInputs:
     # FIELD defaults OFF and a headless run never shells out on its own.
     # Transient action, not a rendered/recorded variable.
     bootstrap: bool = False
+    # Enforcement posture (ADR-031, superseding ADR-013 §5): "hard" for every
+    # profile. "advisory" only from an explicit --enforcement advisory, which is
+    # recorded (enforcement_lowered) so a posture checker sees it.
+    enforcement: str = "hard"
 
 
 SUPPORTED_PYTHON_VERSIONS: tuple[str, ...] = ("3.11", "3.12", "3.13", "3.14")
@@ -454,11 +458,11 @@ _PROFILES = ("individual", "standalone", "org")
 _PROFILE_SUMMARY = {
     "individual": (
         "you maintain it — updates arrive through the project-init plugin, "
-        "rules are advisory (default)"
+        "rules are enforced server-side (default)"
     ),
     "standalone": (
         "everything copied into the repo, no plugin dependency — you apply "
-        "updates yourself, rules stay advisory"
+        "updates yourself, rules are enforced server-side"
     ),
     "org": (
         "your organization runs a project-init fork and controls updates — "
@@ -495,9 +499,44 @@ def _profile_delivery_no_plugin(profile: str, explicit_no_plugin: bool) -> bool:
     return explicit_no_plugin or profile == "standalone"
 
 
-def _profile_enforcement(profile: str) -> str:
-    """Profile-derived enforcement default (the enforcing behavior lands in #251)."""
-    return "hard" if profile == "org" else "advisory"
+ENFORCEMENT_LEVELS = ("hard", "advisory")
+
+
+def _profile_enforcement(profile: str, explicit: str | None = None) -> str:  # noqa: ARG001
+    """Enforcement for a scaffold: ``hard`` whatever the profile (ADR-031).
+
+    *profile* no longer lowers it — ADR-013 §5's advisory default for
+    individual/standalone is superseded; it stays in the signature so a call
+    site still says which profile it resolves for. Only an explicit
+    ``--enforcement advisory`` (*explicit*) lowers it, and that is recorded.
+    """
+    return explicit or "hard"
+
+
+# Marker files that make a tree a project in a language (contracts/posture.tsv
+# row config.language). Root-level only: a nested package.json in docs/ or a
+# vendored dir does not make the repo a node project.
+LANGUAGE_MARKERS: dict[str, tuple[str, ...]] = {
+    "node": ("package.json", "tsconfig.json"),
+    "python": ("pyproject.toml", "setup.py", "setup.cfg"),
+    "go": ("go.mod",),
+    "rust": ("Cargo.toml",),
+}
+
+
+def detect_languages(target: Path) -> dict[str, list[str]]:
+    """Return ``{language: [marker, ...]}`` for each language present in *target*.
+
+    Empty for a missing or empty directory. Order follows LANGUAGE_MARKERS.
+    """
+    if not target.is_dir():
+        return {}
+    found: dict[str, list[str]] = {}
+    for language, markers in LANGUAGE_MARKERS.items():
+        present = [m for m in markers if (target / m).is_file()]
+        if present:
+            found[language] = present
+    return found
 
 
 _LANGUAGE_COMMANDS: dict[str, tuple[str, str, str, str]] = {
@@ -757,10 +796,12 @@ def _build_variables(
         # and is recorded so `upgrade` re-derives the same set, exactly like
         # multi_model. A flag-only overlay (no preset var in v1).
         "observability": "true" if inputs.observability else "",
-        # Distribution profile (ADR-013, #247): recorded + drives the delivery
-        # and enforcement defaults. The enforcing behavior lands in #251.
+        # Distribution profile (ADR-013, #247): recorded + drives delivery.
+        # Enforcement is hard for every profile (ADR-031); enforcement_lowered
+        # records an explicit --enforcement advisory so it is never by omission.
         "profile": inputs.profile,
-        "enforcement": _profile_enforcement(inputs.profile),
+        "enforcement": _profile_enforcement(inputs.profile, inputs.enforcement),
+        "enforcement_lowered": "true" if inputs.enforcement == "advisory" else "",
         # Single trunk: feature PRs target 'main'. Pinned to 'main' (not the live
         # default branch) so the rendered workflows and gh_host's base_branch()
         # agree. Templates that key off the trunk (ci.yml, validate-pr.yml,
@@ -836,6 +877,7 @@ def _resolve_inputs(
         no_plugin=no_plugin,
         profile=profile,
         no_egress=args.no_egress,
+        enforcement=args.enforcement or "hard",
         python_version=args.python_version or "",
         review_cycles=_resolve_review_cycles(args, effective_lifecycle),
         delivery=delivery,

@@ -667,8 +667,51 @@ exit 2
         assert "ERROR: merge failed for PR #42" in result.stderr
         assert "Merged PR #42" not in result.stdout
 
+    def _record_advisory(self) -> None:
+        # --no-review force-merges with --admin, which hard enforcement (the
+        # default for every profile, ADR-031) refuses; only an explicitly
+        # recorded advisory posture keeps the path.
+        cfg = self.target / ".agents" / "config.yaml"
+        cfg.write_text(
+            cfg.read_text().replace(
+                "enforcement: hard", "enforcement: advisory\n  enforcement_lowered: true", 1
+            )
+        )
+
+    def test_monitor_pr_no_review_is_refused_under_hard_enforcement(self, tmp_path: Path):
+        fake_bin = tmp_path / "bin"
+        fake_bin.mkdir()
+        fake_gh = fake_bin / "gh"
+        fake_gh.write_text(
+            """#!/usr/bin/env bash
+if [ "$1 $2" = "pr checks" ]; then
+  echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]'
+  exit 0
+fi
+if [ "$1 $2" = "pr merge" ]; then
+  echo "Merged PR #42"
+  exit 0
+fi
+exit 2
+""",
+            encoding="utf-8",
+        )
+        fake_gh.chmod(0o755)
+        script = self.target / ".agents" / "scripts" / "watch-pr.sh"
+        result = subprocess.run(
+            [str(script), "42", "--merge", "--no-review"],
+            capture_output=True,
+            text=True,
+            cwd=self.target,
+            env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
+        )
+        assert result.returncode == 1
+        assert "admin-merge is refused under hard enforcement" in result.stderr
+        assert "Merged PR #42" not in result.stdout
+
     def test_monitor_pr_no_review_skips_review_gate(self, tmp_path: Path):
-        """--no-review merges after CI without waiting for reviewer."""
+        """--no-review merges after CI without waiting for reviewer (advisory only)."""
+        self._record_advisory()
         fake_bin = tmp_path / "bin"
         fake_bin.mkdir()
         fake_gh = fake_bin / "gh"

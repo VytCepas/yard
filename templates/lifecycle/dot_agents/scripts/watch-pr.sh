@@ -17,6 +17,9 @@
 #   AFTER the review gate passed (e.g. an unresolved conversation). Without it,
 #   a post-review BLOCKED state fails with guidance instead of silently
 #   overriding the protection setup-github.sh provisioned (2026-07 review).
+# Every admin-merge path above is refused under hard enforcement — the default
+# for every profile (ADR-031). They work only where .agents/config.yaml records
+# an explicit `--enforcement advisory`.
 #
 # Full lifecycle for agents:
 #   1. .agents/scripts/watch-pr.sh <n> --merge
@@ -389,13 +392,15 @@ _merge_with_retry() {
 }
 
 _admin_merge() {
-  # Hard enforcement must bind under the org profile (ADR-013/#251): admin-merge
-  # bypasses the server-side rules, so it is refused — use auto-merge / the merge
-  # queue under the required checks instead. gh_profile comes from gh-host.sh.
-  if [ "$(gh_profile)" = "org" ]; then
-    echo "ERROR: admin-merge is refused under the org profile (#251) — hard" >&2
-    echo "  enforcement must bind. Use auto-merge or the merge queue under the" >&2
-    echo "  required checks, or resolve the blocking review/checks." >&2
+  # Hard enforcement must bind, whatever the profile (ADR-031, superseding
+  # ADR-013 §5): admin-merge bypasses the server-side rules, so it is refused —
+  # use auto-merge / the merge queue under the required checks instead. Only an
+  # explicitly recorded advisory posture keeps it. gh_enforcement: gh-host.sh.
+  if [ "$(gh_enforcement)" = "hard" ]; then
+    echo "ERROR: admin-merge is refused under hard enforcement (ADR-031) — the" >&2
+    echo "  rules bind everyone. Use auto-merge or the merge queue under the" >&2
+    echo "  required checks, or resolve the blocking review/checks (a repo with" >&2
+    echo "  one human approves from a second identity, e.g. an App-authored PR)." >&2
     return 1
   fi
   if _run_gh pr merge "$PR_NUMBER" --squash --delete-branch --admin || _pr_is_merged; then
@@ -883,7 +888,7 @@ if [ "$MODE" = "--merge" ]; then
       echo "ERROR: PR #$PR_NUMBER is BLOCKED by branch protection after the review gate" >&2
       echo "  passed — typically an unresolved review conversation, or a required" >&2
       echo "  check that has not reported. Resolve the blocker, or re-run with --admin" >&2
-      echo "  to override (refused under the org profile, #251)." >&2
+      echo "  to override (refused under hard enforcement, ADR-031)." >&2
       # "A required check that has not reported" is the one blocker with no visible
       # cause: CI is green, nothing errors, and the PR is simply never mergeable
       # (PI-819). Name the phantom contexts rather than leaving it to be guessed.
