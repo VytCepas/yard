@@ -1,0 +1,19 @@
+# posture.tsv — the strictest safety and quality posture every governed repo starts with and keeps.
+# A checker reads these rows; it never states its own copy. A repo below a row is a finding unless the repo
+# records an exception (id + reason) in .agents/posture-exceptions.tsv, which the checker reports, never hides.
+# columns: id <TAB> scope <TAB> requirement <TAB> how a checker decides
+id	scope	requirement	decided_by
+config.enforcement	all	.agents/config.yaml records enforcement: hard, whatever the profile	read project.enforcement
+config.lifecycle	all	the GitHub lifecycle is on (issue, branch, PR, review automation)	scaffold.variables.lifecycle_off is empty and lifecycle_tier is not none
+config.renovate	all	dependency updates are automated	renovate.json (or .github/renovate.json) exists
+config.language	all	every language present in the tree is a declared language, so its checks are scaffolded	package.json or tsconfig.json means node; pyproject.toml, setup.py or setup.cfg means python; go.mod means go; Cargo.toml means rust; each must appear in scaffold.variables (node/python/go/rust non-empty) or project.language
+github.ruleset	all	the default branch has an active ruleset that binds everyone: no bypass actors, pull request with at least 1 approval, stale approvals dismissed, threads resolved, strict required status checks (at least one), no force-push, no deletion	gh api repos/<o>/<r>/rulesets and each ruleset's detail; unreadable or plan-unavailable is reported as UNKNOWN, never as pass
+github.codeowners	all	a CODEOWNERS file exists	.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS
+hooks.installed	all	the repo's git hooks (secret scan, commit-msg) are installed in the clone	the existing fleet hook_health check
+ci.lint-wired	all	CI runs every declared language's linter and type checker	the workflow files invoke them (eslint and tsc; ruff and mypy; golangci-lint; cargo clippy)
+node.tsconfig	node	tsconfig compilerOptions (after extends) set strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride, noPropertyAccessFromIndexSignature, noFallthroughCasesInSwitch, noImplicitReturns to true and allowUnreachableCode to false	parse tsconfig.json, follow extends
+node.eslint	node	ESLint uses typescript-eslint strictTypeChecked and stylisticTypeChecked plus the security plugins	eslint config file contents
+python.ruff	python	ruff selects at least Yard's rule set (E F W I N UP B SIM D C901 PLR0912 PLR0913 PLR0915 RUF PERF PTH RET ARG A S BLE)	ruff.toml or [tool.ruff] in pyproject.toml
+python.mypy	python	mypy runs with strict = True	mypy.ini, setup.cfg or [tool.mypy] in pyproject.toml
+go.golangci	go	golangci-lint enables at least Yard's linters (revive godoclint gocognit cyclop dupl errcheck govet staticcheck gosec)	.golangci.yml
+rust.clippy	rust	clippy runs with warnings denied (-D warnings) and the pedantic group on	CI invocation or [lints.clippy] in Cargo.toml

@@ -34,15 +34,16 @@ project:
   project_init_contract_version: {{project_init_contract_version}}  # descriptor-contract schema a root orchestrator reads (#498, ADR-025); absent ⇒ v0
   project_init_plugin_version: {{project_init_plugin_version}}  # plugin payload version (ADR-010)
   profile: {{profile}}     # individual | standalone | org — distribution profile (ADR-013)
-  enforcement: {{enforcement}}      # advisory | hard — see ADR-013 / #251
-  project_init_host: {{project_init_host}}  # upstream GitHub host (github.com | *.ghe.com | GHES) — #255/#259
+  enforcement: {{enforcement}}      # hard (every profile, ADR-031) | advisory — only via an explicit --enforcement advisory
+{{#if is_enforcement_lowered}}  is_enforcement_lowered: true   # set by --enforcement advisory; a posture checker reports it (yard contracts/posture.tsv, row config.enforcement)
+{{/if is_enforcement_lowered}}  project_init_host: {{project_init_host}}  # upstream GitHub host (github.com | *.ghe.com | GHES) — #255/#259
   project_key: ""          # e.g. "PI" → branches use feat/PI-42-slug, PR titles use feat(PI-42):
   github_project_number: 1 # numeric GitHub Project V2 board number{{#if lifecycle}} — single source of truth read by board-automation.yml, create-issue.sh, and setup-github.sh (#556){{/if lifecycle}}
 {{#if lifecycle}}  review_cycles: {{review_cycles}}       # review-fix passes watch-pr.sh runs before it stops asking (#714); 0 = no review control, merge on green CI. Override per-run with PI_REVIEW_CYCLES.
   monitor_ignore_checks: []  # single-line JSON array of check names watch-pr.sh treats as informational — reported, never blocking (#837), e.g. ["board-sync"] when a GitHub-hosted job is billing-locked while real CI runs self-hosted. Override per-run with PI_MONITOR_IGNORE_CHECKS (comma-separated).
 {{/if lifecycle}}
 
-language: {{language}}            # python | node | go | none
+language: {{language}}            # python | node | go | rust | none
 
 delivery: {{delivery}}            # library | service | prototype — how this ships (ADR-015)
 {{#if delivery_service}}deploy:

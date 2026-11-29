@@ -6,11 +6,13 @@ alias: D-13
 date: 2026-06-18
 supersedes: -
 superseded_by: -
+revised_by: D-31
 ---
 
 # ADR-013: Distribution & governance model — three profiles, fork-based orgs, opt-in updates, hybrid enforcement
 
-- Status: Accepted
+- Status: Accepted; §5 superseded by [ADR-031](0031-strict-posture-by-default.md)
+  (enforcement is hard for every profile)
 - Date: 2026-06-18
 - Implements: epic #253; informed by spike #254 ([enterprise support matrix](../development/enterprise-github-support-matrix.md))
 - Relates to: ADR-010 (plugin marketplace — foresaw a company marketplace), ADR-007 (enforcement layers), ADR-008 (git-based distribution / `PROJECT_INIT_REF`)
@@ -82,6 +84,12 @@ forks **pull-and-recommend** (#250) rather than receiving forced changes. The
 customized copied-in files.
 
 ### 5. Enforcement is hybrid, with an honest server-side constraint
+
+> **Superseded by [ADR-031](0031-strict-posture-by-default.md).** Enforcement is
+> now hard for every profile and protection is applied by default; advisory is
+> reachable only through an explicit, recorded `--enforcement advisory`. The
+> server-side constraint below (rulesets bind, forks do not inherit them) still
+> holds.
 
 Per ADR-007, **true (hard) enforcement is server-side only** — CI required checks plus
 GitHub branch protection / **org rulesets**. Claude/git hooks are soft (consistency +

@@ -1,14 +1,14 @@
 """PI-715: the review gate must be satisfiable by the agents that actually review.
 
-`setup-github.sh --protect` required an approving review on every profile. GitHub
+`setup-github.sh --protect` once required an approving review on every profile. GitHub
 refuses self-approval and the bot reviewers (Copilot, Codex) submit COMMENTED,
 never APPROVED — so on a solo repo `reviewDecision` never left REVIEW_REQUIRED and
 `watch-pr.sh --merge` could only ever merge via `--admin`. A bypass on every PR
 is worse than no gate.
 
-Solo profiles now require zero approvals, and `watch-pr.sh` gates instead on the
-question an agent workflow can answer: has a review landed, and are its comments
-resolved?
+ADR-031 since requires one approval on every profile again (a one-human repo
+approves from a second identity); `watch-pr.sh` still gates on the question an
+agent workflow can answer: has a review landed, and are its comments resolved?
 """
 
 from __future__ import annotations
@@ -29,27 +29,9 @@ def _read(target: Path, name: str) -> str:
     return (target / _SCRIPTS / name).read_text()
 
 
-def test_setup_github_requires_no_approval_on_solo_profiles(tmp_target: Path):
-    scaffold(tmp_target, fallback_preset(), fallback_variables())
-    body = _read(tmp_target, "setup-github.sh")
-    # The branch-protection count is now profile-derived, not a literal 1.
-    assert "REQUIRED_APPROVALS=0" in body
-    assert "REQUIRED_APPROVALS=1" in body
-    protection = body.split('cat >"$PROTECTION" <<JSON', 1)[1].split("\nJSON", 1)[0]
-    assert '"required_approving_review_count": $REQUIRED_APPROVALS' in protection
-    assert '"required_approving_review_count": 1' not in protection
-    # The org-only ruleset keeps its own literal 1 — real reviewers exist there.
-    assert '"required_approving_review_count": 1' in body
-    # Unresolved comments still block the merge, on every profile.
-    assert '"required_conversation_resolution": true' in body
-
-
-def test_setup_github_keeps_the_approval_requirement_for_org(tmp_target: Path):
-    scaffold(tmp_target, fallback_preset(), fallback_variables())
-    body = _read(tmp_target, "setup-github.sh")
-    assert 'if [ "$(gh_profile)" = "org" ]; then' in body
-    org_branch = body.split('if [ "$(gh_profile)" = "org" ]; then', 1)[1][:120]
-    assert "REQUIRED_APPROVALS=1" in org_branch
+# setup-github.sh's approval counts are exercised against a stubbed gh in
+# tests/admission/integration/test_strict_posture.py and test_posture_hardening.py
+# (ADR-031); the text checks that stood here passed on the pre-change script.
 
 
 def test_monitor_pr_gates_on_reviews_and_unresolved_threads(tmp_target: Path):

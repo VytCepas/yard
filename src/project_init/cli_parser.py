@@ -16,11 +16,14 @@ from pathlib import Path, PureWindowsPath
 
 from project_init import __version__
 from project_init.variables import (
+    ENFORCEMENT_LEVELS,
     SUPPORTED_PYTHON_VERSIONS,
     ScaffoldInputs,
     _declared_python_floor,
     _text_field_error,
     deploy_identity_error,
+    detect_languages,
+    detect_nested_languages,
 )
 
 _MCP_RETIRED = (
@@ -78,6 +81,57 @@ def _reject_conflicting_python_version(
             f"else the recorded floor), so mise.toml and mypy.ini would pin "
             f"{flag} while CI tested {declared}. Align the declaration with "
             f"{flag}, or drop --python-version to adopt the declared {declared}."
+        )
+
+
+def _describe_languages(detected: dict[str, list[str]]) -> str:
+    return ", ".join(f"{lang} ({', '.join(markers)})" for lang, markers in detected.items())
+
+
+def _resolve_language_from_tree(
+    args: argparse.Namespace, target: Path, parser: argparse.ArgumentParser
+) -> dict[str, list[str]]:
+    """Make --language agree with the languages an existing *target* already holds.
+
+    A tree scaffolded as ``none`` while it was a TypeScript app got none of the
+    node checks (contracts/posture.tsv, config.language). So: one language
+    detected and no --language → adopt it and say so; a --language that
+    contradicts the tree, or two languages at the root, → refuse. Never a
+    silent ``none``. Returns what was detected, for the post-wizard check.
+    """
+    detected = detect_languages(target)
+    if not detected:
+        return detected
+    found = _describe_languages(detected)
+    if len(detected) > 1:
+        parser.error(
+            f"{target} holds more than one language at its root: {found}. project-init "
+            "scaffolds one language per project, so the checks for the others would be "
+            "missing. Scaffold each language's code as its own project directory, or "
+            "remove the marker files that do not belong."
+        )
+    (only,) = detected
+    if args.language is None:
+        args.language = only
+        sys.stderr.write(f"note: {target} holds {found}; scaffolding as --language {only}.\n")
+    else:
+        _reject_language_tree_mismatch(args.language, detected, target, parser)
+    return detected
+
+
+def _reject_language_tree_mismatch(
+    language: str,
+    detected: dict[str, list[str]],
+    target: Path,
+    parser: argparse.ArgumentParser,
+) -> None:
+    """Refuse a chosen language that leaves a language present in *target* unscaffolded."""
+    missing = {lang: m for lang, m in detected.items() if lang != language}
+    if missing:
+        parser.error(
+            f"--language {language} leaves {target} under-checked: it holds "
+            f"{_describe_languages(missing)}, whose lint, type and CI checks would not "
+            f"be scaffolded. Pass --language {next(iter(missing))}."
         )
 
 
@@ -396,8 +450,19 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Distribution profile (ADR-013): individual (default — plugin-first, "
-            "track upstream, advisory), standalone (copied-in, owner-driven, "
-            "pinned), org (fork source-of-truth, hard enforcement)"
+            "track upstream), standalone (copied-in, owner-driven, pinned), org "
+            "(fork source-of-truth). Enforcement is hard for all three (ADR-031)"
+        ),
+    )
+    p.add_argument(
+        "--enforcement",
+        choices=list(ENFORCEMENT_LEVELS),
+        default=None,
+        help=(
+            "Enforcement posture (ADR-031): hard (default, every profile — branch "
+            "protection and an owner-binding ruleset, no admin bypass). advisory "
+            "lowers it and is recorded in .agents/config.yaml (is_enforcement_lowered) "
+            "for a posture checker to report"
         ),
     )
     p.add_argument(
@@ -476,6 +541,7 @@ WIZARD_MECHANICAL_FLAGS: frozenset[str] = frozenset(
         "browser",  # retired; rejected by _reject_retired_mcp_flags
         "no_plugin",
         "no_egress",
+        "enforcement",
         "non_interactive",
         "strict",
         "list_presets",
@@ -555,6 +621,36 @@ def _validate_existing_config(target: Path, parser: argparse.ArgumentParser) -> 
         parser.error(
             f"existing {config} is not valid UTF-8 — fix or remove it before scaffolding "
             "(project-init reads and rewrites this file as UTF-8)"
+        )
+
+
+def _validate_existing_target(
+    language: str,
+    detected: dict[str, list[str]],
+    target: Path,
+    parser: argparse.ArgumentParser,
+) -> None:
+    """The post-input checks on an existing *target*: its languages and its config."""
+    _reject_language_tree_mismatch(language, detected, target, parser)
+    _note_nested_languages(language, target)
+    _validate_existing_config(target, parser)
+
+
+def _note_nested_languages(language: str, target: Path) -> None:
+    """Name each nested marker of a language this scaffold does not check.
+
+    Warned, not refused: a subdirectory with its own manifest is usually its own
+    package (a frontend/ beside a Python root), which is scaffolded as its own
+    project, and refusing would make every such monorepo un-adoptable. But it
+    is never silent — the user is told which checks this scaffold will not run.
+    """
+    for lang, paths in detect_nested_languages(target).items():
+        if lang == language:
+            continue
+        sys.stderr.write(
+            f"note: {target} also holds {lang} below its root ({', '.join(paths)}); this "
+            f"scaffold does not lint, type-check or CI-gate it. Scaffold that directory "
+            f"as its own project (--language {lang}) to give it those checks.\n"
         )
 
 

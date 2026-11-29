@@ -234,7 +234,10 @@ class TestGithubWorkflowProductionBoundary:
         text = self._SKILLS[0].read_text()
         assert "production boundary" in text.lower()
         assert "never push or commit to the production ref" in text
-        assert "setup-github.sh --protect" in text
+        # ADR-031: protection is the default — the skill names the plain run and
+        # no longer promises an advisory tier to individual/standalone.
+        assert "`.agents/scripts/setup-github.sh` once with admin rights" in text
+        assert "enforce_admins=true" in text
 
     def test_all_copies_carry_the_boundary(self):
         for skill in self._SKILLS:

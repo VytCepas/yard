@@ -9,26 +9,31 @@
 # --merge: squash-merge and delete branch automatically when all checks pass.
 # --review-cycle N: current review fix cycle count (0-based, default 0).
 #   When N >= MAX_REVIEW_CYCLES and review/decision is still failing or pending,
-#   force-merges with --admin.
-# --no-review: skip all review waiting and admin-merge after CI passes.
-#   Use ONLY for solo-dev PRs where no human reviewer will ever respond.
-#   Do NOT use to avoid addressing legitimate review feedback.
+#   it reaches for an --admin merge — refused under hard enforcement (below).
+# --no-review: skip all review waiting; a PR the rules still block goes to an
+#   --admin merge, refused under hard enforcement. Do NOT use it to avoid
+#   addressing legitimate review feedback.
 # --admin: allow an admin override when the PR is BLOCKED by branch protection
 #   AFTER the review gate passed (e.g. an unresolved conversation). Without it,
 #   a post-review BLOCKED state fails with guidance instead of silently
 #   overriding the protection setup-github.sh provisioned (2026-07 review).
+# Every admin-merge path above is refused under hard enforcement — the default
+# for every profile (ADR-031). They work only where .agents/config.yaml records
+# an explicit `--enforcement advisory`.
 #
 # Full lifecycle for agents:
 #   1. .agents/scripts/watch-pr.sh <n> --merge
 #   2. Exit 2 -> review comments printed -> read and address them, push
 #   3. Re-run with --review-cycle 1
 #   4. Exit 2 again -> address remaining comments, push
-#   5. Re-run with --review-cycle 2 -> admin-merge fires if still blocked
+#   5. Re-run with --review-cycle 2 -> if still blocked: under hard enforcement
+#      it stops (exit 1) — get the approval and resolve the threads; only an
+#      explicitly lowered posture admin-merges here.
 #
 # Review cycle policy:
-#   Two fix cycles are required before admin-merge is allowed. This ensures
-#   review feedback (including Copilot comments) is read and addressed at
-#   least once before force-merging.
+#   Two fix cycles are required before an admin-merge is even attempted, so
+#   review feedback (including Copilot comments) is read and addressed at least
+#   once.
 #
 # Ignored (informational) checks — PI-837:
 #   `monitor_ignore_checks` in .agents/config.yaml (single-line JSON array of
@@ -389,13 +394,15 @@ _merge_with_retry() {
 }
 
 _admin_merge() {
-  # Hard enforcement must bind under the org profile (ADR-013/#251): admin-merge
-  # bypasses the server-side rules, so it is refused — use auto-merge / the merge
-  # queue under the required checks instead. gh_profile comes from gh-host.sh.
-  if [ "$(gh_profile)" = "org" ]; then
-    echo "ERROR: admin-merge is refused under the org profile (#251) — hard" >&2
-    echo "  enforcement must bind. Use auto-merge or the merge queue under the" >&2
-    echo "  required checks, or resolve the blocking review/checks." >&2
+  # Hard enforcement must bind, whatever the profile (ADR-031, superseding
+  # ADR-013 §5): admin-merge bypasses the server-side rules, so it is refused —
+  # use auto-merge / the merge queue under the required checks instead. Only an
+  # explicitly recorded advisory posture keeps it. gh_enforcement: gh-host.sh.
+  if [ "$(gh_enforcement)" = "hard" ]; then
+    echo "ERROR: admin-merge is refused under hard enforcement (ADR-031) — the" >&2
+    echo "  rules bind everyone. Use auto-merge or the merge queue under the" >&2
+    echo "  required checks, or resolve the blocking review/checks (a repo with" >&2
+    echo "  one human approves from a second identity, e.g. an App-authored PR)." >&2
     return 1
   fi
   if _run_gh pr merge "$PR_NUMBER" --squash --delete-branch --admin || _pr_is_merged; then
@@ -674,7 +681,7 @@ if [ "$NO_REVIEW" -eq 1 ] && [ "$MODE" = "--merge" ]; then
   # Anything else is a server-side rule the review gate cannot satisfy, which is what
   # --admin is for — and what _admin_merge refuses where hard enforcement must bind.
   echo "PR #$PR_NUMBER is $MERGE_STATE — a plain merge will not take it."
-  _admin_merge
+  _admin_merge || exit 1 # a refusal is the last word (set -e already stops here)
   exit 0
 fi
 
@@ -705,7 +712,7 @@ fi
 
 if [ "$MODE" = "--merge" ] && [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ] && [ "$REVIEW_DECISION" = "REVIEW_REQUIRED" ]; then
   echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — skipping reviewer wait and force-merging with admin override."
-  _admin_merge
+  _admin_merge || exit 1 # a refusal is the last word (set -e already stops here)
   exit 0
 fi
 
@@ -768,7 +775,7 @@ if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ]; then
   if [ "$MODE" = "--merge" ]; then
     if [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ]; then
       echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — force-merging with admin override."
-      _admin_merge
+      _admin_merge || exit 1
       exit 0
     else
       NEXT=$((REVIEW_CYCLE + 1))
@@ -794,7 +801,7 @@ if [ "$REVIEW_DECISION" = "REVIEW_REQUIRED" ]; then
   if [ "$MODE" = "--merge" ]; then
     if [ "$REVIEW_CYCLE" -ge "$MAX_REVIEW_CYCLES" ]; then
       echo "Max review cycles ($MAX_REVIEW_CYCLES) reached — force-merging with admin override."
-      _admin_merge
+      _admin_merge || exit 1
       exit 0
     else
       NEXT=$((REVIEW_CYCLE + 1))
@@ -872,18 +879,18 @@ if [ "$MODE" = "--merge" ]; then
   elif [ "$MERGE_STATE" = "BLOCKED" ]; then
     # The review gate already passed to reach here, so BLOCKED means a DIFFERENT
     # branch-protection rule is unmet — most often an unresolved review thread
-    # (required_conversation_resolution, which setup-github.sh --protect itself
+    # (required_conversation_resolution, which setup-github.sh itself
     # provisions). Auto-admin-merging past it on cycle 0 silently defeats the
     # protection this very tool set up, so it now requires an explicit --admin
     # opt-in (2026-07 review).
     if [ "$ALLOW_ADMIN" -eq 1 ]; then
       echo "PR is blocked by branch protection — merging with admin override (--admin)."
-      _admin_merge
+      _admin_merge || exit 1
     else
       echo "ERROR: PR #$PR_NUMBER is BLOCKED by branch protection after the review gate" >&2
       echo "  passed — typically an unresolved review conversation, or a required" >&2
       echo "  check that has not reported. Resolve the blocker, or re-run with --admin" >&2
-      echo "  to override (refused under the org profile, #251)." >&2
+      echo "  to override (refused under hard enforcement, ADR-031)." >&2
       # "A required check that has not reported" is the one blocker with no visible
       # cause: CI is green, nothing errors, and the PR is simply never mergeable
       # (PI-819). Name the phantom contexts rather than leaving it to be guessed.

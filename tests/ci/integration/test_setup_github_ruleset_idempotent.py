@@ -24,6 +24,7 @@ _GH_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$CALLS"
 case "$*" in
   *"rulesets --jq"*|*"rulesets"*--jq*) echo "42" ;;          # a baseline ruleset exists
+  *defaultBranchRef*)                  echo "main" ;;
   *"repo view"*)                       echo "o/r" ;;
   *) : ;;
 esac
@@ -33,12 +34,9 @@ exit 0
 
 def _setup_script(tmp_path: Path) -> Path:
     target = tmp_path / "proj"
+    # The default (individual-profile, hard-enforcement) scaffold: since ADR-031
+    # the ruleset is applied for every profile unless advisory is recorded.
     scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
-    # The ruleset is the ORG profile's hard-enforcement layer; gh_profile() reads
-    # `profile:` out of config.yaml, so an individual-profile scaffold never reaches
-    # the ruleset code at all.
-    cfg = target / ".agents" / "config.yaml"
-    cfg.write_text(cfg.read_text().replace("profile: individual", "profile: org"))
     return target / ".agents" / "scripts" / "setup-github.sh"
 
 
@@ -53,7 +51,7 @@ def test_an_existing_ruleset_is_updated_not_just_warned_about(tmp_path: Path):
     calls.write_text("")
 
     subprocess.run(
-        ["bash", str(script), "--protect"],
+        ["bash", str(script)],
         capture_output=True,
         text=True,
         check=False,

@@ -1,5 +1,5 @@
-"""PI-251: hybrid enforcement — enforced-vs-overridable classification and the
-org profile making the hard layer bind by default (ADR-013 / ADR-007).
+"""PI-251: enforced-vs-overridable classification and the hard layer binding by
+default — for every profile since ADR-031 (superseding ADR-013 §5), ADR-007.
 
 The enforcement lives in scaffolded scripts (server-side via gh), so these are
 content contracts; the GitHub API behavior is exercised in real use.
@@ -26,23 +26,23 @@ class TestProfileHelper:
         assert "config.yaml" in s
 
 
-class TestOrgRefusesAdminMerge:
-    def test_monitor_refuses_admin_for_org(self):
+class TestHardRefusesAdminMerge:
+    def test_monitor_refuses_admin_under_hard_enforcement(self):
         s = _MONITOR.read_text()
         assert "gh-host.sh" in s  # sources the shared helper
-        assert "gh_profile" in s
-        assert "admin-merge is refused under the org profile" in s
+        assert 'if [ "$(gh_enforcement)" = "hard" ]' in s
+        assert "admin-merge is refused under hard enforcement" in s
 
-    def test_individual_admin_merge_path_intact(self):
-        # Admin-merge remains available off the org profile (advisory).
+    def test_advisory_admin_merge_path_intact(self):
+        # Admin-merge remains only for an explicitly recorded advisory posture.
         assert "--squash --delete-branch --admin" in _MONITOR.read_text()
 
 
 class TestHardLayerRuleset:
-    def test_ruleset_gated_to_org_profile(self):
+    def test_ruleset_keyed_on_enforcement_not_profile(self):
         s = _SETUP.read_text()
-        assert "gh_profile" in s
-        assert '!= "org"' in s  # advisory profiles skip the owner-binding ruleset
+        assert "gh_enforcement" in s
+        assert "gh_profile" not in s  # ADR-031: the profile no longer lowers it
 
     def test_setup_applies_ruleset_binding_everyone(self):
         s = _SETUP.read_text()
@@ -50,11 +50,6 @@ class TestHardLayerRuleset:
         assert "required_status_checks" in s
         assert '"type": "pull_request"' in s
         assert "non_fast_forward" in s
-
-    def test_setup_feature_probes_rulesets(self):
-        s = _SETUP.read_text()
-        assert 'gh api "repos/$OWNER/$NAME/rulesets" >/dev/null 2>&1' in s
-        assert "Rulesets API unavailable" in s  # graceful degradation
 
 
 class TestClassificationDoc:

@@ -1134,8 +1134,9 @@ def _print_resolution_summary(
     rows: tuple[tuple[str, str, str], ...] = (
         (
             "profile / enforcement",
-            f"{inputs.profile} / {_profile_enforcement(inputs.profile)} / {egress}",
-            "who maintains it · advisory warns, hard blocks",
+            f"{inputs.profile} / {_profile_enforcement(inputs.profile, inputs.enforcement)}"
+            f" / {egress}",
+            "who maintains it · hard blocks for every profile (ADR-031)",
         ),
         (
             "lifecycle / review cycles",
@@ -1212,6 +1213,7 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
     no_plugin: bool,
     profile: str | None,
     no_egress: bool = False,
+    cli_enforcement: str | None = None,
     cli_overlays: tuple[str | None, str | None, str | None, bool, bool, bool] = (
         None,
         None,
@@ -1353,6 +1355,7 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
             no_plugin=_profile_delivery_no_plugin(state.profile, no_plugin),
             profile=state.profile,
             no_egress=no_egress,
+            enforcement=cli_enforcement or "hard",
             python_version=state.python_version,
             review_cycles=state.review_cycles,
             delivery=state.delivery,

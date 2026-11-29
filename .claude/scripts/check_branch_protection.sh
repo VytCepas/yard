@@ -41,7 +41,7 @@ fi
 BRANCH=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || echo main)
 
 # Required contexts, from BOTH enforcement layers. setup_github.sh writes classic
-# branch protection AND (org profile) a `project-init-baseline` repository ruleset,
+# branch protection AND (hard enforcement) a `project-init-baseline` repository ruleset,
 # each carrying its own required_status_checks. Reading only the classic layer means
 # a PR blocked solely by a stale RULESET check is told "all required checks are
 # reported" — a false REASSURANCE, which is worse than the false alarm this script
@@ -114,9 +114,9 @@ fi
   echo "   up (e.g. PI-761 made the Python matrix run per-PR on the floor version"
   echo "   only, so 'Lint and test (3.12)' and friends stopped being reported)."
   echo ""
-  # --protect is REQUIRED: without it setup_github.sh never touches protection
-  # or the ruleset, so the "remedy" would silently do nothing at all.
-  echo "   Fix: re-run  .agents/scripts/setup_github.sh --protect"
+  # setup_github.sh re-syncs protection and the ruleset on every run (ADR-031);
+  # --protect is no longer needed.
+  echo "   Fix: re-run  .agents/scripts/setup_github.sh"
   echo "   It requires the single 'CI gate' job, which needs: the whole matrix and"
   echo "   the secret scan — so it stays correct across any future matrix change."
 } >&2

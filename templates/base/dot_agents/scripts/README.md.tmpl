@@ -13,4 +13,4 @@ Helper scripts invoked by the user, by hooks, or by agents via the Bash tool. Pr
 - **`promote-review.sh`** — Mark a draft PR ready for review
 - **`watch-pr.sh`** — Poll PR checks and optionally squash-merge with `--merge`
 - **`finish-pr.sh`** — Composite: push, mark ready, monitor checks/review, and merge
-- **`setup-github.sh`** — One-time GitHub repository governance setup (board fields, review settings; `--protect` applies baseline branch protection){{/if lifecycle}}
+- **`setup-github.sh`** — One-time GitHub repository governance setup (board fields, review settings, branch protection and the owner-binding ruleset — applied by default, ADR-031){{/if lifecycle}}
