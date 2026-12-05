@@ -178,12 +178,12 @@ class TestPrePushLifecycleGate:
         self.target = tmp_target
         scaffold(tmp_target, fallback_preset(), fallback_variables())
         self.hook = self.target / ".github" / "hooks" / "pre-push"
-        # Neutralize the hook's `just fast-ci` gate: the hook runs from
+        # Neutralize the hook's `just lint` gate: the hook runs from
         # pytest's cwd (this repo), so with a real `just` on PATH and a CLEAN
         # worktree the gate would run THIS repo's suite — which re-runs this test,
         # recursively, forever (PI-649 discovery; only the branch-naming rules
         # are under test here). A stub `just` that exits nonzero makes the
-        # gate's `just --show fast-ci` probe fail → deterministic fail-open.
+        # gate's `just --show lint` probe fail → deterministic fail-open.
         stub_bin = tmp_path / "stub-bin"
         stub_bin.mkdir(exist_ok=True)
         stub = stub_bin / "just"
@@ -228,7 +228,11 @@ class TestPrePushLifecycleGate:
 
 
 class TestPrePushGatePushSkip:
-    """harbor#1411: a pass `gate-push` recorded for this exact push skips fast-ci, and only fast-ci."""
+    """harbor#1411: a pass `gate-push` recorded for this exact push skips the lint gate, and only it.
+
+    The stub `just` writes the recipe it was asked for, so these also prove the hook
+    runs `lint` and not the tests (harbor#1685).
+    """
 
     SHA = "a" * 40
     ZERO = "0" * 40
@@ -238,11 +242,11 @@ class TestPrePushGatePushSkip:
         self.target = tmp_target
         scaffold(tmp_target, fallback_preset(), fallback_variables())
         self.hook = self.target / ".github" / "hooks" / "pre-push"
-        self.ran, self.seen = tmp_path / "fast-ci-ran", tmp_path / "gate-push-saw"
+        self.ran, self.seen = tmp_path / "recipe-ran", tmp_path / "gate-push-saw"
         self.bin = tmp_path / "stub-bin"
         self.bin.mkdir()
         just = self.bin / "just"
-        just.write_text(f'#!/bin/sh\n[ "$1" = --show ] && exit 0\n: > "{self.ran}"\n')
+        just.write_text(f'#!/bin/sh\n[ "$1" = --show ] && exit 0\necho "$*" > "{self.ran}"\n')
         just.chmod(0o755)
 
     def _gate_push(self, answer: int) -> None:
@@ -263,7 +267,7 @@ class TestPrePushGatePushSkip:
             env=env,
         )
 
-    def test_a_recorded_pass_skips_fast_ci(self):
+    def test_a_recorded_pass_skips_the_lint_gate(self):
         self._gate_push(0)
         result = self._push()
         assert result.returncode == 0, result.stdout + result.stderr
@@ -273,14 +277,14 @@ class TestPrePushGatePushSkip:
             == f"check origin url\nrefs/heads/x {self.SHA} refs/heads/feat/PI-42-x {self.ZERO}\n"
         )
 
-    def test_no_pass_runs_fast_ci(self):
+    def test_no_pass_runs_lint(self):
         self._gate_push(1)
         assert self._push().returncode == 0
-        assert self.ran.exists()
+        assert self.ran.read_text() == "lint\n"
 
-    def test_no_gate_push_runs_fast_ci(self):
+    def test_no_gate_push_runs_lint_not_the_tests(self):
         assert self._push().returncode == 0
-        assert self.ran.exists()
+        assert self.ran.read_text() == "lint\n"
 
     def test_a_pass_never_skips_the_branch_rules(self):
         self._gate_push(0)
@@ -289,7 +293,7 @@ class TestPrePushGatePushSkip:
         assert "not allowed" in result.stdout
 
     def test_the_recipe_is_declared_in_the_check_set(self):
-        assert "# gate-push: cmd just --show fast-ci" in self.hook.read_text()
+        assert "# gate-push: cmd just --show lint" in self.hook.read_text()
 
 
 class TestInstallHooks:

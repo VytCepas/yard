@@ -1,11 +1,11 @@
 """PI-1065: the repo's own pre-push hook must not hand its git environment to the suite.
 
 git exports GIT_DIR into a hook pushed from a linked worktree (and a ``git -c``
-push exports GIT_CONFIG_PARAMETERS too), so an unguarded ``just fast-ci`` pointed
+push exports GIT_CONFIG_PARAMETERS too), so an unguarded ``just fast-ci`` (now ``just lint``) pointed
 every test's ``git -C <tmp>`` back at the developer's clone: synthetic commits on
 the pushed branch, ``user.name=t`` in the shared config, a stray worktree. These
 tests fire the real ``.githooks/pre-push`` from a scratch clone behind a stub
-``just`` whose ``fast-ci`` does what those tests did, and check the clone is intact.
+``just`` whose recipe does what those tests did, and check the clone is intact.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _git(*args: str, cwd: Path, env: dict[str, str] | None = None) -> str:
 
 
 def _fake_just(bin_dir: Path, sandbox: Path, ran: Path, seen: Path) -> None:
-    """A `just` whose `fast-ci` writes to a scratch repo the way #1047's tests did."""
+    """A `just` whose recipe writes to a scratch repo the way #1047's tests did."""
     bin_dir.mkdir(parents=True)
     stub = bin_dir / "just"
     stub.write_text(

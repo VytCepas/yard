@@ -5,9 +5,8 @@ Three layers, each closing a gap the others leave:
 - **git `pre-commit`** now runs `just lint` (not only gitleaks), so a *human*
   committing from a terminal/IDE is held to the same static gate as CI — the
   Claude `pre-commit-gate.sh` only fires for agent-driven commits.
-- **git `pre-push`** runs the fast `just fast-ci` (lint + parallel tests), so
-  the common break is caught locally without re-running the full `just ci` (CI's
-  job) before every push (PI-759).
+- **git `pre-push`** runs `just lint`; the tests are CI's, which runs them on
+  every push anyway (harbor#1685; was `just fast-ci`, PI-759).
 - **`pre-commit-gate.sh`** (the agent commit gate) gained a per-file shell block
   so staged `.sh` files are `shfmt`/`shellcheck`'d even when `just` is absent.
 
@@ -71,13 +70,12 @@ def test_git_pre_commit_runs_lint_and_keeps_secret_scan(tmp_target: Path):
     assert "gitleaks" in pre_commit
 
 
-def test_git_pre_push_runs_fast_ci(tmp_target: Path):
+def test_git_pre_push_runs_lint(tmp_target: Path):
     _, pre_push = _git_hooks(tmp_target)
-    # The gate command is the lighter `just fast-ci` (lint + parallel tests),
-    # not the full `just ci` — CI is the full backstop (PI-759). Assert the actual
-    # invocation, not a substring that also appears in the explanatory comment.
-    assert "just fast-ci" in pre_push
-    assert "just --show fast-ci" in pre_push
+    # The gate is `just lint`; tests run in CI (harbor#1685). That the hook RUNS
+    # lint and nothing else is proven by executing it: TestPrePushGatePushSkip.
+    assert "just lint); then" in pre_push
+    assert "just --show lint" in pre_push
     # Only for a real branch push, and still bypassable in an emergency.
     assert "PUSHING_BRANCH" in pre_push
     assert "--no-verify" in pre_push
@@ -88,8 +86,8 @@ def test_git_pre_push_runs_fast_ci(tmp_target: Path):
 def _fake_just(bin_dir: Path, record: Path) -> None:
     """A `just` that reports which repository a nested git command resolves to.
 
-    The hook only runs the recipe when `just --show fast-ci` succeeds, so the
-    stub answers that too. `fast-ci` then does what a real suite does — `git
+    The hook only runs the recipe when `just --show lint` succeeds, so the
+    stub answers that too. The recipe then does what a real suite does — `git
     init` a scratch repo and use it — and writes the absolute git dir that git
     actually chose. That is the observation: with the environment inherited, git
     ignores the scratch repo and answers with the repo being pushed from.
@@ -117,7 +115,7 @@ def test_pre_push_does_not_point_the_recipe_at_the_pushing_repo(tmp_target: Path
     """The gate must not hand its own GIT_DIR to the suite it runs.
 
     git exports GIT_DIR (and GIT_WORK_TREE/GIT_INDEX_FILE in a worktree) to every
-    hook, so an unguarded `just fast-ci` gives every git subprocess in the suite a
+    hook, so an unguarded `just lint` gives every git subprocess in the suite a
     pointer back at the repository being pushed from. Measured before the fix:
     413 passed -> 5 failed here, 1508 passed -> 185 failed in
     projects-orchestrator, and — worse than the red — the tests wrote to the
@@ -133,7 +131,7 @@ def test_pre_push_does_not_point_the_recipe_at_the_pushing_repo(tmp_target: Path
     scaffold(
         tmp_target, load_preset("obsidian-only"), make_variables(language="python", python="true")
     )
-    (tmp_target / "justfile").write_text("fast-ci:\n\t@true\n")
+    (tmp_target / "justfile").write_text("lint:\n\t@true\n")
     subprocess.run(["git", "init", "-q", "."], cwd=tmp_target, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_target, check=True)
     subprocess.run(
