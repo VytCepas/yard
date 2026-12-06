@@ -3,7 +3,7 @@
 #
 # Runs the fast local gate `just lint` before the push leaves the machine. Tests
 # run in CI, the hard backstop: `pytest -n auto` here took every core on each
-# push only to repeat CI (harbor#1685). `just fast-ci` stays the by-hand loop.
+# push only to repeat CI (yard#1149). `just fast-ci` stays the by-hand loop.
 #
 # Enabled automatically by `just setup` (git config core.hooksPath .githooks).
 # Bypass in an emergency with: git push --no-verify

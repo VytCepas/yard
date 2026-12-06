@@ -231,7 +231,7 @@ class TestPrePushGatePushSkip:
     """harbor#1411: a pass `gate-push` recorded for this exact push skips the lint gate, and only it.
 
     The stub `just` writes the recipe it was asked for, so these also prove the hook
-    runs `lint` and not the tests (harbor#1685).
+    runs `lint` and not the tests (yard#1149).
     """
 
     SHA = "a" * 40

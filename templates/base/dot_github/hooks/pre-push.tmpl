@@ -78,7 +78,7 @@ while read -r _ local_sha remote_ref _; do
 # one thing it exists to prevent.
 # Fast local gate before the push leaves the machine: run `just lint`. Tests are
 # CI's: `pytest -n auto` here took every core on each push only to repeat what CI
-# runs anyway (harbor#1685); `just fast-ci` stays the by-hand lint + tests loop.
+# runs anyway (yard#1149); `just fast-ci` stays the by-hand lint + tests loop.
 # Only fires for a real branch push
 # (not tag/delete). Fail-CLOSED when `just`/the recipe are present (block the
 # push, bypassable with `git push --no-verify`); fail-open when `just` or the
