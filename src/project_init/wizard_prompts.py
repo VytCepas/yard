@@ -203,7 +203,7 @@ def _choose_multi_model_interactive() -> bool:
         "([dim]--agents codex[/dim]) — better quality there; route it through CCR "
         "only for one-terminal convenience.\n"
         "  • [bold]Ollama[/bold] models also run natively/locally.\n"
-        "  • Say yes and the scaffolded [dim]setup_models.sh[/dim] installs CCR "
+        "  • Say yes and the scaffolded [dim]setup-models.sh[/dim] installs CCR "
         "(pinned), seeds the config, and can pull local models for you.\n"
         "[dim]Default: off — decline and nothing is added.[/dim]"
     )

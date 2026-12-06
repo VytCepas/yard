@@ -638,7 +638,7 @@ class TestScaffoldedTemplate:
         assert (self.target / ".agents" / "hooks" / "dag_workflow.py").is_file()
 
     def test_github_command_guard_delegates(self):
-        text = (self.target / ".agents" / "hooks" / "github_command_guard.sh").read_text()
+        text = (self.target / ".agents" / "hooks" / "admission-github-command.sh").read_text()
         assert "dag_workflow.py" in text
         assert "guard" in text
 
@@ -656,7 +656,7 @@ class TestScaffoldedTemplate:
         for entry in data.get("hooks", {}).get("PreToolUse", []):
             for h in entry.get("hooks", []):
                 commands.append(h.get("command", ""))
-        assert any("github_command_guard.sh" in c for c in commands)
+        assert any("admission-github-command.sh" in c for c in commands)
 
 
 class TestPushForceWithLease:

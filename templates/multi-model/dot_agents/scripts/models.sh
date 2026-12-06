@@ -2,7 +2,7 @@
 #
 # models.sh — day-2 management for the multi-model (CCR) overlay (ADR-016, #358).
 #
-# Add / switch / remove models after the initial setup_models.sh run — including
+# Add / switch / remove models after the initial setup-models.sh run — including
 # models you didn't pick at init, or your own Ollama models. Wraps Ollama + edits
 # to the machine-global CCR config (~/.claude-code-router/config.json) via jq.
 # Deterministic, no LLM. Switching itself is live in Claude Code: /model prov,model.
@@ -52,10 +52,10 @@ ask() {
 }
 
 have jq || die "jq is required. Install jq (https://jqlang.github.io/jq/) and re-run."
-[ -f "$CONFIG" ] || die "no CCR config at $CONFIG — run setup_models.sh first."
+[ -f "$CONFIG" ] || die "no CCR config at $CONFIG — run setup-models.sh first."
 
 # Atomically rewrite the config with a jq program (temp file + mv), preserving
-# the file's permissions — it holds substituted API keys (setup_models.sh chmods
+# the file's permissions — it holds substituted API keys (setup-models.sh chmods
 # it 600), so the replacement must not inherit a looser umask (e.g. 0644).
 _jq_write() {
   local tmp mode

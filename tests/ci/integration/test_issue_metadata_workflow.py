@@ -546,22 +546,22 @@ class TestGitHubWorkflowHooks:
         return json.loads(result.stdout)
 
     def test_github_command_guard_blocks_raw_issue_create(self):
-        out = self._run_hook("github_command_guard.sh", "gh issue create --title X")
+        out = self._run_hook("admission-github-command.sh", "gh issue create --title X")
         assert _denied(out)
 
     def test_github_command_guard_blocks_raw_pr_merge(self):
-        out = self._run_hook("github_command_guard.sh", "gh pr merge 42 --squash")
+        out = self._run_hook("admission-github-command.sh", "gh pr merge 42 --squash")
         assert _denied(out)
 
     def test_github_command_guard_blocks_raw_pr_merge_auto(self):
-        out = self._run_hook("github_command_guard.sh", "gh pr merge 42 --auto")
+        out = self._run_hook("admission-github-command.sh", "gh pr merge 42 --auto")
         assert _denied(out)
 
     def test_github_command_guard_blocks_gh_api_merge_with_flags(self):
         """PI-198: a `--method PUT` before the endpoint (the natural way to
         merge via gh api) must not bypass the merge guard."""
         out = self._run_hook(
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             "gh api --method PUT repos/o/r/pulls/42/merge",
         )
         assert _denied(out)
@@ -570,34 +570,34 @@ class TestGitHubWorkflowHooks:
         """PI-198 review: a pipe inside a quoted flag (e.g. `--jq '.a|.b'`) before
         the endpoint must not let a `gh api .../merge` slip past the guard."""
         out = self._run_hook(
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             "gh api --jq '.a|.b' --method PUT repos/o/r/pulls/42/merge",
         )
         assert _denied(out)
 
     def test_github_command_guard_blocks_raw_pr_create(self):
         out = self._run_hook(
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             'gh pr create --title "[PI-42][fix] Example" --body "Closes #42"',
         )
         assert _denied(out)
         assert "create-pr-without-issue.sh" in _deny_reason(out)
 
     def test_github_command_guard_blocks_raw_pr_ready(self):
-        out = self._run_hook("github_command_guard.sh", "gh pr ready 42")
+        out = self._run_hook("admission-github-command.sh", "gh pr ready 42")
         assert _denied(out)
 
     def test_github_command_guard_blocks_raw_git_push(self):
-        out = self._run_hook("github_command_guard.sh", "git push -u origin fix/PI-42-example")
+        out = self._run_hook("admission-github-command.sh", "git push -u origin fix/PI-42-example")
         assert _denied(out)
 
     def test_github_command_guard_blocks_pr_checks_watch(self):
-        out = self._run_hook("github_command_guard.sh", "gh pr checks 42 --watch")
+        out = self._run_hook("admission-github-command.sh", "gh pr checks 42 --watch")
         assert _denied(out)
 
     def test_github_command_guard_allows_monitor_pr_merge(self):
         out = self._run_hook(
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             ".agents/scripts/watch-pr.sh 42 --merge",
         )
         assert out is None
@@ -607,7 +607,7 @@ class TestGitHubWorkflowHooks:
         pre_commands = [
             hook["command"] for group in data["hooks"]["PreToolUse"] for hook in group["hooks"]
         ]
-        assert any("github_command_guard.sh" in command for command in pre_commands)
+        assert any("admission-github-command.sh" in command for command in pre_commands)
         assert "UserPromptSubmit" in data["hooks"]
 
     def test_monitor_pr_queries_review_decision_directly(self):

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# setup_models.sh — one-time installer for the multi-model (CCR) overlay.
+# setup-models.sh — one-time installer for the multi-model (CCR) overlay.
 #
 # Installs claude-code-router (pinned), seeds the machine-global CCR config from
 # this project's template + your .env, optionally pulls local Ollama models sized
@@ -13,7 +13,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: .agents/scripts/setup_models.sh [--help]
+Usage: .agents/scripts/setup-models.sh [--help]
 
 One-time installer for the multi-model (CCR) overlay. With no arguments it:
   1. installs @musistudio/claude-code-router at the pinned version (bun or npm)
@@ -41,7 +41,7 @@ for arg in "$@"; do
     ;;
   *)
     usage >&2
-    printf 'setup_models.sh: unknown argument: %s\n' "$arg" >&2
+    printf 'setup-models.sh: unknown argument: %s\n' "$arg" >&2
     exit 2
     ;;
   esac
@@ -125,7 +125,7 @@ fi
 SNAP_DIR=""
 
 snapshot_settings() {
-  SNAP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setup_models.XXXXXX")"
+  SNAP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-models.XXXXXX")"
   local i=0 f
   for f in "${CLAUDE_SETTINGS_FILES[@]}"; do
     if [ -f "$f" ]; then cp -p "$f" "$SNAP_DIR/$i"; fi

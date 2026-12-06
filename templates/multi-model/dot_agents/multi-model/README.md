@@ -13,7 +13,7 @@ Those run below the model and stay identical whichever model you point at.
   cost defaults. This is the **seed** for the machine-global config at
   `~/.claude-code-router/config.json` (CCR is machine-level, not per-project).
 - `.env.example` — provider API-key slots. Copy to `.env` (gitignored) and fill in.
-- `../scripts/setup_models.sh` — one-time installer: installs CCR (pinned below
+- `../scripts/setup-models.sh` — one-time installer: installs CCR (pinned below
   3.x), seeds the global config from `config.json` + your `.env`, optionally pulls
   local Ollama models sized to your RAM, and wires your shell so plain `claude`
   routes through CCR. It never starts the router and leaves your Claude Code
@@ -26,7 +26,7 @@ Those run below the model and stay identical whichever model you point at.
 
 ```bash
 cp .agents/multi-model/.env.example .agents/multi-model/.env   # then fill in keys
-.agents/scripts/setup_models.sh                                # one-time setup
+.agents/scripts/setup-models.sh                                # one-time setup
 claude                                                          # opens as usual
 /model deepseek,deepseek-v4-flash                              # switch, context kept
 /model ollama,qwen3-coder:30b

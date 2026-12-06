@@ -172,7 +172,7 @@ def test_corrupt_settings_json_fails(tmp_path: Path) -> None:
 
 def test_missing_referenced_script_fails(tmp_path: Path) -> None:
     _scaffold(tmp_path, no_plugin=True)  # no-plugin references real shell hooks
-    guard = tmp_path / ".agents" / "hooks" / "github_command_guard.sh"
+    guard = tmp_path / ".agents" / "hooks" / "admission-github-command.sh"
     assert guard.is_file()
     assert _levels(tmp_path)["hook scripts present"] == "PASS"
     guard.unlink()
@@ -184,7 +184,7 @@ def test_missing_referenced_script_fails(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name == "nt", reason="POSIX executable bit not meaningful on Windows")
 def test_non_executable_shell_hook_fails(tmp_path: Path) -> None:
     _scaffold(tmp_path, no_plugin=True)
-    hook = tmp_path / ".agents" / "hooks" / "github_command_guard.sh"
+    hook = tmp_path / ".agents" / "hooks" / "admission-github-command.sh"
     assert _levels(tmp_path)["hook scripts executable"] == "PASS"
     hook.chmod(0o644)
     assert _levels(tmp_path)["hook scripts executable"] == "FAIL"

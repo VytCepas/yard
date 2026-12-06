@@ -179,8 +179,8 @@ jobs:
           test -f /tmp/smoke-target/CLAUDE.md
           test -f /tmp/smoke-target/AGENTS.md
           # --no-plugin copies the hook payload; exec bits must survive packaging
-          test -x /tmp/smoke-target/.agents/hooks/post_edit_lint.sh
-          test -x /tmp/smoke-target/.agents/hooks/pre_commit_gate.sh
+          test -x /tmp/smoke-target/.agents/hooks/post-edit-lint.sh
+          test -x /tmp/smoke-target/.agents/hooks/pre-commit-gate.sh
           # Git-level enforcement hooks (ADR-007) survived packaging
           test -x /tmp/smoke-target/.github/hooks/pre-commit
           test -x /tmp/smoke-target/.github/hooks/pre-push
@@ -324,7 +324,7 @@ jobs:
 
   # PI-363 Layer 3: the real bash-3.2 oracle. macos-latest ships bash 3.2 as
   # /bin/bash and BSD coreutils — the genuine stock-Mac environment — so it
-  # catches behavioral breakage (sha256sum/shasum, mapfile, _py.sh resolution)
+  # catches behavioral breakage (sha256sum/shasum, mapfile, python-resolve.sh resolution)
   # the static denylist can't. Gated to shell/template changes.
   macos-portability:
     name: macOS bash-3.2 portability
@@ -353,7 +353,7 @@ jobs:
         run: |
           cd /tmp/macos-target
           # Force the stock bash 3.2; the hook must never exit non-zero.
-          /bin/bash .agents/hooks/session_setup.sh
+          /bin/bash .agents/hooks/session-setup.sh
           test -f .agents/.session_setup_stamp
 
       - name: Commit gate runs under bash 3.2 against a staged file
@@ -366,13 +366,13 @@ jobs:
           git add sample.py
           # PreToolUse hook: reads tool JSON on stdin, must exit 0 for a clean file.
           printf '%s' '{"tool_input":{"command":"git commit -m test"}}' \
-            | /bin/bash .agents/hooks/pre_commit_gate.sh
-          echo "pre_commit_gate.sh exit: $?"
+            | /bin/bash .agents/hooks/pre-commit-gate.sh
+          echo "pre-commit-gate.sh exit: $?"
 
-      - name: _py.sh resolves an interpreter on macOS
+      - name: python-resolve.sh resolves an interpreter on macOS
         run: |
           cd /tmp/macos-target
-          out=$(/bin/bash .agents/hooks/_py.sh -c "print('resolver-ok')")
+          out=$(/bin/bash .agents/hooks/python-resolve.sh -c "print('resolver-ok')")
           test "$out" = "resolver-ok"
 
   # All-green gate (#638/#589): the SINGLE required status check for branch

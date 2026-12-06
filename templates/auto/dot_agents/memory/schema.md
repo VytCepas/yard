@@ -4,7 +4,7 @@ Authoritative governance for `.agents/memory/` files. `lint-memory.sh` enforces 
 
 ## Required frontmatter
 
-Every memory file (except MEMORY.md, SCHEMA.md, README.md) must have:
+Every memory file (except MEMORY.md, schema.md, README.md) must have:
 
 ```yaml
 ---

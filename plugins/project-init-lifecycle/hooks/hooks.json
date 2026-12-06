@@ -7,7 +7,7 @@
           {
             "type": "command",
             "shell": "bash",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/github_command_guard.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/admission-github-command.sh",
             "timeout": 60
           }
         ]

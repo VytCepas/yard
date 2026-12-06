@@ -28,10 +28,10 @@ class TestMemoryStarterFiles:
         assert (self.target / ".agents" / "memory" / "feedback-conventions.md").is_file()
 
     def test_schema_exists(self):
-        assert (self.target / ".agents" / "memory" / "SCHEMA.md").is_file()
+        assert (self.target / ".agents" / "memory" / "schema.md").is_file()
 
     def test_schema_defines_all_types(self):
-        content = (self.target / ".agents" / "memory" / "SCHEMA.md").read_text()
+        content = (self.target / ".agents" / "memory" / "schema.md").read_text()
         for t in ("user", "feedback", "project", "reference"):
             assert t in content
 
@@ -69,7 +69,7 @@ class TestMemoryStarterFiles:
 
     def test_readme_references_schema(self):
         content = (self.target / ".agents" / "memory" / "README.md").read_text()
-        assert "SCHEMA.md" in content
+        assert "schema.md" in content
 
 
 class TestVaultStarterContent:
@@ -271,7 +271,7 @@ class TestLintMemoryScript:
         mem = self.target / ".agents" / "memory"
         (mem / "probe.md").write_text(
             "---\nname: probe\ndescription: p\ntype: reference\n---\n"
-            "See `src/gone.py` for details. `SCHEMA.md` and prose are not flagged.\n",
+            "See `src/gone.py` for details. `schema.md` and prose are not flagged.\n",
             encoding="utf-8",
         )
         index = mem / "MEMORY.md"
@@ -347,7 +347,7 @@ class TestAutoTierStarters:
         scaffold(tmp_target, preset, variables)
 
     def test_memory_dir_present(self):
-        assert (self.target / ".agents" / "memory" / "SCHEMA.md").is_file()
+        assert (self.target / ".agents" / "memory" / "schema.md").is_file()
         assert (self.target / ".agents" / "memory" / "MEMORY.md").is_file()
 
     def test_no_vault(self):

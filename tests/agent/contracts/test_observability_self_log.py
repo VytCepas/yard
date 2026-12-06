@@ -23,7 +23,7 @@ _PLUGIN_HOOKS = _REPO_ROOT / "plugins" / "project-init-workflow" / "hooks"
 # project-init-lifecycle plugin (#476).
 _LIFECYCLE_FALLBACK_HOOKS = _REPO_ROOT / "templates" / "lifecycle-fallback" / "dot_agents" / "hooks"
 _LIFECYCLE_PLUGIN_HOOKS = _REPO_ROOT / "plugins" / "project-init-lifecycle" / "hooks"
-_LIFECYCLE_HOOK_NAMES = {"github_command_guard.sh", "workflow-state-reminder.sh"}
+_LIFECYCLE_HOOK_NAMES = {"admission-github-command.sh", "workflow-state-reminder.sh"}
 _HELPER = _FALLBACK_HOOKS / "usage-log.sh"
 _PROD_GUARD = _REPO_ROOT / "templates" / "base" / "dot_agents" / "hooks" / "prod_guard.py"
 _PACKAGE_GUARD = _REPO_ROOT / "templates" / "base" / "dot_agents" / "hooks" / "admission_package.py"
@@ -40,7 +40,7 @@ def _plugin_dir(hook: str) -> Path:
 
 
 # The always-on shell hooks that self-log via usage-log.sh, with the
-# (hook, event) each records. github_command_guard.sh is deliberately absent: it
+# (hook, event) each records. admission-github-command.sh is deliberately absent: it
 # `exec`s the guard, so it can't see the outcome — dag_workflow.py records the
 # event itself with the decision + command (see TestDagGuardSelfLog).
 _WIRED_HOOKS = {
