@@ -251,7 +251,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Scaffold the opt-in multi-model switching overlay (ADR-016): a "
-            "claude-code-router config + setup_models.sh installer to run other "
+            "claude-code-router config + setup-models.sh installer to run other "
             "models (DeepSeek/Kimi/Ollama) through the Claude Code harness with "
             "live /model switching and background cost-routing. Clean by default."
         ),

@@ -105,7 +105,7 @@ class _Box:
             make_variables(multi_model="true"),
             strict=True,
         )
-        self.script = self.project / ".agents" / "scripts" / "setup_models.sh"
+        self.script = self.project / ".agents" / "scripts" / "setup-models.sh"
         self.home = tmp_path / "home"
         self.settings = self.home / ".claude" / "settings.json"
         self.settings.parent.mkdir(parents=True)

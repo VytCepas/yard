@@ -85,7 +85,7 @@ def own_names(text: str) -> str:
 SYNCED: dict[str, str | tuple[str, object]] = {
     # lifecycle guard engine + hook shims
     "hooks/dag_workflow.py": "lifecycle/dot_agents/hooks/dag_workflow.py",
-    "hooks/github_command_guard.sh": "lifecycle-fallback/dot_agents/hooks/github_command_guard.sh",
+    "hooks/github_command_guard.sh": "lifecycle-fallback/dot_agents/hooks/admission-github-command.sh",
     "hooks/workflow_state_reminder.sh": "lifecycle-fallback/dot_agents/hooks/workflow-state-reminder.sh",
     # shared hook helpers the shims above depend on
     "hooks/_py.sh": "base/dot_agents/hooks/python-resolve.sh",

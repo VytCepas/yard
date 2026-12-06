@@ -216,7 +216,7 @@ class TestFailToPassTasksAreNonVacuous:
     correct module and this fails.
     """
 
-    @pytest.mark.parametrize("task_id", ["fix", "semver", "csvparse"])
+    @pytest.mark.parametrize("task_id", ["fix", "semver", "csv-parse"])
     def test_seed_baseline_has_the_intended_gap(self, task_id: str, tmp_path: Path):
         task = load_task(task_id)
         _seed_passing_pytest(tmp_path)

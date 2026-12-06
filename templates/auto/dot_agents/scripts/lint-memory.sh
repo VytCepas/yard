@@ -27,7 +27,7 @@ warn() {
   WARNINGS=$((WARNINGS + 1))
 }
 
-SKIP_FILES="MEMORY.md SCHEMA.md README.md"
+SKIP_FILES="MEMORY.md schema.md SCHEMA.md README.md"
 
 is_skipped() {
   local name="$1"

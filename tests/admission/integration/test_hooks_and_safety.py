@@ -89,7 +89,7 @@ class TestSecurityEnforcementMigration:
         """The genuinely custom workflow guards stay wired."""
         hooks_dir = self.target / ".agents" / "hooks"
         for name in (
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             "dag_workflow.py",
             "pre-commit-gate.sh",
             "post-edit-lint.sh",
@@ -105,7 +105,7 @@ class TestSecurityEnforcementMigration:
             for h in group["hooks"]
         ]
         for wired in (
-            "github_command_guard.sh",
+            "admission-github-command.sh",
             "pre-commit-gate.sh",
             "post-edit-lint.sh",
             "workflow-state-reminder.sh",

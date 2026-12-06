@@ -53,14 +53,14 @@ One-time, from the project root:
 
 ```bash
 cp .agents/multi-model/.env.example .agents/multi-model/.env   # fill in provider keys
-.agents/scripts/setup_models.sh
+.agents/scripts/setup-models.sh
 ```
 
 The installer (idempotent) installs [claude-code-router](https://github.com/musistudio/claude-code-router)
 at a **pinned** version (bun-preferred, npm fallback), seeds the machine-global
 config at `~/.claude-code-router/config.json` from this project's template + your
 `.env`, optionally pulls local Ollama models sized to your RAM, and can wire your
-shell so plain `claude` routes through CCR. `setup_models.sh --help` prints what it
+shell so plain `claude` routes through CCR. `setup-models.sh --help` prints what it
 does and changes nothing.
 
 It never starts the router, and it leaves the `apiKeyHelper` and `env` entries of

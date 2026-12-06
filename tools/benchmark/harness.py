@@ -47,6 +47,9 @@ _TASK_IDS = ("feat", "fix", "qa", "noop")
 
 def load_task(task_id: str) -> dict:
     """Load and minimally validate a task spec from tasks/<id>.toml."""
+    task_id = {"csvparse": "csv-parse"}.get(
+        task_id, task_id
+    )  # renamed task, yard#1146: old results still load
     path = _TASKS_DIR / f"{task_id}.toml"
     if not path.is_file():
         raise FileNotFoundError(f"unknown task {task_id!r} (no {path})")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# github_command_guard.sh — delegate to dag_workflow.py guard.
+# admission-github-command.sh — delegate to dag_workflow.py guard.
 # PreToolUse hook on Bash. Receives tool input JSON on stdin.
 #
 # All command-pattern matching, redirect rules, and DAG prerequisite checks

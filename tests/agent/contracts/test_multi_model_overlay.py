@@ -24,7 +24,7 @@ def _pinned_ccr_version() -> str:
     """Read the CCR pin from the manifest — never restate it (#689).
 
     This module used to carry its own `PINNED_CCR_VERSION = "2.0.0"` literal, a
-    third copy alongside `tools/pinned-third-party.toml` and `setup_models.sh`.
+    third copy alongside `tools/pinned-third-party.toml` and `setup-models.sh`.
     `check-third-party-updates.py apply` bumps the first two in lockstep and knew
     nothing about the third, so a routine version bump left this test asserting a
     version the scaffold no longer ships.
@@ -90,7 +90,7 @@ class TestMultiModelOn:
         assert "sk-" not in text, "no real API keys may be committed"
 
     def test_installer_present_executable_and_pinned(self):
-        script = self.target / ".agents" / "scripts" / "setup_models.sh"
+        script = self.target / ".agents" / "scripts" / "setup-models.sh"
         assert script.is_file()
         assert os.access(script, os.X_OK)
         content = script.read_text()
@@ -117,7 +117,7 @@ class TestMultiModelOn:
         This guards the path in both directions — a future rename sweep that
         catches this line again fails here.
         """
-        content = (self.target / ".agents" / "scripts" / "setup_models.sh").read_text()
+        content = (self.target / ".agents" / "scripts" / "setup-models.sh").read_text()
         assert 'GLOBAL_DIR="$HOME/.claude-code-router"' in content, (
             "installer must target CCR's real config dir; see PI-869"
         )
@@ -171,7 +171,7 @@ class TestMultiModelOn:
         assert "native harness" in text.lower()
         assert "7B" in text or "7b" in text
         assert "caching" in text.lower()
-        assert "setup_models.sh" in text
+        assert "setup-models.sh" in text
 
 
 # Everything models.sh shells out to on its tested paths. Used to build a
@@ -288,4 +288,4 @@ class TestMultiModelOff:
         assert not (self.target / ".agents" / "multi-model").exists()
 
     def test_no_installer(self):
-        assert not (self.target / ".agents" / "scripts" / "setup_models.sh").exists()
+        assert not (self.target / ".agents" / "scripts" / "setup-models.sh").exists()

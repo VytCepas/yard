@@ -33,7 +33,7 @@ _LIFECYCLE_SCRIPTS = _REPO_ROOT / "templates" / "lifecycle" / "dot_agents" / "sc
 _LIFECYCLE_FALLBACK_HOOKS = _REPO_ROOT / "templates" / "lifecycle-fallback" / "dot_agents" / "hooks"
 _LIFECYCLE_PLUGIN_HOOKS = _REPO_ROOT / "plugins" / "project-init-lifecycle" / "hooks"
 _MULTI_MODEL = (
-    _REPO_ROOT / "templates" / "multi-model" / "dot_agents" / "scripts" / "setup_models.sh"
+    _REPO_ROOT / "templates" / "multi-model" / "dot_agents" / "scripts" / "setup-models.sh"
 )
 
 

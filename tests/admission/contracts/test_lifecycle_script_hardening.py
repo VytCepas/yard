@@ -111,7 +111,11 @@ class TestGuardHookBudget:
     def _guard_timeout(self, hooks_cfg: dict) -> int:
         for group in hooks_cfg["hooks"]["PreToolUse"]:
             for hook in group["hooks"]:
-                if "github_command_guard" in hook["command"]:
+                # this repo's own settings keep the old name; the plugin and templates use the new one (yard#1146)
+                if any(
+                    n in hook["command"]
+                    for n in ("github_command_guard", "admission-github-command")
+                ):
                     return hook["timeout"]
         raise AssertionError("github_command_guard hook not wired")
 
@@ -133,7 +137,7 @@ class TestGuardHookBudget:
 
     def test_scaffolded_settings_template_budget_matches(self):
         s = (_REPO_ROOT / "templates/base/dot_agents/settings.json.tmpl").read_text()
-        m = re.search(r'github_command_guard\.sh",\s*\n\s*"timeout": (\d+)', s)
+        m = re.search(r'admission-github-command\.sh",\s*\n\s*"timeout": (\d+)', s)
         assert m, "guard hook entry not found in settings.json.tmpl"
         assert int(m.group(1)) == 60
 

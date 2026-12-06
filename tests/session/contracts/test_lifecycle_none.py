@@ -150,7 +150,7 @@ class TestLifecycleNoneScaffold:
     def test_no_dag_or_guard_hooks(self):
         hooks = self.target / ".agents" / "hooks"
         assert not (hooks / "dag_workflow.py").exists()
-        assert not (hooks / "github_command_guard.sh").exists()
+        assert not (hooks / "admission-github-command.sh").exists()
         assert not (hooks / "workflow-state-reminder.sh").exists()
         # Quality/safety hooks stay.
         assert (hooks / "prod_guard.py").is_file()
@@ -191,6 +191,7 @@ class TestLifecycleNoneScaffold:
         ]
         joined = " ".join(commands)
         assert "github_command_guard" not in joined
+        assert "admission-github-command" not in joined
         assert "workflow_state_reminder" not in joined
         assert "UserPromptSubmit" not in settings["hooks"]
         # Quality/safety hooks still wired.
@@ -208,7 +209,7 @@ class TestLifecycleNoneScaffold:
         link_re = re.compile(
             r"\]\((?:\./)?(?:\.agents/(?:scripts|hooks)/(?:create-issue|start_issue|finish_pr|"
             r"monitor_pr|push_branch|setup_github|promote_review|create_nojira_pr|push_wiki|"
-            r"dag_workflow|github_command_guard|workflow_state_reminder)"
+            r"dag_workflow|github_command_guard|admission-github-command|workflow_state_reminder)"
             r"|\.github/(?:workflows/(?:board-automation|issue-validation|review-status|validate-pr|"
             r"project-init-upgrade)|ISSUE_TEMPLATE|pull_request_template|copilot-instructions))"
         )
@@ -324,7 +325,7 @@ class TestPluginSplit:
         assert events == {"PreToolUse", "UserPromptSubmit"}
         for sk in ("create-issue", "start-task", "github-workflow", "request-review", "audit"):
             assert (root / "skills" / sk / "SKILL.md").is_file()
-        for hk in ("github_command_guard.sh", "workflow-state-reminder.sh", "dag_workflow.py"):
+        for hk in ("admission-github-command.sh", "workflow-state-reminder.sh", "dag_workflow.py"):
             assert (root / "hooks" / hk).is_file()
 
     def test_core_plugin_has_no_lifecycle_hooks(self):
@@ -333,7 +334,7 @@ class TestPluginSplit:
             json.loads((root / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         )
         assert "UserPromptSubmit" not in events
-        assert not (root / "hooks" / "github_command_guard.sh").exists()
+        assert not (root / "hooks" / "admission-github-command.sh").exists()
         assert not (root / "skills" / "create-issue").exists()
 
 

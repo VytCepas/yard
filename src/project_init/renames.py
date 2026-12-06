@@ -43,6 +43,7 @@ _HOOKS = (
     ("package_guard.py", "admission_package.py"),
     ("agent_guard_adapter.py", "admission_agent_adapter.py"),
     ("graphify_guard.sh", "admission-graphify.sh"),
+    ("github_command_guard.sh", "admission-github-command.sh"),
     ("post_edit_lint.sh", "post-edit-lint.sh"),
     ("pre_commit_gate.sh", "pre-commit-gate.sh"),
     ("session_setup.sh", "session-setup.sh"),
@@ -70,6 +71,7 @@ _SCRIPTS = (
     ("setup_github.sh", "setup-github.sh"),
     ("setup_graphify.sh", "setup-graphify.sh"),
     ("setup_rag.sh", "setup-rag.sh"),
+    ("setup_models.sh", "setup-models.sh"),
     ("start_issue.sh", "start-issue.sh"),
     ("whats_deployed.sh", "what-is-deployed.sh"),
 )
@@ -113,17 +115,9 @@ TEMPLATE_RENAMES: tuple[tuple[str, str], ...] = (
 #: Renamed leaf names (a hook, script or skill) that are distinctive enough to rewrite in text.
 RENAMED_LEAVES: tuple[tuple[str, str], ...] = (*_HOOKS, *_SCRIPTS, *_SKILLS)
 
-#: Old names the template still renders, as a shim to the new one, until 2026-12-01:
-#: something outside the project reads them by name (see naming-exemptions.tsv).
-SHIMMED_OLD_PATHS = frozenset(
-    {
-        ".agents/scripts/install_hooks.sh",
-        ".agents/hooks/_py.sh",
-        ".agents/hooks/session_setup.sh",
-        ".agents/hooks/pre_commit_gate.sh",
-        ".agents/hooks/post_edit_lint.sh",
-    }
-)
+#: Old names the template rendered as a shim to the new one. Emptied when the shims retired
+#: on 2026-12-01 (yard#1146); kept so a later rename can shim again without new plumbing.
+SHIMMED_OLD_PATHS: frozenset[str] = frozenset()
 
 
 def renamed(rel: str) -> str | None:

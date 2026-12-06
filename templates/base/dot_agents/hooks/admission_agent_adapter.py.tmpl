@@ -3,7 +3,7 @@
 
 Codex (PreToolUse via .codex/hooks.json) and the GUI surfaces (cursor,
 antigravity) reuse the same COMMAND_RULES enforcement Claude Code gets from
-github_command_guard.sh. Payloads differ slightly per surface, so this shim
+admission-github-command.sh. Payloads differ slightly per surface, so this shim
 extracts the shell command, runs it through the Claude-side guards —
 dag_workflow.py guard (lifecycle COMMAND_RULES), prod_guard.py
 (destructive-command deny-list, autonomous mode; PI-394), and admission_package.py

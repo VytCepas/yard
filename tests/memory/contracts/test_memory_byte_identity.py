@@ -226,6 +226,12 @@ renamed index.md and the audit skill names it; graphify_post_install.py
 recognises the guard under both names. `install_hooks.sh` is a new shim (see
 _ADDED_SINCE_BASELINE).
 
+Exception (yard#1146, 2026-12-06): the shims at the old names retired on 2026-12-01 and the last
+four names whose exemptions expired were renamed: memory `SCHEMA.md` to `schema.md` and the
+lifecycle guard `github_command_guard.sh` to `admission-github-command.sh`. Those two keys were
+re-keyed, and only the hashes of MEMORY.md, README.md, schema.md, rules/hooks.md and the guard
+were re-pinned, after their template diff against main was shown to be the renamed names alone.
+
 Exception (no MCP servers, 2026-11-26): the scaffold stopped shipping any MCP
 server, so the MCP decision record, the testing guide's browser wording, the
 developer-onboarding agent table, the `.gitignore` (no `.vscode/mcp.json`

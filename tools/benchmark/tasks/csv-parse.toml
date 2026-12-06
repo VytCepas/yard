@@ -7,7 +7,7 @@
 # Seed contents use TOML *literal* (''') strings so the CSV double-quotes pass
 # through verbatim — a basic (""") block would see `""hi""` + a closing quote as
 # a premature triple-quote terminator.
-id = "csvparse"
+id = "csv-parse"
 description = "Fix a CSV line parser to handle quoted fields and escaped quotes"
 prompt = """
 `parse_line(line)` in `csvparse.py` splits one CSV record into a list of field

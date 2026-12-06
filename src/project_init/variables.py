@@ -77,7 +77,7 @@ class ScaffoldInputs:
     # IaC overlay (ADR-015, opt-in): none | opentofu. Independent of delivery.
     iac: str = "none"
     # Multi-model switching overlay (ADR-016, epic #315, opt-in): scaffolds the
-    # claude-code-router config + setup_models.sh installer. Off by default.
+    # claude-code-router config + setup-models.sh installer. Off by default.
     multi_model: bool = False
     # AI-governance overlay (ADR-018, epic #276, opt-in): scaffolds the
     # governance-as-code layer (AUP/system-card docs + CI gate). Off by default.
