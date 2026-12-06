@@ -126,9 +126,9 @@ docs-check:
 # what CI runs (the full gate)
 ci: setup lint typecheck test-cov audit
 
-# fast local gate for the pre-push hook: lint + parallel tests (CI is the full
-# backstop, so pre-push stays fast and doesn't re-run typecheck/coverage/audit)
-[doc("fast local gate for the pre-push hook")]
+# fast local loop by hand: lint + parallel tests. The pre-push hook runs only
+# `lint` (yard#1149); CI is the full backstop and runs the tests on every push
+[doc("fast local loop: lint + tests")]
 fast-ci: lint test
 
 # route CI to a self-hosted runner when Actions minutes run out (PI-666);

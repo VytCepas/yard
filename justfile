@@ -3,7 +3,7 @@
 # in the tools and their configs, never in this file.
 
 # install/sync dev dependencies + enable the local pre-push gate (dogfood).
-# core.hooksPath points git at .githooks/, so `just fast-ci` runs before every push.
+# core.hooksPath points git at .githooks/, so `just lint` runs before every push.
 [doc("install/sync dev dependencies + enable the local pre-push gate (dogfood).")]
 setup:
     uv sync --group dev

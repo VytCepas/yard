@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
 # pre-push gate for the project-init repo itself (dogfood).
 #
-# Runs the fast local gate `just fast-ci` (lint + parallel tests) before the
-# push leaves the machine — so the common break (a failing test or lint error)
-# is caught locally instead of via the push→CI-fail→fix→re-push loop. It is
-# deliberately lighter than the full `just ci`: typecheck + audit run in CI,
-# which stays the hard backstop, so we don't re-run the whole gate on every push
-# (PI-759).
+# Runs the fast local gate `just lint` before the push leaves the machine. Tests
+# run in CI, the hard backstop: `pytest -n auto` here took every core on each
+# push only to repeat CI (yard#1149). `just fast-ci` stays the by-hand loop.
 #
 # Enabled automatically by `just setup` (git config core.hooksPath .githooks).
 # Bypass in an emergency with: git push --no-verify
 set -euo pipefail
 
-if command -v just >/dev/null 2>&1 && just --show fast-ci >/dev/null 2>&1; then
-  # `just fast-ci` tests the working tree, but the push ships the committed
+if command -v just >/dev/null 2>&1 && just --show lint >/dev/null 2>&1; then
+  # `just lint` checks the working tree, but the push ships the committed
   # tree. Skip (fail-open) on a dirty worktree rather than test a tree that isn't
   # what gets pushed — a WIP fix could mask a failure, or unrelated WIP fail a
   # clean push. CI stays the backstop.
   if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-    echo "pre-push: working tree is dirty — skipping the 'just fast-ci' gate" >&2
+    echo "pre-push: working tree is dirty — skipping the 'just lint' gate" >&2
     echo "  (it would test the worktree, not the commit being pushed)." >&2
     echo "  Commit or stash your changes to run the gate before pushing." >&2
   else
-    echo "pre-push: running 'just fast-ci' (lint + tests)…"
+    echo "pre-push: running 'just lint'…"
     # git exports GIT_DIR (and more from a linked worktree) into hooks, so a test's
     # `git -C <tmp>` would act on THIS clone (#1065). Every `git rev-parse
     # --local-env-vars` name, plus GIT_QUARANTINE_PATH; same list as the scaffolded hook.
@@ -30,13 +27,13 @@ if command -v just >/dev/null 2>&1 && just --show fast-ci >/dev/null 2>&1; then
       -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
       -u GIT_QUARANTINE_PATH -u GIT_PREFIX -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS \
       -u GIT_CONFIG_COUNT -u GIT_GRAFT_FILE -u GIT_NO_REPLACE_OBJECTS \
-      -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE just fast-ci; then
+      -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE just lint; then
       echo ""
-      echo "❌ pre-push: 'just fast-ci' failed — fix the errors above before pushing."
+      echo "❌ pre-push: 'just lint' failed — fix the errors above before pushing."
       echo "   (bypass in an emergency with: git push --no-verify)"
       exit 1
     fi
   fi
 else
-  echo "pre-push: 'just'/the 'fast-ci' recipe not available — skipping local gate (CI still runs)." >&2
+  echo "pre-push: 'just'/the 'lint' recipe not available — skipping local gate (CI still runs)." >&2
 fi
