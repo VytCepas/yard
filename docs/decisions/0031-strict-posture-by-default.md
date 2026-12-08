@@ -32,7 +32,7 @@ by which profile it happened to default to, and lowered by omission.
 The operator decided on 2026-11-28 that every new project, in every language
 Yard supports (python, node, go, rust), starts at the strictest safety and
 quality posture, whatever the profile. The posture is written down as one
-register, [`contracts/posture.tsv`](../../contracts/posture.tsv), which a
+register, [`contracts/posture.tsv`](https://github.com/VytCepas/yard/blob/main/contracts/posture.tsv), which a
 checker reads rather than restating.
 
 A second gap fed the same outcome: scaffolding into an existing tree recorded
