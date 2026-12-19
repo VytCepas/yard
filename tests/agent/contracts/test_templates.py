@@ -215,7 +215,7 @@ class TestScaffoldGitHubFiles:
         un-expanded matrix leg GitHub can't match (which left main `blocked`)."""
         content = (self.target / ".github" / "workflows" / "ci.yml").read_text()
         assert "name: CI gate" in content
-        assert "needs: [lint-and-test, secret-scan]" in content
+        assert "needs: [lint-and-test, secret-scan, semgrep, license-scan" in content  # #1154
         # Must run even when an upstream job fails, then fail unless all succeeded.
         assert "if: always()" in content
 

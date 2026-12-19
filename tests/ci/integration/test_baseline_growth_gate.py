@@ -1,0 +1,206 @@
+"""#1154: the gate-weakening guard. A baseline only shrinks; config-check holds the prose rules.
+
+Both gates are POSIX sh scripts run here on a throwaway git repo, so the test needs no scaffold.
+Each red case is asserted red, and its fixed twin green, so the guard cannot pass on silence.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+GATES = Path(__file__).resolve().parents[3] / "templates" / "base" / "gates"
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _repo(tmp_path: Path) -> Path:
+    (tmp_path / "gates").mkdir()
+    for name in ("baseline-growth.sh", "config-check.sh"):
+        shutil.copy(GATES / name, tmp_path / "gates" / name)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "gates" / "naming.baseline").write_text("# seed\nrule\tone\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "checkout", "-qb", "pr")
+    return tmp_path
+
+
+def _run(repo: Path, script: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "BASELINE_BASE": "main"}
+    env.pop("CI", None)
+    env.pop("GITHUB_BASE_REF", None)
+    return subprocess.run(
+        ["sh", f"gates/{script}"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+
+
+def test_growth_is_red_marker_and_shrink_are_green(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    base = repo / "gates" / "naming.baseline"
+    assert _run(repo, "baseline-growth.sh").returncode == 0
+
+    base.write_text("# seed\nrule\tone\nrule\ttwo\n")
+    red = _run(repo, "baseline-growth.sh")
+    assert red.returncode == 1 and "rule\ttwo" in red.stdout
+
+    base.write_text("# seed\nrule\tone\nrule\ttwo\n# baseline-growth-ok: #1 vendored tree\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 0
+
+    base.write_text("# seed\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 0
+
+
+def test_a_new_baseline_file_with_rows_is_growth(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "doc.baseline").write_text("finding\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+
+
+def test_config_check_catches_each_rule(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    assert _run(repo, "config-check.sh").returncode == 0
+    cases = {
+        "mise.toml": "[tools]\njust = '1'\n[tasks.x]\nrun = 'y'\n",
+        "bunfig.toml": "[install]\nminimumReleaseAge = 100\n",
+        "tsconfig.json": '{"compilerOptions": {"allowJs": true}}\n',
+    }
+    for name, text in cases.items():
+        (repo / name).write_text(text)
+        assert _run(repo, "config-check.sh").returncode == 1, name
+        (repo / name).unlink()
+    (repo / "tsconfig.json").write_text("{}\n")
+    (repo / "app.js").write_text("1\n")
+    assert _run(repo, "config-check.sh").returncode == 1
+    (repo / "gates" / "js.baseline").write_text("app.js\n")
+    assert _run(repo, "config-check.sh").returncode == 0
+
+
+def test_duplicating_a_row_is_growth(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "naming.baseline").write_text("# seed\nrule\tone\nrule\tone\n")
+    red = _run(repo, "baseline-growth.sh")
+    assert red.returncode == 1 and "rule\tone" in red.stdout
+
+
+def test_renaming_a_baseline_out_of_the_glob_is_red(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "naming.baseline").rename(repo / "gates" / "naming.txt")
+    (repo / "gates" / "naming.txt").write_text("rule\tone\nrule\ttwo\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+    sub = repo / "gates" / "sub"
+    sub.mkdir()
+    (repo / "gates" / "naming.txt").rename(sub / "naming.baseline.txt")
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+
+
+def test_retiring_a_baseline_by_emptying_it_is_green(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "naming.baseline").write_text("# all fixed\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 0
+
+
+def test_ci_with_an_unresolvable_base_is_red_never_a_pass(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "no-such-remote"))
+    env = {**os.environ, "CI": "true"}
+    env.pop("BASELINE_BASE", None)
+    env.pop("GITHUB_BASE_REF", None)
+    run = subprocess.run(
+        ["sh", "gates/baseline-growth.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 1 and "RED" in run.stdout
+
+
+def test_local_with_no_base_is_unchecked_not_red(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    env = {**os.environ}
+    for key in ("CI", "BASELINE_BASE", "GITHUB_BASE_REF"):
+        env.pop(key, None)
+    run = subprocess.run(
+        ["sh", "gates/baseline-growth.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0 and "UNCHECKED" in run.stdout
+
+
+def test_config_check_accepts_indented_keys(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "bunfig.toml").write_text("[install]\n  minimumReleaseAge = 604800\n")
+    (repo / "pyproject.toml").write_text('[tool.uv]\n  exclude-newer = "7 days"\n')
+    (repo / "renovate.json").write_text('{\n    "minimumReleaseAge": "7 days"\n}\n')
+    ok = _run(repo, "config-check.sh")
+    assert ok.returncode == 0, ok.stdout
+    (repo / "bunfig.toml").write_text("[install]\n  minimumReleaseAge = 60\n")
+    assert _run(repo, "config-check.sh").returncode == 1
+
+
+def test_install_hooks_never_replaces_a_foreign_hook_without_force(tmp_path: Path) -> None:
+    scripts = tmp_path / ".agents" / "scripts"
+    scripts.mkdir(parents=True)
+    src = GATES.parents[1] / "base" / "dot_agents" / "scripts" / "install-hooks.sh"
+    shutil.copy(src, scripts / "install-hooks.sh")
+    (tmp_path / ".github" / "hooks").mkdir(parents=True)
+    (tmp_path / ".github" / "hooks" / "pre-commit").write_text("#!/bin/sh\necho project\n")
+    _git(tmp_path, "init", "-q", "-b", "main")
+    mine = tmp_path / ".git" / "hooks" / "pre-commit"
+    mine.write_text("#!/bin/sh\necho mine\n")
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", ".agents/scripts/install-hooks.sh", *args],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    out = run()
+    assert "pre-commit" in out.stdout and "WARNING" in out.stdout
+    assert mine.read_text().endswith("echo mine\n")
+    assert not list((tmp_path / ".git" / "hooks").glob("*.backup.*"))
+    run("--force")
+    assert mine.read_text().endswith("echo project\n")
+    assert list((tmp_path / ".git" / "hooks").glob("pre-commit.backup.*"))
+    assert "WARNING" not in run().stdout  # now canonical: silent, idempotent
+
+
+def test_semgrep_is_new_only_on_push_and_codeowners_cover_the_lint_scripts() -> None:
+    base = GATES.parent
+    ci = (base / "dot_github" / "workflows" / "ci.yml.tmpl").read_text()
+    assert "github.event.before" in ci
+    owners = (base / "dot_github" / "CODEOWNERS.tmpl").read_text()
+    for path in ("/.agents/scripts/", "/.agents/hooks/", "/gates/", "/justfile"):
+        assert path in owners
+
+
+def test_ci_with_no_origin_is_unchecked_not_red(tmp_path: Path) -> None:
+    """A fresh scaffold has no remote: day-one `just lint` must be green even with CI set."""
+    repo = _repo(tmp_path)
+    env = {**os.environ, "CI": "true"}
+    env.pop("BASELINE_BASE", None)
+    env.pop("GITHUB_BASE_REF", None)
+    run = subprocess.run(
+        ["sh", "gates/baseline-growth.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0 and "UNCHECKED" in run.stdout

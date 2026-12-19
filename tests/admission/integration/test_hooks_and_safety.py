@@ -325,11 +325,13 @@ class TestInstallHooks:
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.symlink_to(referent)
 
+        script = str(tmp_target / ".agents" / "scripts" / "install-hooks.sh")
+        plain = subprocess.run(
+            ["bash", script], cwd=tmp_target, capture_output=True, text=True, check=False
+        )
+        assert plain.returncode == 0 and dst.is_symlink(), "no --force: the link stays (#1154)"
         result = subprocess.run(
-            ["bash", str(tmp_target / ".agents" / "scripts" / "install-hooks.sh")],
-            cwd=tmp_target,
-            capture_output=True,
-            text=True,
+            ["bash", script, "--force"], cwd=tmp_target, capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, result.stderr
         # The user's shared file must be untouched ...

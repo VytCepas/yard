@@ -8,6 +8,7 @@
 # step before the day-one guards in typecheck/test-cov can even run.
 [doc("install/sync dev dependencies (PEP 735 dependency-group; add tools with `uv add --dev`).")]
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ ! -f pyproject.toml ]; then echo "No pyproject.toml yet — nothing to sync."; elif grep -q "^\[dependency-groups\]" pyproject.toml; then uv sync --group dev; else uv sync; fi'
 
 # lint project code (docstring + complexity gates per ruff.toml).
@@ -22,6 +23,7 @@ lint:
     bash .agents/scripts/lint-context-budget.sh
     just naming
     just docs-check
+    just gate-checks
     uv run python .agents/scripts/check-test-contract.py exit-codes
     uv run --with pytest python .agents/scripts/check-test-contract.py discovery
 
@@ -122,6 +124,13 @@ naming:
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
 ci: setup lint typecheck test-cov audit

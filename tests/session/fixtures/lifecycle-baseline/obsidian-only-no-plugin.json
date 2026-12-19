@@ -45,7 +45,7 @@
   ".agents/scripts/finish-pr.sh": "eaa794835c7958d88466e57972227392d1f85119ff8e1c2fbcd41d8da0b4790e",
   ".agents/scripts/generate-code-map.py": "f558674d3b0d37ac328ed5ae4dcd64802c6885ace01453c28d9e5681c9cf492b",
   ".agents/scripts/gh-host.sh": "1b3c6dc8e8b910f2b53a84236936ae22968509852dab2422bcc5ece58f05f9e3",
-  ".agents/scripts/install-hooks.sh": "39bb68e9e5594c72ac96a7a0279ee84b45fd4e473337868512a1a4772dc424e7",
+  ".agents/scripts/install-hooks.sh": "769dd7afea90a8d76b1f79459348c580b979e5d2e1b5bdcdf28758aaa824280f",
   ".agents/scripts/lint-memory.sh": "8ba792a106ad625851a3da89986d090a1100ca475da3435cae56433300aea76c",
   ".agents/scripts/watch-pr.sh": "da89d8a99c9fba3927dc9c93833dac95116ebd574cffb604fe40ad2e6393c71c",
   ".agents/scripts/promote-review.sh": "ff33613bfed980a32f123c25b4c1988a5a38b74af27720003e6a6ca1314d9159",

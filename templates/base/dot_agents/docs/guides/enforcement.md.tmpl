@@ -39,6 +39,41 @@ in `renovate.json` so update PRs ask for nothing the resolver would refuse.
 Don't lower the hold to get a fresh release. Exempt that one package instead
 (`exclude-newer-package` / `minimumReleaseAgeExcludes`).
 
+## Git hooks install themselves
+
+`pre-commit`, `pre-push` and `commit-msg` (`.github/hooks/`) are copied into
+`.git/hooks/` by `.agents/scripts/install-hooks.sh`. Nobody runs it by hand:
+the session-setup hook calls it on every session start and `just setup` calls
+it too. It is idempotent (a hook already identical to its source is left
+alone). A hook is local feedback only; `ci-gate` is what binds, and it binds
+whether or not a hook ran.
+
+## Gate-weakening guard
+
+A gate that anyone can quietly loosen is not a gate. Three mechanisms hold it:
+
+- **`ci-gate` needs every quality job** the scaffold ships: lint-and-test,
+  secret-scan, semgrep (PRs and pushes scan only findings new since the base commit),
+  license-scan, integration-tests (python), build-image with Trivy and
+  dockerfile-lint (delivery service), governance (overlay). A job the preset
+  does not ship is not in the list.{{#if lifecycle}} `Check PR title, branch, and linked issue`
+  (validate-pr) is a second required context set by `setup-github.sh`.{{/if lifecycle}}
+- **CODEOWNERS** (when an owner is set) covers `gates/`, `.github/hooks/`, `.agents/scripts/`, `.agents/hooks/`,
+  the CI workflows, `justfile`, `naming-exemptions.tsv` and CODEOWNERS
+  itself, so editing a gate needs the owner's review.
+- **`gates/baseline-growth.sh`** (in `just gate-checks`, so in `just lint`)
+  fails when any `gates/*baseline*` file gains a line against the base branch.
+  A baseline only shrinks; fix the finding. A deliberate, reviewed growth adds
+  a comment `# baseline-growth-ok: <why, ticket>` to that baseline file in the
+  same change; the owner sees it in review.
+
+`gates/config-check.sh` (also in `just gate-checks`) turns three rules that
+were prose into failures: `mise.toml` has only `[tools]`; the 7-day release-age
+hold is still in `pyproject.toml`, `bunfig.toml` and `renovate.json`; no
+`allowJs` and no `.js`/`.jsx` product file next to a `tsconfig` (accepted
+legacy files are listed in `gates/js.baseline`, which only shrinks). When the
+auto memory tier is on, `lint-memory.sh` runs there as well.
+
 {{#if other_agents}}## Per-surface wiring matrix
 
 Only the Claude Code path is functionally CI-tested. Agent overlays are

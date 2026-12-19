@@ -1,9 +1,8 @@
 """#579: dependency license compliance scanning.
 
-A non-blocking license-scan CI job flags copyleft (GPL/AGPL) dependencies, with
+A license-scan CI job flags copyleft (GPL/AGPL) dependencies, with
 a per-language tool and a tunable deny-list, plus a `just license` recipe. Rust
-uses cargo-deny driven by a scaffolded deny.toml (allow-list model). Introduced
-non-blocking (not in ci-gate's needs), the same rollout semgrep/scorecard used.
+uses cargo-deny driven by a scaffolded deny.toml (allow-list model). It is in ci-gate's needs (#1154), so a denied license blocks the merge.
 """
 
 from __future__ import annotations
@@ -42,11 +41,9 @@ class TestLicenseScanJob:
         ci = _ci(_scaffold(tmp_path / language, language))
         assert "license-scan:" in ci
 
-    def test_non_blocking_not_in_ci_gate_needs(self, tmp_path: Path):
+    def test_in_ci_gate_needs(self, tmp_path: Path):
         wf = load_workflow(_scaffold(tmp_path / "p", "python"))
-        assert "license-scan" not in needs(wf, "ci-gate"), (
-            "license-scan must stay non-blocking initially"
-        )
+        assert "license-scan" in needs(wf, "ci-gate"), "license-scan gates the merge (#1154)"
 
     @pytest.mark.parametrize(
         "language,tool",

@@ -67,6 +67,13 @@ env_present() {
     { [ ! -f package.json ] || [ -d node_modules ]; }
 }
 
+# Git hooks install themselves (#1154): a fresh clone gets pre-commit, pre-push
+# and commit-msg without anyone running install-hooks.sh. Runs before the warm
+# shortcut below; the installer is idempotent and a failure never breaks the session.
+if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then
+  bash .agents/scripts/install-hooks.sh >>"$LOG" 2>&1 || true
+fi
+
 CURRENT="$(fingerprint)"
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$CURRENT" ] && env_present; then
   exit 0 # warm environment — nothing to do
