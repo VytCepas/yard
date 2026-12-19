@@ -196,6 +196,11 @@ def test_ci_with_no_origin_is_unchecked_not_red(tmp_path: Path) -> None:
     env.pop("BASELINE_BASE", None)
     env.pop("GITHUB_BASE_REF", None)
     run = subprocess.run(
-        ["sh", "gates/baseline-growth.sh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+        ["sh", "gates/baseline-growth.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert run.returncode == 0 and "UNCHECKED" in run.stdout
