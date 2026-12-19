@@ -45,6 +45,9 @@ else
   find . -type f -not -path './.git/*' -not -path '*/node_modules/*' -not -path '*/.venv/*' | sed 's|^\./||' > "$T/all"
 fi
 LC_ALL=C sort -u "$T/all" -o "$T/all"
+# A tracked file deleted in the working tree is still listed by git; judge only what exists.
+while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done < "$T/all" > "$T/exist" || :
+mv "$T/exist" "$T/all"
 
 # A yard scaffold declares the rule itself ("uv/bun own dependencies"), so inside one (.agents/config.yaml) bun owns
 # JS wherever a package.json exists and uv owns Python wherever a pyproject.toml or requirements*.txt exists, lockfile or not.
@@ -77,7 +80,7 @@ done < "$T/files"
 awk -F'\t' 'NF >= 4 { print $1 "\t" $2 ": " $4 }' "$T/raw" > "$T/now"
 
 if [ "$BUN" -eq 1 ]; then
-  grep -E '(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$' "$T/all" | while IFS= read -r lock; do
+  grep -E '(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$' "$T/all" | grep -v -E '^(vendor|node_modules)/|/node_modules/|/vendor/' | while IFS= read -r lock; do
     d=$(dirname "$lock")
     if [ -f "$d/package.json" ] && { [ "$SCAFFOLD" -eq 1 ] || [ -f "$d/bun.lock" ] || [ -f "$d/bun.lockb" ]; }; then
       printf 'toolchain.foreign-lockfile\t%s: beside a bun-owned package.json\n' "$lock"

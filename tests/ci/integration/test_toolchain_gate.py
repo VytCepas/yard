@@ -145,3 +145,52 @@ class TestScaffoldDeclaresTheRule:
         (tmp_path / "requirements.txt").write_text("x\n", encoding="utf-8")
         (tmp_path / "Dockerfile").write_text(f"RUN {_PIP} -r requirements.txt\n", encoding="utf-8")
         assert _gate(tmp_path).returncode == 1
+
+
+class TestReviewFindings:
+    """yard#1154 review: each case went red against the earlier matcher and gate."""
+
+    def test_y2_npm_short_forms_flags_before_the_verb_bare_yarn_pnpx(self):
+        for cmd in (
+            "npm i",
+            "npm add left-pad",
+            "pnpm i",
+            "yarn add x",
+            "yarn",
+            "npm --silent ci",
+            "npm -g install x",
+            "pnpm --frozen-lockfile install",
+        ):
+            assert _match(cmd + "\n", "--bun") == ["toolchain.npm"], cmd
+        assert _match("pnpx tsc\n", "--bun") == ["toolchain.npx"]
+        assert _match("yarn-run-all x\nnpm-i-thing\n", "--bun") == []
+
+    def test_y3_versioned_pip(self):
+        for cmd in ("pip3.12 ", "pip3 ", "pip3.9 "):
+            assert _match(f"RUN {cmd}install x\n", "--uv") == ["toolchain.pip-install"], cmd
+        assert _match("uv pip3.12 install x\n", "--uv") == []
+
+    def test_trailing_comments_are_not_commands(self):
+        assert _match("uv sync  # not npm ci, never pipx\n") == []
+        assert _match('echo "a # b" && npm ci\n', "--bun") == ["toolchain.npm"]
+        assert _match("npm ci # but this one is real\n", "--bun") == ["toolchain.npm"]
+
+    def test_regex_alternation_text_is_not_a_command(self):
+        assert _match("grep -E 'pip3?|pipx|venv' f\n") == []
+        assert _match("grep -E 'pipx|uv' f\n") == []
+
+    def test_y4_a_tracked_file_deleted_in_the_working_tree_is_not_unchecked(self, repo: Path):
+        (repo / "Dockerfile").write_text("FROM x\n", encoding="utf-8")
+        subprocess.run(["git", "add", "Dockerfile"], cwd=repo, check=True)
+        (repo / "Dockerfile").unlink()
+        r = _gate(repo)
+        assert r.returncode == 0, r.stdout + r.stderr
+
+    def test_y5_foreign_lockfiles_under_vendor_and_node_modules_are_ignored(self, repo: Path):
+        for d in ("vendor/lib", "web/node_modules/x"):
+            (repo / d).mkdir(parents=True)
+            (repo / d / "package.json").write_text("{}\n", encoding="utf-8")
+            (repo / d / "package-lock.json").write_text("{}\n", encoding="utf-8")
+            (repo / d / "bun.lock").write_text("", encoding="utf-8")
+        r = _gate(repo)
+        assert r.returncode == 0, r.stdout + r.stderr
