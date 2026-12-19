@@ -5,8 +5,9 @@
 #   sh gates/toolchain-check.sh --seed   write gates/toolchain.baseline from today's findings
 #                                        (adoption only: refuses a baseline that already has rows)
 #
-# WHEN IT APPLIES. A uv.lock means uv owns Python; a bun.lock or bun.lockb means bun owns JS. With neither
-# the gate has nothing to judge and passes. Each half applies on its own lockfile.
+# WHEN IT APPLIES. In a yard scaffold (.agents/config.yaml) the template declares the rule: bun owns JS wherever a package.json exists,
+# uv owns Python wherever a pyproject.toml or requirements*.txt exists, lockfile or not. Elsewhere a lockfile decides: uv.lock (uv),
+# bun.lock or bun.lockb (bun); with neither the gate has nothing to judge and passes. Each half applies on its own.
 # WHAT IT FLAGS (matcher: gates/toolchain-match.sh) in Dockerfiles, .github/workflows, justfile, Makefile, *.sh and
 # package.json: bare pip install, python -m venv, pipx (uv owns Python), npm/yarn/pnpm install|ci|run|pack|publish
 # and npx (bun owns JS), and a package-lock.json, yarn.lock or pnpm-lock.yaml beside a bun-owned package.json.
@@ -45,11 +46,20 @@ else
 fi
 LC_ALL=C sort -u "$T/all" -o "$T/all"
 
+# A yard scaffold declares the rule itself ("uv/bun own dependencies"), so inside one (.agents/config.yaml) bun owns
+# JS wherever a package.json exists and uv owns Python wherever a pyproject.toml or requirements*.txt exists, lockfile or not.
+# Outside a scaffold only a lockfile says who owns the language.
+SCAFFOLD=0; [ -f .agents/config.yaml ] && SCAFFOLD=1
 UV=0; BUN=0
 grep -E -q '(^|/)uv\.lock$' "$T/all" && UV=1
 grep -E -q '(^|/)bun\.lockb?$' "$T/all" && BUN=1
+if [ "$SCAFFOLD" -eq 1 ]; then
+  grep -v -E '^(vendor|node_modules)/|/node_modules/|/vendor/' "$T/all" > "$T/owned" || :
+  grep -E -q '(^|/)(pyproject\.toml|requirements[^/]*\.txt)$' "$T/owned" && UV=1
+  grep -E -q '(^|/)package\.json$' "$T/owned" && BUN=1
+fi
 if [ "$UV" -eq 0 ] && [ "$BUN" -eq 0 ]; then
-  printf 'toolchain-check: not applicable (no uv.lock, no bun.lock/bun.lockb)\n'
+  printf 'toolchain-check: not applicable (no uv.lock, bun.lock/bun.lockb, or, in a scaffold, pyproject.toml/requirements*.txt/package.json)\n'
   exit 0
 fi
 
@@ -69,7 +79,7 @@ awk -F'\t' 'NF >= 4 { print $1 "\t" $2 ": " $4 }' "$T/raw" > "$T/now"
 if [ "$BUN" -eq 1 ]; then
   grep -E '(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$' "$T/all" | while IFS= read -r lock; do
     d=$(dirname "$lock")
-    if [ -f "$d/package.json" ] && { [ -f "$d/bun.lock" ] || [ -f "$d/bun.lockb" ]; }; then
+    if [ -f "$d/package.json" ] && { [ "$SCAFFOLD" -eq 1 ] || [ -f "$d/bun.lock" ] || [ -f "$d/bun.lockb" ]; }; then
       printf 'toolchain.foreign-lockfile\t%s: beside a bun-owned package.json\n' "$lock"
     fi
   done >> "$T/now" || :

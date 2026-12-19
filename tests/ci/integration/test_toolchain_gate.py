@@ -113,3 +113,35 @@ class TestGate:
         (repo / "gates/toolchain.baseline").unlink()
         (repo / "Dockerfile").write_text(f"RUN {_PIP} x\n", encoding="utf-8")
         assert _gate(repo).returncode == 1
+
+
+class TestScaffoldDeclaresTheRule:
+    """Inside a yard scaffold the template owns the rule: no lockfile is needed to be judged."""
+
+    def test_npm_with_only_package_lock_is_red_in_a_scaffold(self, tmp_path: Path):
+        (tmp_path / "gates").mkdir()
+        for f in ("toolchain-check.sh", "toolchain-match.sh", "toolchain.baseline"):
+            shutil.copy(_BASE / f, tmp_path / "gates" / f)
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text("x: 1\n", encoding="utf-8")
+        (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+        (tmp_path / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        (tmp_path / "justfile").write_text("t:\n    npm ci\n    npm run build\n", encoding="utf-8")
+        red = _gate(tmp_path)
+        assert red.returncode == 1, red.stdout + red.stderr
+        assert "toolchain.npm" in red.stdout and "toolchain.foreign-lockfile" in red.stdout
+        # The same tree outside a scaffold has no declared owner: nothing to judge.
+        (tmp_path / ".agents/config.yaml").unlink()
+        assert _gate(tmp_path).returncode == 0
+
+    def test_requirements_without_uv_lock_is_judged_in_a_scaffold(self, tmp_path: Path):
+        (tmp_path / "gates").mkdir()
+        for f in ("toolchain-check.sh", "toolchain-match.sh", "toolchain.baseline"):
+            shutil.copy(_BASE / f, tmp_path / "gates" / f)
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text("x: 1\n", encoding="utf-8")
+        (tmp_path / "requirements.txt").write_text("x\n", encoding="utf-8")
+        (tmp_path / "Dockerfile").write_text(f"RUN {_PIP} -r requirements.txt\n", encoding="utf-8")
+        assert _gate(tmp_path).returncode == 1
