@@ -125,10 +125,10 @@ class TestRed:
         assert red.returncode == 1, red.stdout + red.stderr
         assert "no owner" in red.stdout + red.stderr
 
-    def test_the_findings_are_born_warn_without_strict(self, repo: Path):
+    def test_a_finding_is_red_without_strict_until_baselined(self, repo: Path):
         (repo / "docs/how-to/bare.md").write_text("# Bare\n", encoding="utf-8")
         r = _gate(repo)
-        assert r.returncode == 0, r.stdout + r.stderr
+        assert r.returncode == 1, r.stdout + r.stderr
         assert "docs/how-to/bare.md" in r.stdout + r.stderr
 
     def test_a_header_with_no_row_is_red(self, repo: Path):

@@ -93,8 +93,10 @@ if [ "$rc" -gt 1 ]; then
   unchecked "lint-name exited $rc"
 fi
 
+# The other gates' own baselines (gates/toolchain.baseline, gates/doc.baseline) are named by their gates, so the extension
+# finding on them is not judged: an upgrade that adds them cannot turn a project's naming gate red.
 # One `rule TAB subject` per finding; the A/V column is the rule's mode, which may change without the finding changing.
-awk -F'\t' 'NF >= 3 && $2 !~ /^name\.(registry-|exemption-|alias|control-|surface-)/ { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"
+awk -F'\t' 'NF >= 3 && $2 !~ /^name\.(registry-|exemption-|alias|control-|surface-)/ && !($2 == "name.extension" && $3 ~ /(^|\/)gates\/(toolchain|doc)\.baseline$/) { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"
 
 if [ "$MODE" = seed ]; then
   if [ -f "$BASELINE" ] && grep -q -v -e '^#' -e '^[[:space:]]*$' "$BASELINE"; then
