@@ -4,6 +4,7 @@
 
 # fetch dependencies
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ -f Cargo.toml ]; then cargo fetch; else echo "No Cargo project yet — run cargo init."; fi'
 
 # build the project. All cargo recipes skip cleanly before `cargo init` — cargo
@@ -37,6 +38,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
 
 # type-only compile pass. Redundant with `just lint` by design: clippy already
 # type-checks, but `just typecheck` must mean the same thing in every language,
@@ -131,6 +133,13 @@ toolchain:
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
 ci: lint typecheck test-cov audit

@@ -23,10 +23,13 @@ Two knobs pull in opposite directions (#589):
   Exactly one context gates each repo: the `ci-gate` aggregator job. It fans in the jobs
   that must pass and asserts every result is `success` (`if: always()`, so a *skipped*
   dependency also reds the gate). Robust to matrix renames.
-- **Jobs / steps** — the rows you see run. Many, deliberately. Advisory scans
-  (semgrep, license-scan, scorecard, fuzz, mutation) run and surface findings but are **not**
-  in `ci-gate.needs`, so they inform without blocking until calibrated. Collapsing them into
-  the gate loses failure isolation and the advisory/blocking split.
+- **Jobs / steps** — the rows you see run. Many, deliberately. In the **scaffolded template**
+  `ci-gate.needs` carries every quality job it ships (#1154): lint-and-test, secret-scan,
+  semgrep (new-only on PRs), license-scan, integration-tests, build-image (Trivy),
+  dockerfile-lint and governance, and validate-pr is a second required context. Only the
+  scheduled scans (scorecard, fuzz, mutation) stay advisory. This repo's own CI is a subset
+  (see the table below). The template also ships `gates/baseline-growth.sh` and CODEOWNERS
+  over `gates/`, hooks, workflows and the justfile, so a gate cannot be loosened silently.
 
 **The template is the canonical policy; this repo is a faithful *subset* of it.** The
 scaffolded output is the product and gates itself most strictly. The repo adopts the gates

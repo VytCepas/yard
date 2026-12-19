@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Install git hooks from .github/hooks/ to .git/hooks/
-# Run this once after cloning or when hooks are updated
+# Idempotent: hooks already identical to the source are left alone, so
+# session-setup and `just setup` run it on every start without churn. A hook that is
+# present but different (yours, or a hooks manager's) is left alone with one warning;
+# pass --force to replace it (the old file is kept as .backup.<time>).
+# Normally nobody runs it by hand: session-setup and `just setup` call it.
 
 case "${1-}" in
 -h | --help) # the header above is the help; nothing else runs (#992)
@@ -9,6 +13,8 @@ case "${1-}" in
   ;;
 esac
 set -e
+FORCE=0
+[ "${1-}" = "--force" ] && FORCE=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GIT_HOOKS_SRC="$REPO_ROOT/.github/hooks"
@@ -32,10 +38,25 @@ for hook_file in "$GIT_HOOKS_SRC"/*; do
   hook_name=$(basename "$hook_file")
   hook_dst="$GIT_HOOKS_DST/$hook_name"
 
-  if [ -e "$hook_dst" ] && [ ! -L "$hook_dst" ]; then
-    # File exists and is not a symlink - back it up
-    mv "$hook_dst" "$hook_dst.backup.$(date +%s)"
-    echo "  Backed up existing $hook_name"
+  # Already installed and byte-identical: nothing to do (idempotent re-run).
+  if [ -f "$hook_dst" ] && [ ! -L "$hook_dst" ] && cmp -s "$hook_file" "$hook_dst"; then
+    [ -x "$hook_dst" ] || chmod +x "$hook_dst"
+    continue
+  fi
+
+  # A hook that is there and is not ours (a personal hook, a hooks manager's link) is never
+  # replaced silently: session-setup runs this on every start. Say so once and leave it;
+  # `install-hooks.sh --force` replaces it (the old file is kept as .backup.<time>).
+  if [ -e "$hook_dst" ] || [ -L "$hook_dst" ]; then
+    if [ "$FORCE" != 1 ]; then
+      echo "  WARNING: .git/hooks/$hook_name differs from the project hook and was left alone;" \
+        "run .agents/scripts/install-hooks.sh --force to replace it (CI still enforces)."
+      continue
+    fi
+    if [ ! -L "$hook_dst" ]; then
+      mv "$hook_dst" "$hook_dst.backup.$(date +%s)"
+      echo "  Backed up existing $hook_name"
+    fi
   fi
 
   # If the destination is a symlink (e.g. a hooks manager like husky), remove

@@ -8,6 +8,7 @@
 # step before the day-one guards in typecheck/test-cov can even run.
 [doc("install/sync dev dependencies (PEP 735 dependency-group; add tools with `uv add --dev`).")]
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ ! -f pyproject.toml ]; then echo "No pyproject.toml yet — nothing to sync."; elif grep -q "^\[dependency-groups\]" pyproject.toml; then uv sync --group dev; else uv sync; fi'
 
 # lint project code (docstring + complexity gates per ruff.toml).
@@ -23,6 +24,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
     uv run python .agents/scripts/check-test-contract.py exit-codes
     uv run --with pytest python .agents/scripts/check-test-contract.py discovery
 
@@ -132,6 +134,13 @@ toolchain:
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
+
 # what CI runs (the full gate)
 ci: setup lint typecheck test-cov audit
 
@@ -167,6 +176,7 @@ code-map:
 
 # install the lint/format gate toolchain (eslint.config.mjs imports these)
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     # Declared toolchain: `bun install --frozen-lockfile`; `bun add -d` re-resolves to latest
     # and rewrites package.json/bun.lock on every session start. Only missing deps are added.
     # typescript@^5: typescript-eslint cannot parse with TS 7 (the native rewrite);
@@ -194,6 +204,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
 
 # static type check (strict mode per tsconfig.base.json)
 # no-op on a fresh scaffold with no .ts sources yet — tsc errors with TS18003
@@ -276,6 +287,13 @@ toolchain:
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
+
 # what CI runs (the full gate)
 ci: setup lint typecheck test audit
 
@@ -305,6 +323,7 @@ ci-local-off:
 # rest green until the first source appears (parity with typecheck/test-cov).
 [doc("download module dependencies")]
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ -f go.mod ]; then go mod download; else echo "No Go module yet — run go mod init <module-path>."; fi'
 
 # lint project code (revive/godoclint/gocognit/cyclop/dupl/errcheck/govet/staticcheck gates per .golangci.yml)
@@ -316,6 +335,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
 
 # type-only pass. Redundant with `just lint` by design: golangci-lint runs
 # go/analysis, which type-checks. `just typecheck` exists so the command means
@@ -420,6 +440,13 @@ toolchain:
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
+
 # what CI runs (the full gate)
 ci: lint typecheck test-cov audit
 
@@ -443,6 +470,7 @@ ci-local-off:
 
 # fetch dependencies
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ -f Cargo.toml ]; then cargo fetch; else echo "No Cargo project yet — run cargo init."; fi'
 
 # build the project. All cargo recipes skip cleanly before `cargo init` — cargo
@@ -476,6 +504,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
 
 # type-only compile pass. Redundant with `just lint` by design: clippy already
 # type-checks, but `just typecheck` must mean the same thing in every language,
@@ -570,6 +599,13 @@ toolchain:
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
 ci: lint typecheck test-cov audit

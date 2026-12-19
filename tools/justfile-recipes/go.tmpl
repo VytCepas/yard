@@ -10,6 +10,7 @@
 # rest green until the first source appears (parity with typecheck/test-cov).
 [doc("download module dependencies")]
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     sh -c 'if [ -f go.mod ]; then go mod download; else echo "No Go module yet — run go mod init <module-path>."; fi'
 
 # lint project code (revive/godoclint/gocognit/cyclop/dupl/errcheck/govet/staticcheck gates per .golangci.yml)
@@ -21,6 +22,7 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just gate-checks
 
 # type-only pass. Redundant with `just lint` by design: golangci-lint runs
 # go/analysis, which type-checks. `just typecheck` exists so the command means
@@ -124,6 +126,13 @@ toolchain:
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
 ci: lint typecheck test-cov audit

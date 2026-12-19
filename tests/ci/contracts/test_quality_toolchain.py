@@ -823,7 +823,7 @@ class TestSemgrepGate:
     a per-language ruleset and no-language still getting secrets/OWASP."""
 
     @pytest.mark.parametrize("language", ["python", "node", "go", "none"])
-    def test_semgrep_job_present_and_non_blocking(self, tmp_target: Path, language):
+    def test_semgrep_job_present_and_gates(self, tmp_target: Path, language):
         target = _scaffold_language(tmp_target, language)
         ci = (target / ".github" / "workflows" / "ci.yml").read_text()
         assert "semgrep:" in ci
@@ -831,8 +831,8 @@ class TestSemgrepGate:
         assert "p/owasp-top-ten" in ci
         assert "--baseline-commit" in ci
 
-        assert "semgrep" not in needs(load_workflow(target), "ci-gate"), (
-            "semgrep must stay non-blocking initially"
+        assert "semgrep" in needs(load_workflow(target), "ci-gate"), (
+            "semgrep gates the merge (#1154)"
         )
 
     def test_python_ruleset_selected(self, tmp_target: Path):

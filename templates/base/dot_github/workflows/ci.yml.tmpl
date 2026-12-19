@@ -642,8 +642,7 @@ jobs:
   # Optimization #2: Split heavyweight tests into separate job
   # Only run integration/smoke tests after fast lint+unit tests pass
   # Adjust this job based on your actual integration test needs.
-  # Non-blocking (NOT in ci-gate's needs) — add it there once your
-  # integration suite is stable enough to gate merges.
+  # In ci-gate's needs (#1154): a red integration suite blocks the merge.
   integration-tests:
     name: Integration tests
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
@@ -769,9 +768,8 @@ jobs:
   # for the SAME image the deploy overlay promotes. Tests are pinned HOST-based
   # above (the language matrix). This job only builds (push: false) — the deploy
   # overlay (#323) builds and pushes the real digest to a registry.
-  # Non-blocking (NOT in ci-gate's needs): the Trivy scan informs; deploy.yml's
-  # build-push does not depend on it, so gate on it deliberately if you want a
-  # vulnerable image to block merges.
+  # In ci-gate's needs (#1154): a failed build or a CRITICAL/HIGH Trivy finding
+  # blocks the merge. deploy.yml's build-push does not depend on it.
   build-image:
     name: Build image (build-once)
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
@@ -966,10 +964,9 @@ jobs:
   # Semgrep: semantic/AST security backstop. gitleaks (above) is string-
   # pattern secret scanning; semgrep catches unsafe subprocess calls, SQL
   # injection, and other OWASP Top 10 shapes gitleaks can't see. Explicit
-  # rulesets (not --config=auto) for reproducibility. Not in ci-gate's
-  # needs — a finding never blocks a merge while the false-positive rate is
-  # calibrated, but --error still fails this job's own step so findings are
-  # visible. Promote to ci-gate's needs once calibrated.
+  # rulesets (not --config=auto) for reproducibility. In ci-gate's needs
+  # (#1154): --error fails the job, and PRs and pushes scan only findings new since the
+  # base commit (--baseline-commit), so old findings never block a merge.
   semgrep:
     name: Semgrep (semantic security scan)
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
@@ -977,7 +974,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          # Full history: --baseline-commit (PR-only, below) needs the base
+          # Full history: --baseline-commit (PR and push, below) needs the base
           # commit reachable, not just the latest diff.
           fetch-depth: 0
 
@@ -996,10 +993,19 @@ jobs:
         run: |
           SEMGREP="uvx semgrep@1.168.0"
           RULESETS="--config p/secrets --config p/owasp-top-ten{{#if python}} --config p/python{{/if python}}{{#if node}} --config p/typescript{{/if node}}{{#if go}} --config p/golang{{/if go}}{{#if rust}} --config p/rust{{/if rust}}"
+          # New-only on every event that has a base, so an old finding never turns main red
+          # now that semgrep is in ci-gate's needs: a PR compares with its base commit, a
+          # push with the commit before it. A new branch (all-zero `before`) or a schedule
+          # run has no base and scans everything.
+          BASE=""
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            # Scan only the diff against the PR's base commit.
-            $SEMGREP scan --error --metrics=off $RULESETS \
-              --baseline-commit "${{ github.event.pull_request.base.sha }}"
+            BASE="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BASE="${{ github.event.before }}"
+          fi
+          case "$BASE" in 0000000000000000000000000000000000000000) BASE="" ;; esac
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            $SEMGREP scan --error --metrics=off $RULESETS --baseline-commit "$BASE"
           else
             $SEMGREP scan --error --metrics=off $RULESETS
           fi
@@ -1007,9 +1013,8 @@ jobs:
   # Dependency license compliance (#579): flag copyleft (GPL/AGPL) dependencies
   # pulled in transitively — a permissive-licensed project (MIT/Apache-2.0)
   # usually must not ship them. Free/OSS tooling per language, no paid service,
-  # runs entirely in CI. Non-blocking initially (NOT in ci-gate's needs) while
-  # the deny-list is calibrated — the same rollout semgrep/scorecard used;
-  # promote it into ci-gate once your license policy is settled. The deny-list
+  # runs entirely in CI. In ci-gate's needs (#1154): a denied license blocks
+  # the merge; tune the deny-list rather than dropping the gate. The deny-list
   # lives in the justfile's `license` recipe (or deny.toml for Rust).
   license-scan:
     name: Dependency license scan
@@ -1322,7 +1327,7 @@ jobs:
     name: CI gate
     runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
     timeout-minutes: 10  # slowest 1.8
-    needs: [lint-and-test, secret-scan{{#if governance}}, governance{{/if governance}}]
+    needs: [lint-and-test, secret-scan, semgrep, license-scan{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}{{#if governance}}, governance{{/if governance}}]
     if: always()
     steps:
       - name: Require all upstream jobs to succeed
