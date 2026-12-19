@@ -245,6 +245,13 @@ lifecycle guard `github_command_guard.sh` to `admission-github-command.sh`. Thos
 re-keyed, and only the hashes of MEMORY.md, README.md, schema.md, rules/hooks.md and the guard
 were re-pinned, after their template diff against main was shown to be the renamed names alone.
 
+Exception (#1154): `install-hooks.sh` became idempotent and non-destructive. It skips a
+hook already identical to its source, leaves a differing hook alone with one warning, and
+replaces it only under `--force`, because session-setup now runs it on every start. A
+deliberate content change, not move-drift. Only the `install-hooks.sh` hash was re-pinned,
+in all four lifecycle and all four memory fixtures, after this suite named it as the sole
+drifted key in each. (The same change edits `ci.yml`, which is already carved out below.)
+
 Exception (no MCP servers, 2026-11-26): the scaffold stopped shipping any MCP
 server, so the MCP decision record, the testing guide's browser wording, the
 developer-onboarding agent table, the `.gitignore` (no `.vscode/mcp.json`

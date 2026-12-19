@@ -53,12 +53,12 @@ whether or not a hook ran.
 A gate that anyone can quietly loosen is not a gate. Three mechanisms hold it:
 
 - **`ci-gate` needs every quality job** the scaffold ships: lint-and-test,
-  secret-scan, semgrep (PRs scan only findings new since the base commit),
+  secret-scan, semgrep (PRs and pushes scan only findings new since the base commit),
   license-scan, integration-tests (python), build-image with Trivy and
   dockerfile-lint (delivery service), governance (overlay). A job the preset
-  does not ship is not in the list. `Check PR title, branch, and linked issue`
-  (validate-pr) is a second required context set by `setup-github.sh`.
-- **CODEOWNERS** (when an owner is set) covers `gates/`, `.github/hooks/`,
+  does not ship is not in the list.{{#if lifecycle}} `Check PR title, branch, and linked issue`
+  (validate-pr) is a second required context set by `setup-github.sh`.{{/if lifecycle}}
+- **CODEOWNERS** (when an owner is set) covers `gates/`, `.github/hooks/`, `.agents/scripts/`, `.agents/hooks/`,
   the CI workflows, `justfile`, `naming-exemptions.tsv` and CODEOWNERS
   itself, so editing a gate needs the owner's review.
 - **`gates/baseline-growth.sh`** (in `just gate-checks`, so in `just lint`)

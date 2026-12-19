@@ -56,14 +56,14 @@ days_ok() {
     exit bad
   }'
 }
-if [ -f pyproject.toml ] && grep -q '^\[tool\.uv\]' pyproject.toml; then
-  v=$(sed -n 's/^exclude-newer[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' pyproject.toml | head -n 1)
+if [ -f pyproject.toml ] && grep -qE '^[[:space:]]*\[tool\.uv\][[:space:]]*(#.*)?$' pyproject.toml; then
+  v=$(sed -n "s/^[[:space:]]*exclude-newer[[:space:]]*=[[:space:]]*[\"']\\([^\"']*\\)[\"'].*/\\1/p" pyproject.toml | head -n 1)
   if [ -z "$v" ]; then
     red "pyproject.toml: [tool.uv] has no exclude-newer (the 7-day release-age hold)"
   else days_ok "$v" || red "pyproject.toml: exclude-newer = \"$v\" is shorter than 7 days"; fi
 fi
 if [ -f bunfig.toml ]; then
-  v=$(sed -n 's/^minimumReleaseAge[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' bunfig.toml | head -n 1)
+  v=$(sed -n 's/^[[:space:]]*minimumReleaseAge[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' bunfig.toml | head -n 1)
   if [ -z "$v" ]; then
     red "bunfig.toml: no minimumReleaseAge (the 7-day release-age hold)"
   elif [ "$v" -lt 604800 ]; then red "bunfig.toml: minimumReleaseAge = $v is shorter than 7 days (604800 s)"; fi
