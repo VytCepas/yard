@@ -4,6 +4,7 @@
 
 # install the lint/format gate toolchain (eslint.config.mjs imports these)
 setup:
+    sh -c 'if [ -f .agents/scripts/install-hooks.sh ] && [ -d .git ]; then bash .agents/scripts/install-hooks.sh; fi'
     # Declared toolchain: `bun install --frozen-lockfile`; `bun add -d` re-resolves to latest
     # and rewrites package.json/bun.lock on every session start. Only missing deps are added.
     # typescript@^5: typescript-eslint cannot parse with TS 7 (the native rewrite);
@@ -30,6 +31,7 @@ lint:
     bash .agents/scripts/lint-context-budget.sh
     just naming
     just docs-check
+    just gate-checks
 
 # static type check (strict mode per tsconfig.base.json)
 # no-op on a fresh scaffold with no .ts sources yet — tsc errors with TS18003
@@ -103,6 +105,13 @@ naming:
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + memory lint (gates/)")]
+gate-checks:
+    sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; fi'
+    sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; fi'
+    sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
 ci: setup lint typecheck test audit

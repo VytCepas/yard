@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install git hooks from .github/hooks/ to .git/hooks/
-# Run this once after cloning or when hooks are updated
+# Idempotent: hooks already identical to the source are left alone, so
+# session-setup and `just setup` run it on every start without churn.
+# Normally nobody runs it by hand: session-setup and `just setup` call it.
 
 case "${1-}" in
 -h | --help) # the header above is the help; nothing else runs (#992)
@@ -31,6 +33,12 @@ for hook_file in "$GIT_HOOKS_SRC"/*; do
 
   hook_name=$(basename "$hook_file")
   hook_dst="$GIT_HOOKS_DST/$hook_name"
+
+  # Already installed and byte-identical: nothing to do (idempotent re-run).
+  if [ -f "$hook_dst" ] && [ ! -L "$hook_dst" ] && cmp -s "$hook_file" "$hook_dst"; then
+    [ -x "$hook_dst" ] || chmod +x "$hook_dst"
+    continue
+  fi
 
   if [ -e "$hook_dst" ] && [ ! -L "$hook_dst" ]; then
     # File exists and is not a symlink - back it up

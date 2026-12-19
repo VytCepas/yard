@@ -4,6 +4,15 @@
 {{#if project_owner}}
 # Default owner for everything in the repository.
 *       {{project_owner}}
+# Gate-weakening guard (#1154): the files that decide whether a change passes. A PR that
+# edits the gates, the hooks, the lint recipes, a baseline or the CI workflows needs the
+# owner's review, so weakening a gate is never a silent diff. Baselines live in gates/.
+/gates/                  {{project_owner}}
+/.github/hooks/          {{project_owner}}
+/.github/workflows/      {{project_owner}}
+/.github/CODEOWNERS      {{project_owner}}
+/justfile                {{project_owner}}
+/naming-exemptions.tsv   {{project_owner}}
 {{/if project_owner}}
 # Per-area examples — uncomment and adjust:
 # /src/             @your-org/backend
