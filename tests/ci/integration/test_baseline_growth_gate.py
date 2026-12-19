@@ -108,6 +108,7 @@ def test_retiring_a_baseline_by_emptying_it_is_green(tmp_path: Path) -> None:
 
 def test_ci_with_an_unresolvable_base_is_red_never_a_pass(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "no-such-remote"))
     env = {**os.environ, "CI": "true"}
     env.pop("BASELINE_BASE", None)
     env.pop("GITHUB_BASE_REF", None)
@@ -186,3 +187,15 @@ def test_semgrep_is_new_only_on_push_and_codeowners_cover_the_lint_scripts() -> 
     owners = (base / "dot_github" / "CODEOWNERS.tmpl").read_text()
     for path in ("/.agents/scripts/", "/.agents/hooks/", "/gates/", "/justfile"):
         assert path in owners
+
+
+def test_ci_with_no_origin_is_unchecked_not_red(tmp_path: Path) -> None:
+    """A fresh scaffold has no remote: day-one `just lint` must be green even with CI set."""
+    repo = _repo(tmp_path)
+    env = {**os.environ, "CI": "true"}
+    env.pop("BASELINE_BASE", None)
+    env.pop("GITHUB_BASE_REF", None)
+    run = subprocess.run(
+        ["sh", "gates/baseline-growth.sh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+    assert run.returncode == 0 and "UNCHECKED" in run.stdout

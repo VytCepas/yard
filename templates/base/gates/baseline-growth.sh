@@ -16,8 +16,8 @@
 # the growth is the reviewer's call: the gate only prints it.
 #
 # BASE: $BASELINE_BASE, else origin/main. In CI the base branch ($GITHUB_BASE_REF, or main on
-# a push) is fetched; CI that cannot read it is RED, never a pass. With no base ref at all
-# (a repo with no remote yet) it prints UNCHECKED and exits 0: CI judges it.
+# a push) is fetched; CI with an origin that cannot read it is RED, never a pass. With no base ref at all
+# (a repo with no origin remote yet) it prints UNCHECKED and exits 0: CI judges it.
 set -eu
 CHECK_ID=baseline-growth
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,7 +33,10 @@ if [ -z "$base" ]; then
   fi
 fi
 if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
-  if [ -n "${GITHUB_BASE_REF:-}" ] || [ -n "${CI:-}" ]; then
+  # RED only where a base can exist: an `origin` remote is configured. A fresh scaffold with no
+  # remote (day one, a CI-env test run) has nothing to compare against: UNCHECKED, CI judges it.
+  if { [ -n "${GITHUB_BASE_REF:-}" ] || [ -n "${CI:-}" ]; } &&
+    { [ -n "${BASELINE_BASE:-}" ] || git remote get-url origin >/dev/null 2>&1; }; then
     printf '[check:%s] RED: cannot read the base branch, so growth cannot be judged.\n' "$CHECK_ID"
     exit 1
   fi
