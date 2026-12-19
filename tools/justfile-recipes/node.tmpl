@@ -29,6 +29,7 @@ lint:
     sh -c 'if command -v shfmt >/dev/null 2>&1; then find .agents -name "*.sh" -exec shfmt -d -i 2 {} +; else echo "shfmt not installed — skipping shfmt check (CI still runs it). Install: https://github.com/mvdan/sh#shfmt or run \`mise install\`."; fi'
     bash .agents/scripts/lint-context-budget.sh
     just naming
+    just toolchain
     just docs-check
 
 # static type check (strict mode per tsconfig.base.json)
@@ -98,8 +99,16 @@ scan:
 naming:
     sh -c 'if [ -f gates/naming-check.sh ]; then sh gates/naming-check.sh; else echo "naming gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# the uv/bun toolchain rule: bare pip, python -m venv, pipx, npm, npx, yarn and pnpm are findings where uv.lock or
+# bun.lock owns the language. A ratchet like `naming`: a new finding fails, a fixed one is deleted from
+# gates/toolchain.baseline. Not applicable (exit 0) with neither lockfile. Guarded like `naming`.
+[doc("uv/bun toolchain ratchet (gates/toolchain-check.sh)")]
+toolchain:
+    sh -c 'if [ -f gates/toolchain-check.sh ]; then sh gates/toolchain-check.sh; else echo "toolchain gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
 # docs front matter and generated-file headers (kind, owner, status; generated-by equals contracts/fresh-checks.tsv).
-# Born warn: findings print and exit 0; `sh gates/doc-check.sh --strict` makes them red. Guarded like `naming`.
+# A ratchet like `naming`: a new finding fails, a fixed one is deleted from gates/doc.baseline; `sh gates/doc-check.sh --strict`
+# makes every finding red. Guarded like `naming`.
 [doc("docs front matter + generated headers (gates/doc-check.sh)")]
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'

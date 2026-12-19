@@ -217,3 +217,26 @@ class TestDecisionRecords:
     def test_the_record_passes_the_scaffolds_own_doc_gate(self, repo: Path):
         assert (repo / "docs/decisions/0001-record-decisions.md").is_file()
         assert _gate(repo, "--strict").returncode == 0
+
+
+class TestRatchet:
+    """yard#1154: the default mode is a ratchet over gates/doc.baseline; --strict stays absolute."""
+
+    def test_a_new_finding_is_red_then_green_and_a_baselined_one_passes(self, repo: Path):
+        assert _gate(repo).returncode == 0
+        doc = repo / "docs/how-to/bare.md"
+        doc.write_text("# Bare\n", encoding="utf-8")
+        red = _gate(repo)
+        assert red.returncode == 1, red.stdout + red.stderr
+        assert "NEW" in red.stdout and "docs/how-to/bare.md" in red.stdout
+        assert _gate(repo, "--seed").returncode == 0
+        assert _gate(repo).returncode == 0, "a baselined finding no longer fails"
+        assert _gate(repo, "--strict").returncode == 1, "--strict ignores the baseline"
+        doc.unlink()
+        stale = _gate(repo)
+        assert stale.returncode == 1 and "STALE" in stale.stdout
+
+    def test_a_missing_baseline_is_red(self, repo: Path):
+        (repo / "gates/doc.baseline").unlink()
+        r = _gate(repo)
+        assert r.returncode == 1 and "no baseline" in r.stderr

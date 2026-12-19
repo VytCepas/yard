@@ -14,6 +14,12 @@ from pathlib import Path
 
 BASELINE_REL = Path("gates/naming.baseline")
 SCRIPT_REL = Path("gates/naming-check.sh")
+# Every ratchet gate that is seeded once at adoption: (script, baseline). The naming gate is first.
+SEEDED_GATES: tuple[tuple[Path, Path], ...] = (
+    (SCRIPT_REL, BASELINE_REL),
+    (Path("gates/toolchain-check.sh"), Path("gates/toolchain.baseline")),
+    (Path("gates/doc-check.sh"), Path("gates/doc.baseline")),
+)
 _TIMEOUT_SECONDS = 180
 
 
@@ -28,17 +34,17 @@ def _last_line(proc: subprocess.CompletedProcess[str]) -> str:
     return lines[-1] if lines else ""
 
 
-def seed_baseline(target: Path) -> tuple[bool, str]:
-    """Run ``sh gates/naming-check.sh --seed`` in *target*; return ``(ok, message)``.
+def seed_baseline(target: Path, script: Path = SCRIPT_REL) -> tuple[bool, str]:
+    """Run ``sh <script> --seed`` (the naming gate by default) in *target*; return ``(ok, message)``.
 
     The script judges the tree through git, with a throwaway git dir when *target*
     is not a repository yet (a fresh scaffold), and refuses to overwrite a baseline
     that already has rows, so an owner's hand-trimmed file is safe.
     """
-    if not (target / SCRIPT_REL).is_file():
-        return False, f"no {SCRIPT_REL} to seed with"
+    if not (target / script).is_file():
+        return False, f"no {script} to seed with"
     try:
-        proc = _run(["sh", SCRIPT_REL.as_posix(), "--seed"], target)
+        proc = _run(["sh", script.as_posix(), "--seed"], target)
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
     return proc.returncode == 0, _last_line(proc)

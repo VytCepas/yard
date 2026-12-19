@@ -45,7 +45,7 @@ Template naming convention: directories stored as `templates/base/dot_agents/`, 
 
 - **Python only when needed** — the scaffolder must stay small. Don't reach for pyyaml / pydantic / click; `tomllib` and `argparse` cover most needs.
 - **Deterministic** — copy/render logic is pure file ops; never call an LLM from the scaffolder itself.
-- **uv everywhere** — `uv run …`, never `pip install` or `python -m venv`.
+- **uv everywhere** — `uv run …`, never `pip install` or `python -m venv`. `just toolchain` (`templates/base/gates/toolchain-check.sh`) enforces it, and bun for JS where a `bun.lock` exists.
 - **ruff for lint/format, mypy for types** — no black / isort. ruff `check` + `format` own style; `just typecheck` runs `mypy --strict` on `src/` (config in `mypy.ini`), dogfooding the strict typecheck gate the scaffolder ships (#639). Keep annotations precise — strict rejects implicit `Any`.
 - **justfile is the command surface** — `just --list` shows the canonical recipes (`setup`, `lint`, `format`, `typecheck`, `test`, `test-quick`, `docs`, `audit`, `ci`); prefer `just <recipe>` over raw tool invocations. Recipes stay thin wrappers — no logic in the justfile.
 - **`templates/base/justfile.tmpl` is generated** (harbor#1428) from the standard's task-verbs register (`templates/base/vendor/naming/registry/verbs.tsv`) and the per-stack recipes in `tools/justfile-recipes/<stack>.tmpl`: edit those, then `uv run python tools/generate_justfile.py --write`. A verb the register requires of a workload that a stack does not write renders as a stub that exits non-zero. `tests/ci/contracts/test_justfile_generated.py` fails on a hand edit.

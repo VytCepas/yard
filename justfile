@@ -20,6 +20,7 @@ lint:
     uv run python .agents/scripts/check_test_contract.py exit-codes tests
     uv run python .agents/scripts/check_test_contract.py discovery tests
     just naming
+    just toolchain
     just docs-check
 
 # the naming standard over this repo's own tree, as a ratchet (harbor#967): the gate and judge every
@@ -27,6 +28,12 @@ lint:
 [doc("naming standard ratchet over this repo's own tree (the shipped gate, NAMING_ROOT=.)")]
 naming:
     NAMING_ROOT=. sh templates/base/gates/naming-check.sh
+
+# the uv/bun toolchain rule over this repo's own tree, as a ratchet: the shipped gate (templates/base/gates/toolchain-check.sh),
+# pointed at this root with its own gates/toolchain.baseline.
+[doc("uv/bun toolchain ratchet over this repo's own tree (the shipped gate, TOOLCHAIN_ROOT=.)")]
+toolchain:
+    TOOLCHAIN_ROOT=. sh templates/base/gates/toolchain-check.sh
 
 # docs front matter and generated headers over this repo's own tree, strict: the shipped gate (templates/base/gates/doc-check.sh),
 # pointed at this root, with contracts/doc-folders.tsv naming the folders that predate the Diataxis ones.

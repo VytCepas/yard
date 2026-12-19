@@ -590,16 +590,15 @@ def _cli(argv: list[str]) -> int:
 
 
 def _seed_naming_baseline(target: Path, created: list[Path]) -> None:
-    """Baseline the template's own naming findings so a fresh scaffold's gate is green."""
+    """Baseline the template's own findings (naming, toolchain, doc) so a fresh scaffold's gates are green."""
     from project_init import naming_gate
 
-    if naming_gate.BASELINE_REL not in created:
-        return  # not written this run: the owner's baseline stands
-    ok, msg = naming_gate.seed_baseline(target)
-    if not ok:
-        sys.stderr.write(
-            f"note: naming baseline not seeded: {msg}\n  run `sh gates/naming-check.sh --seed`\n"
-        )
+    for script, baseline in naming_gate.SEEDED_GATES:
+        if baseline not in created:
+            continue  # not written this run: the owner's baseline stands
+        ok, msg = naming_gate.seed_baseline(target, script)
+        if not ok:
+            sys.stderr.write(f"note: {baseline} not seeded: {msg}\n  run `sh {script} --seed`\n")
 
 
 if __name__ == "__main__":
