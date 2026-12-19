@@ -142,10 +142,12 @@ _GOVERNANCE_USER_FILES = frozenset(
         ".agents/governance/config.json",
     }
 )
-# Seed-once, owner-owned (harbor#967): the naming gate's ratchet baseline is written
+# Seed-once, owner-owned (harbor#967, #1154): each ratchet gate's baseline (naming, toolchain, doc) is written
 # when absent, then seeded from the repo's own findings and only ever shrunk by hand.
 # A re-scaffold and an upgrade never compare it to the pristine render.
-SEED_ONCE_FILES = frozenset({"gates/naming.baseline"})
+SEED_ONCE_FILES = frozenset(
+    {"gates/naming.baseline", "gates/toolchain.baseline", "gates/doc.baseline"}
+)
 # The owner-edited record file. On a re-scaffold it is preserved (not re-rendered)
 # once it carries the scaffold record, so hand-edits — preserve list, project_key,
 # declined_additions, safety.allow — survive (#296); write_scaffold_record then

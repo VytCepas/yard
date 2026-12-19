@@ -53,8 +53,9 @@ def _scaffold(target: Path, language: str) -> None:
     scaffold(target, load_preset("core"), make_variables(**flags))
     # The CLI baselines the template's own naming findings right after scaffolding
     # (harbor#967); without that step `just lint`'s naming gate is rightly red.
-    ok, msg = naming_gate.seed_baseline(target)
-    assert ok, msg
+    for script, _baseline in naming_gate.SEEDED_GATES:
+        ok, msg = naming_gate.seed_baseline(target, script)
+        assert ok, msg
 
 
 def _run(target: Path, *recipe: str) -> subprocess.CompletedProcess[str]:

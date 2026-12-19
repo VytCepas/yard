@@ -369,3 +369,15 @@ def test_repo_overlay_registers_forget(tmp_path: Path) -> None:
     overlaid.mkdir()
     shutil.copy(repo / "naming-words.tsv", overlaid / "naming-words.tsv")
     assert "`forget` is in no registry" not in warnings(overlaid)
+
+
+class TestSiblingBaselinesExactPaths:
+    """yard#1154 review Y1: only the root gates/ baselines are exempt, not a nested look-alike."""
+
+    def test_a_nested_gates_doc_baseline_is_still_judged(self, repo: Path):
+        nested = repo / "services/api/gates"
+        nested.mkdir(parents=True)
+        (nested / "doc.baseline").write_text("x\n", encoding="utf-8")
+        red = _gate(repo)
+        assert red.returncode == 1, red.stdout + red.stderr
+        assert "services/api/gates/doc.baseline" in red.stdout

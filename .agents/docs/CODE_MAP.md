@@ -126,7 +126,7 @@ Check a name at its birth against harbor's naming standard (harbor#967).
 
 Seed the scaffolded naming gate's ratchet baseline (naming standard, 1.2.3).
 
-- `def seed_baseline` — Run ``sh gates/naming-check.sh --seed`` in *target*; return ``(ok, message)``.
+- `def seed_baseline` — Run ``sh <script> --seed`` (the naming gate by default) in *target*; return ``(ok, message)``.
 - `def carry_renames` — Carry the baseline across paths an upgrade just renamed (naming standard, 1.2.3).
 
 ### `project_init/platform_admission_hook.py`

@@ -485,6 +485,10 @@ jobs:
       - name: Naming gate
         run: sh gates/naming-check.sh
 
+      # The uv/bun toolchain ratchet, same reason: part of `just lint`, explicit for the go job.
+      - name: Toolchain gate
+        run: sh gates/toolchain-check.sh
+
       # Tests run via the justfile recipe agents and humans use (PI-139);
       # lint stays on the action above, which installs and caches the binary.
       - name: Install just

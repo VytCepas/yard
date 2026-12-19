@@ -120,9 +120,10 @@ class TestScaffoldShipsItOnlyWherePythonRuns:
 
 
 def _seed_naming(target: Path) -> None:
-    """Baseline the scaffold's naming findings, as the CLI does, so `just lint` starts green."""
-    ok, msg = naming_gate.seed_baseline(target)
-    assert ok, msg
+    """Baseline the scaffold's ratchet-gate findings, as the CLI does, so `just lint` starts green."""
+    for script, _baseline in naming_gate.SEEDED_GATES:
+        ok, msg = naming_gate.seed_baseline(target, script)
+        assert ok, msg
 
 
 class TestScaffoldRunsIt:

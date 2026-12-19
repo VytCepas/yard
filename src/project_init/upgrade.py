@@ -2591,7 +2591,7 @@ def _carry_naming_baseline(target: Path, renames: list[tuple[str, str]]) -> None
 
 
 def _seed_naming_baseline(target: Path, staging: Path, report: DriftReport) -> None:
-    """Seed the naming gate's baseline from the upgraded repo's current findings.
+    """Seed each ratchet gate's baseline (naming, toolchain, doc) from the upgraded repo's current findings.
 
     Runs only when this upgrade just added the baseline (still the pristine
     render), so an owner's hand-trimmed baseline is never overwritten and the gate
@@ -2599,20 +2599,20 @@ def _seed_naming_baseline(target: Path, staging: Path, report: DriftReport) -> N
     """
     from project_init import naming_gate
 
-    rel = naming_gate.BASELINE_REL
-    dest = target / rel
-    if rel not in report.new or not dest.is_file():
-        return
-    if dest.read_bytes() != (staging / rel).read_bytes():
-        return
-    ok, msg = naming_gate.seed_baseline(target)
-    if ok:
-        sys.stdout.write(f"{msg}\n")
-    else:
-        sys.stderr.write(
-            f"note: naming baseline NOT seeded: {msg}\n"
-            "  The gate stays red/UNCHECKED until `sh gates/naming-check.sh --seed` succeeds.\n"
-        )
+    for script, rel in naming_gate.SEEDED_GATES:
+        dest = target / rel
+        if rel not in report.new or not dest.is_file():
+            continue
+        if dest.read_bytes() != (staging / rel).read_bytes():
+            continue
+        ok, msg = naming_gate.seed_baseline(target, script)
+        if ok:
+            sys.stdout.write(f"{msg}\n")
+        else:
+            sys.stderr.write(
+                f"note: {rel} NOT seeded: {msg}\n"
+                f"  The gate stays red/UNCHECKED until `sh {script} --seed` succeeds.\n"
+            )
 
 
 def _remeasure(
