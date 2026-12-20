@@ -24,8 +24,13 @@ def _project(tmp_path: Path, dirty: bool = True) -> Path:
     hooks.mkdir(parents=True)
     shutil.copy(HOOK, hooks / "stop-gate.sh")
     shutil.copy(RESOLVE, hooks / "python-resolve.sh")
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+    }
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, env=env)
     (tmp_path / "a.py").write_text("x = 1\n")
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, env=env)
@@ -41,7 +46,12 @@ def _run(root: Path, payload: dict, cmd: str, **extra: str):
     env = {**os.environ, "PROJECT_INIT_STOP_GATE_COMMAND": cmd, **extra}
     return subprocess.run(
         ["bash", str(root / ".agents" / "hooks" / "stop-gate.sh")],
-        input=json.dumps(payload), capture_output=True, text=True, cwd=root, env=env, timeout=60,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        cwd=root,
+        env=env,
+        timeout=60,
     )
 
 

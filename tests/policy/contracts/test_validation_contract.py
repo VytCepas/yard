@@ -14,7 +14,10 @@ TASK = REPO / "templates" / "base" / "dot_agents" / "templates" / "task.md"
 def _check(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), "validation", *args],
-        capture_output=True, text=True, cwd=cwd, check=False,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        check=False,
     )
 
 

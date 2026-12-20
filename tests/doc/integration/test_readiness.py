@@ -20,7 +20,11 @@ def _git_init(root: Path, remote: str | None = None) -> None:
 
 
 def _repo(
-    root: Path, *, tests: bool = True, lockfile: bool = True, ci_gate: bool = True,
+    root: Path,
+    *,
+    tests: bool = True,
+    lockfile: bool = True,
+    ci_gate: bool = True,
     lint_ok: bool = True,
 ) -> Path:
     root.mkdir(parents=True, exist_ok=True)
@@ -110,7 +114,9 @@ def test_cli_fleet_lists_every_repo(tmp_path: Path, protected, capsys) -> None:
     assert {Path(r["repo"]).name: r["level"] for r in rows} == {"a": 4, "b": 0}
 
 
-def test_read_required_checks_reads_classic_and_rulesets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_read_required_checks_reads_classic_and_rulesets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     calls: list[str] = []
 
     def fake(args: list[str]) -> str | None:
@@ -125,14 +131,14 @@ def test_read_required_checks_reads_classic_and_rulesets(monkeypatch: pytest.Mon
     assert readiness.read_required_checks("acme/widget", tmp_path) == ["lint", "ci-gate"]
 
 
-def test_read_required_checks_unreadable_is_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_read_required_checks_unreadable_is_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(readiness, "_gh", lambda args: None)
     assert readiness.read_required_checks("acme/widget", tmp_path) is None
 
 
-def test_doctor_asserts_ci_gate_is_required_where_readable(
-    tmp_path: Path, protected
-) -> None:
+def test_doctor_asserts_ci_gate_is_required_where_readable(tmp_path: Path, protected) -> None:
     from project_init import doctor
 
     repo = _repo(tmp_path / "r")

@@ -34,7 +34,12 @@ from project_init.console import console
 
 Level = Literal["PASS", "WARN", "FAIL", "SKIP"]
 
-_LEVEL_STYLE: dict[Level, str] = {"PASS": "success", "WARN": "warning", "FAIL": "error", "SKIP": "muted"}
+_LEVEL_STYLE: dict[Level, str] = {
+    "PASS": "success",
+    "WARN": "warning",
+    "FAIL": "error",
+    "SKIP": "muted",
+}
 _LEVEL_LABEL: dict[Level, str] = {"PASS": "PASS", "WARN": "WARN", "FAIL": "FAIL", "SKIP": "SKIP"}
 
 
@@ -585,7 +590,9 @@ def check_branch_protection(target: Path) -> Check:
         return Check("SKIP", title, "not checked: no ci-gate job in .github/workflows")
     contexts = readiness.read_required_checks(repo, target)
     if contexts is None:
-        return Check("SKIP", title, "not checked: branch protection not readable (gh auth or access)")
+        return Check(
+            "SKIP", title, "not checked: branch protection not readable (gh auth or access)"
+        )
     if "ci-gate" in contexts:
         return Check("PASS", title, "ci-gate is a required check on the default branch")
     return Check(

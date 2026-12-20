@@ -64,12 +64,18 @@ def github_repo(root: Path) -> str | None:
     try:
         url = subprocess.run(
             ["git", "-C", str(root), "remote", "get-url", "origin"],
-            capture_output=True, text=True, timeout=10, check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         ).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return None
-    m = re.search(r"^(?:https?://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
-        r"([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$", url)
+    m = re.search(
+        r"^(?:https?://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+        r"([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$",
+        url,
+    )
     return m.group(1) if m else None
 
 
@@ -79,7 +85,11 @@ def read_required_checks(repo: str, root: Path) -> list[str] | None:
     if not branch:
         return None
     classic = _gh(
-        [f"repos/{repo}/branches/{branch}/protection/required_status_checks", "--jq", ".contexts[]?"]
+        [
+            f"repos/{repo}/branches/{branch}/protection/required_status_checks",
+            "--jq",
+            ".contexts[]?",
+        ]
     )
     rules = _gh(
         [
@@ -128,7 +138,9 @@ def _protection(root: Path) -> Criterion:
         return Criterion(4, name, "not checked", "no GitHub origin")
     contexts = read_required_checks(repo, root)
     if contexts is None:
-        return Criterion(4, name, "not checked", "branch protection not readable (gh auth or access)")
+        return Criterion(
+            4, name, "not checked", "branch protection not readable (gh auth or access)"
+        )
     if "ci-gate" in contexts:
         return Criterion(4, name, "pass")
     return Criterion(4, name, "fail", "ci-gate is not a required check")
@@ -146,7 +158,9 @@ def assess(root: Path, *, run_lint: bool = True) -> Readiness:
             3,
             "reproducible env",
             "pass" if lock else "fail",
-            "" if lock else "needs a lockfile and a toolchain pin (mise.toml, .python-version, ...)",
+            ""
+            if lock
+            else "needs a lockfile and a toolchain pin (mise.toml, .python-version, ...)",
         ),
         _protection(root),
     ]
