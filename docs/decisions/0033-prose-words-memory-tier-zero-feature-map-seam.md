@@ -31,11 +31,15 @@ and Yard with different rows and no written owner.
    together (they load together through the import) at 950 words and
    `.agents/project-init.md` at 600, each overridable by env. The line caps stay. Yard's own
    `CLAUDE.md` is held to 600 words by `test_context_budget.py`.
-2. **Tier 0 by default (I10).** `--memory` and presets default to `auto`. Tiers 1 to 3
-   (vault, Graphify graph, RAG) need `--unevaluated-memory-tiers`
-   (or `PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1`); the wizard offers only `none`/`auto`
-   without it. Every template stays. A tier leaves the gate when a recorded evaluation
-   shows it raises answer accuracy at no more tokens; none is recorded today.
+2. **Tier 0 by default (I10).** `--memory` and presets default to `auto`, and the
+   implicit paths (no flag, the wizard, Enter-through on a tier-1 preset) stay at tier 0:
+   the wizard offers only `none`/`auto`. An explicit choice is an opt-in and is kept: a
+   preset that names a tier (`--preset obsidian-only`) or `--memory <tier>` scaffolds it
+   with one stderr line, "unevaluated memory tier". `--unevaluated-memory-tiers`
+   (or `PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1`) silences that line and unlocks the
+   tiers in the wizard. Every template stays. A tier leaves this treatment when a
+   recorded evaluation shows it raises answer accuracy at no more tokens; none is
+   recorded today.
 3. **Feature map and risk tiers (N9).** A scaffold ships `.agents/docs/feature-map.md`
    (feature, proof command or browser step, expected result, reset) and the
    `verify-feature` skill that runs it. The PR template and the bug/feature forms carry
@@ -96,5 +100,5 @@ Measured with `wc -w` on a fresh `--preset auto --language python` scaffold and 
   regardless.
 - Falsifier: if sync and version-bump mistakes in Yard rise after the cut, that prose was
   load-bearing; restore the line and name its check as missing.
-- Choosing a memory tier above 0 is one flag longer. Existing scaffolds are unaffected
-  (`upgrade` keeps their recorded stack).
+- Choosing a memory tier above 0 on the command line still works and prints one warning;
+  existing scaffolds are unaffected (`upgrade` keeps their recorded stack).

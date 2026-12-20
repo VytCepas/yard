@@ -188,9 +188,6 @@ from project_init.variables import (
     _python_floor_from_pyproject as _python_floor_from_pyproject,
 )
 from project_init.variables import (
-    _reject_unevaluated_memory_tier as _reject_unevaluated_memory_tier,
-)
-from project_init.variables import (
     _resolve_inputs as _resolve_inputs,
 )
 from project_init.variables import (
@@ -207,6 +204,9 @@ from project_init.variables import (
 )
 from project_init.variables import (
     _validate_review_cycles as _validate_review_cycles,
+)
+from project_init.variables import (
+    _warn_unevaluated_memory_tier as _warn_unevaluated_memory_tier,
 )
 from project_init.variables import (
     agent_layers as agent_layers,

@@ -1,4 +1,4 @@
-"""I10: tier 0 is the default memory; higher tiers need --unevaluated-memory-tiers (ADR-033)."""
+"""I10: tier 0 is the default memory; an explicit higher tier is kept with a warning (ADR-033)."""
 
 from __future__ import annotations
 
@@ -46,17 +46,17 @@ def test_a_preset_naming_no_memory_stack_resolves_to_tier_zero():
         ("--preset", "auto", "--memory", "obsidian"),
     ],
 )
-def test_higher_tier_without_the_flag_is_refused_with_the_note(tmp_path: Path, extra):
+def test_an_explicit_higher_tier_is_kept_with_a_warning(tmp_path: Path, extra):
     r = _run(tmp_path / "x", *extra)
-    assert r.returncode == 2
-    assert "--unevaluated-memory-tiers" in r.stderr
-    assert "no evaluation" in r.stderr
-    assert not (tmp_path / "x").exists()
+    assert r.returncode == 0, r.stderr
+    assert "unevaluated memory tier" in r.stderr
+    assert (tmp_path / "x" / ".agents" / "vault").is_dir()
 
 
-def test_higher_tier_with_the_flag_scaffolds(tmp_path: Path):
+def test_the_flag_silences_the_warning(tmp_path: Path):
     r = _run(tmp_path, "--preset", "obsidian-only", "--unevaluated-memory-tiers")
     assert r.returncode == 0, r.stderr
+    assert "unevaluated memory tier" not in r.stderr
     assert (tmp_path / ".agents" / "vault").is_dir()
 
 

@@ -309,9 +309,9 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=bool(os.environ.get("PROJECT_INIT_UNEVALUATED_MEMORY_TIERS")),
         help=(
-            "Allow memory tiers above 0 (obsidian vault, Graphify graph, RAG). Off by "
-            "default: no evaluation shows they improve agent recall yet (ADR-033), so "
-            "tier 0 (auto) is the default. Env equivalent: PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1."
+            "Unlock memory tiers above 0 (obsidian vault, Graphify graph, RAG) in the wizard and silence "
+            "the warning an explicit tier prints. No evaluation shows they improve agent recall yet "
+            "(ADR-033), so tier 0 (auto) is the default. Env equivalent: PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1."
         ),
     )
     p.add_argument(

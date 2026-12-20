@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -969,29 +970,30 @@ def _resolve_preset_memory(
             f"{raw!r}; valid: {', '.join(_MEMORY_STACKS)}"
         )
     if args is not None:
-        _reject_unevaluated_memory_tier(args, resolved, parser)
+        _warn_unevaluated_memory_tier(args, resolved, parser)
     return resolved
 
 
-def _reject_unevaluated_memory_tier(
+def _warn_unevaluated_memory_tier(
     args: argparse.Namespace, preset_memory: str, parser: argparse.ArgumentParser
 ) -> None:
-    """Tiers above 0 need ``--unevaluated-memory-tiers`` (I10).
+    """Warn when a run explicitly names a memory tier above 0 (I10, ADR-033).
 
     No evaluation shows the vault, the Graphify graph or RAG improve agent recall,
-    so tier 0 (``auto``) is the default and the rest are explicit opt-ins. The
-    templates stay; this only gates choosing them. An interactive run without
-    ``--memory`` is not judged here: its prompt offers only tier 0.
+    so only implicit paths (the default, the wizard, Enter-through) are held to
+    tier 0. A preset or ``--memory`` that names a tier is an explicit choice: kept,
+    with one stderr line. ``--unevaluated-memory-tiers`` silences it and unlocks
+    the tiers in the wizard. ``parser`` is kept for the caller's signature.
     """
     if not (args.non_interactive or args.memory):
         return
     effective_memory = _normalize_memory(args.memory) or preset_memory
-    if args.unevaluated_memory_tiers or memory_tier(effective_memory) in ("", "0"):
+    tier = memory_tier(effective_memory)
+    if args.unevaluated_memory_tiers or tier in ("", "0"):
         return
-    parser.error(
-        f"memory {effective_memory!r} is tier {memory_tier(effective_memory)}: no evaluation "
-        "shows the vault, graph or RAG tiers improve agent recall yet, so they are opt-in "
-        "(ADR-033). Pass --unevaluated-memory-tiers to choose one, or use --memory auto."
+    sys.stderr.write(
+        f"warning: unevaluated memory tier {tier} ({effective_memory}): no evaluation shows "
+        "it improves agent recall (ADR-033); tier 0 (auto) is the default.\n"
     )
 
 
