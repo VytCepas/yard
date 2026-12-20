@@ -3,6 +3,7 @@
 
     check-test-contract.py exit-codes [PATH ...]   (default: tests)
     check-test-contract.py discovery [DIR]         (default: tests)
+    check-test-contract.py validation [--run] [FILE ...]   (default: .agents/tasks/*.md)
 
 exit-codes (rule 2, exact exit codes): a test asserts the exit code it expects,
 never "non-zero". A crash, a usage error and a refusal are different answers,
@@ -24,6 +25,13 @@ it to ``test_*.py``, or move the function out if it is not a test. Collection
 runs under ``sys.executable``, so run this with the project's interpreter
 (``uv run python``).
 
+validation (the task's validation contract): a task file carries a
+``## Validation`` table of ``| command | expected |`` rows written before the code,
+where expected is ``exit N`` or ``contains: <text>``. The check fails on a missing
+block, a row with no command or no expected outcome, or an unfilled ``<...>``
+placeholder; with ``--run`` it executes each command (argv, no shell: no pipes or redirects) and compares, so a reviewer
+judges the task against the contract and not the author's summary.
+
 Exit codes: 0 clean, 1 a finding (each printed as path:line), 2 usage. Stdlib only.
 """
 
@@ -32,6 +40,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -157,6 +166,85 @@ def discovery_findings(root: Path, tests: Path) -> list[str]:
     ]
 
 
+_ROW = re.compile(r"^\|(.*)\|(.*)\|\s*$")
+_PLACEHOLDER = re.compile(r"<[A-Za-z][^<>]*>")
+_EXPECT = re.compile(r"^(?:exit\s+(\d+)|contains:\s*(.+))$")
+
+
+def _unquote(cell: str) -> str:
+    cell = cell.strip()
+    return cell[1:-1] if len(cell) > 1 and cell[0] == cell[-1] == "`" else cell
+
+
+def validation_rows(path: Path) -> tuple[list[tuple[int, str, str]], list[str]]:
+    """The ``## Validation`` rows of *path* as (line, command, expected), plus findings."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == "## Validation"), None)
+    if start is None:
+        return [], [f"{path}:1: no ## Validation block"]
+    rows: list[tuple[int, str, str]] = []
+    findings: list[str] = []
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("## "):
+            break
+        m = _ROW.match(lines[i].strip())
+        if not m:
+            continue
+        cmd, expected = _unquote(m.group(1)), _unquote(m.group(2))
+        if cmd.lower() == "command" or set(cmd) <= set("-: "):
+            continue  # header and separator
+        where = f"{path}:{i + 1}"
+        if not cmd or not expected:
+            findings.append(f"{where}: a validation row needs a command and an expected outcome")
+        elif _PLACEHOLDER.search(cmd) or _PLACEHOLDER.search(expected):
+            findings.append(f"{where}: placeholder not filled in: {cmd} | {expected}")
+        elif not _EXPECT.match(expected):
+            findings.append(f"{where}: expected must be `exit N` or `contains: <text>`")
+        else:
+            rows.append((i + 1, cmd, expected))
+    if not rows and not findings:
+        findings.append(f"{path}:{start + 1}: ## Validation has no rows")
+    return rows, findings
+
+
+def run_row(cmd: str, expected: str) -> str | None:
+    """Run one validation command; None when it meets *expected*, else why not."""
+    try:
+        argv = shlex.split(cmd)
+    except ValueError as err:
+        return f"cannot split command: {err}"
+    try:
+        proc = subprocess.run(  # noqa: S603 — no shell; argv is the task author's own command
+            argv, capture_output=True, text=True, check=False, timeout=300
+        )
+    except FileNotFoundError:
+        return f"command not found: {argv[0]}"
+    except subprocess.TimeoutExpired:
+        return "timed out after 300s"
+    m = _EXPECT.match(expected)
+    if m is None:
+        return "expected must be `exit N` or `contains: <text>`"
+    if m.group(1) is not None:
+        want = int(m.group(1))
+        return None if proc.returncode == want else f"exit {proc.returncode}, wanted {want}"
+    needle = _unquote(m.group(2))
+    return None if needle in proc.stdout + proc.stderr else f"output lacks {needle!r}"
+
+
+def validation_findings(files: list[Path], run: bool) -> list[str]:
+    """Findings across *files*; with *run*, each row is also executed."""
+    findings: list[str] = []
+    for path in files:
+        rows, bad = validation_rows(path)
+        findings.extend(bad)
+        if run and not bad:
+            for line, cmd, expected in rows:
+                why = run_row(cmd, expected)
+                if why:
+                    findings.append(f"{path}:{line}: `{cmd}` — {why}")
+    return findings
+
+
 def _python_files(roots: list[Path]) -> list[Path]:
     files: list[Path] = []
     for root in roots:
@@ -172,7 +260,12 @@ def main(argv: list[str] | None = None) -> int:
     codes.add_argument("paths", nargs="*", type=Path, default=[Path("tests")])
     found = sub.add_parser("discovery", help="rule 4: every test file is collected")
     found.add_argument("dir", nargs="?", type=Path, default=Path("tests"))
+    val = sub.add_parser("validation", help="the task's ## Validation block is filled in")
+    val.add_argument("--run", action="store_true", help="also run each command")
+    val.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args(argv)
+    if args.check == "validation":
+        return _validation(parser, args)
     if args.check == "discovery":
         return _discovery(parser, args.dir)
     missing = [str(p) for p in args.paths if not p.exists()]
@@ -191,6 +284,20 @@ def main(argv: list[str] | None = None) -> int:
             "Assert the exact code, or add `# test-contract: nonzero-ok: <reason>`.",
             file=sys.stderr,
         )
+        return 1
+    return 0
+
+
+def _validation(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    files = args.files or sorted(Path(".agents/tasks").glob("*.md"))
+    missing = [str(p) for p in files if not p.is_file()]
+    if missing:
+        parser.error(f"no such file: {', '.join(missing)}")
+    findings = validation_findings(files, args.run)
+    for finding in findings:
+        print(finding)
+    if findings:
+        print(f"validation contract: {len(findings)} finding(s).", file=sys.stderr)
         return 1
     return 0
 

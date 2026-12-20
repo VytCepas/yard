@@ -92,7 +92,7 @@ class TestPluginManifest:
         template_settings = (_TEMPLATE_CLAUDE / "settings.json.tmpl").read_text()
         template_events = set(
             re.findall(
-                r'"(SessionStart|PreToolUse|PostToolUse|UserPromptSubmit)"',
+                r'"(SessionStart|PreToolUse|PostToolUse|UserPromptSubmit|Stop|TaskCompleted)"',
                 template_settings,
             )
         )

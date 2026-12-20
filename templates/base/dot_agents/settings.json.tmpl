@@ -141,6 +141,30 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.agents/hooks/stop-gate.sh",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.agents/hooks/stop-gate.sh",
+            "timeout": 300
+          }
+        ]
+      }
     ]{{#if lifecycle}},
     "UserPromptSubmit": [
       {

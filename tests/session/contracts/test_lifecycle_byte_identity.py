@@ -380,6 +380,11 @@ _ADDED_SINCE_BASELINE = {
     # #1052: test-contract exit-code check — new always-copied script (justfile
     # wiring already excluded above)
     ".agents/scripts/check-test-contract.py",
+    # #1163: agent-readiness gates (layers, comments, task template)
+    ".agents/layers.toml",
+    ".agents/scripts/check-comments.py",
+    ".agents/scripts/check-layers.py",
+    ".agents/templates/task.md",
     # Board-visibility fix: one-time backfill that reconciles the Projects board
     # with closed-issue state (new lifecycle script; board-automation.yml already
     # excluded above).
@@ -410,6 +415,8 @@ _ADDED_SINCE_BASELINE = {
     ".agents/skills/local-ci/SKILL.md",
     # #605: Guards log the governance signal (decision + command)
     ".agents/hooks/usage-log.sh",
+    # #1163: Stop / TaskCompleted gate (no-plugin copy)
+    ".agents/hooks/stop-gate.sh",
     ".agents/hooks/prod_guard.py",
     # #606: the pre-edit issue guard — a new lifecycle hook, not lifecycle-move drift.
     ".agents/hooks/admission_issue_edit.py",

@@ -27,6 +27,8 @@ lint:
     just gate-checks
     uv run python .agents/scripts/check-test-contract.py exit-codes
     uv run --with pytest python .agents/scripts/check-test-contract.py discovery
+    uv run python .agents/scripts/check-layers.py
+    uv run python .agents/scripts/check-comments.py
 
 # static type check (strict mode per mypy.ini; add mypy with `uv add --dev mypy`)
 # no-op on a fresh scaffold with no src/ yet — mypy errors on a missing path.
