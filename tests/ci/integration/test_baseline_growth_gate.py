@@ -204,3 +204,114 @@ def test_ci_with_no_origin_is_unchecked_not_red(tmp_path: Path) -> None:
         check=False,
     )
     assert run.returncode == 0 and "UNCHECKED" in run.stdout
+
+
+def test_the_gate_never_judges_itself_or_other_scripts(tmp_path: Path) -> None:
+    """yard#1154: `gates/*baseline*` matched baseline-growth.sh itself and went red on adoption."""
+    repo = _repo(tmp_path)
+    (repo / "gates" / "baseline-note.sh").write_text("echo a\necho b\n")
+    run = _run(repo, "baseline-growth.sh")
+    assert run.returncode == 0 and "baseline-note.sh" not in run.stdout, run.stdout
+
+
+def _adopting_repo(tmp_path: Path) -> Path:
+    """A repo whose base has no gate yet; the change adds the gate and seeds a baseline."""
+    (tmp_path / "gates").mkdir()
+    (tmp_path / "README").write_text("x\n")
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "checkout", "-qb", "pr")
+    shutil.copy(GATES / "baseline-growth.sh", tmp_path / "gates" / "baseline-growth.sh")
+    (tmp_path / "gates" / "doc.baseline").write_text("finding\n")
+    return tmp_path
+
+
+def test_first_adoption_seeds_a_baseline_without_a_marker(tmp_path: Path) -> None:
+    repo = _adopting_repo(tmp_path)
+    run = _run(repo, "baseline-growth.sh")
+    assert run.returncode == 0 and "seeded" in run.stdout, run.stdout
+    # once the gate is on the base, the same new file is growth again
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "adopt")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "pr")
+    _git(repo, "checkout", "-qb", "pr2")
+    (repo / "gates" / "other.baseline").write_text("finding\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+
+
+def test_deleting_a_baseline_needs_a_marker_naming_it(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "doc.baseline").write_text("a\nb\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "doc")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "pr")
+    _git(repo, "checkout", "-qb", "pr2")
+    (repo / "gates" / "doc.baseline").unlink()
+    (repo / "gates" / "naming.baseline").write_text(
+        "# seed\nrule\tone\n# baseline-growth-ok: #9 other\n"
+    )
+    assert _run(repo, "baseline-growth.sh").returncode == 1  # an unrelated marker approves nothing
+    (repo / "gates" / "naming.baseline").write_text(
+        "# seed\nrule\tone\n# baseline-growth-ok: gates/doc.baseline retired in #9\n"
+    )
+    assert _run(repo, "baseline-growth.sh").returncode == 0
+
+
+def _on_main_then_branch(repo: Path, name: str) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", name)
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "pr")
+    _git(repo, "checkout", "-qb", "pr2")
+
+
+def test_a_marker_naming_a_longer_path_does_not_approve_a_deletion(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "doc.baseline").write_text("a\nb\n")
+    _on_main_then_branch(repo, "doc")
+    (repo / "gates" / "doc.baseline").unlink()
+    (repo / "gates" / "naming.baseline").write_text(
+        "# seed\nrule\tone\n# baseline-growth-ok: gates/doc.baseline.old retired\n"
+    )
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+
+
+def test_the_red_message_prints_the_path_not_a_literal_variable(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "doc.baseline").write_text("a\n")
+    _on_main_then_branch(repo, "doc")
+    (repo / "gates" / "doc.baseline").unlink()
+    out = _run(repo, "baseline-growth.sh").stdout
+    assert "naming gates/doc.baseline" in out and "$f" not in out
+
+
+def test_a_baseline_with_another_suffix_is_still_judged(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "gates" / "doc.baseline.txt").write_text("a\n")
+    _on_main_then_branch(repo, "txt")
+    (repo / "gates" / "doc.baseline.txt").write_text("a\nb\n")
+    assert _run(repo, "baseline-growth.sh").returncode == 1
+
+
+def test_a_baseline_renamed_and_grown_in_the_adopting_change_is_judged(tmp_path: Path) -> None:
+    (tmp_path / "gates").mkdir()
+    (tmp_path / "gates" / "doc.baseline").write_text("a\n")  # base: a baseline, no gate yet
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "checkout", "-qb", "pr")
+    shutil.copy(GATES / "baseline-growth.sh", tmp_path / "gates" / "baseline-growth.sh")
+    (tmp_path / "gates" / "doc.baseline").unlink()
+    (tmp_path / "gates" / "doc2.baseline").write_text("a\nb\nc\n")
+    (tmp_path / "gates" / "other.baseline").write_text(
+        "# baseline-growth-ok: gates/doc.baseline renamed\n"
+    )
+    red = _run(tmp_path, "baseline-growth.sh")
+    assert red.returncode == 1 and "doc2.baseline" in red.stdout, red.stdout

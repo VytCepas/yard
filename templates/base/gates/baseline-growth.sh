@@ -3,7 +3,7 @@
 #
 #   sh gates/baseline-growth.sh     exit 0 ok / UNCHECKED, 1 a baseline grew
 #
-# Every gates/*baseline* file holds accepted findings so a gate fails only on NEW ones. That
+# Every gates/**/*.baseline file holds accepted findings so a gate fails only on NEW ones. That
 # only protects anything while the file stays honest: a finding "fixed" by adding it to the
 # baseline would turn every ratchet green. This gate compares each baseline with the base
 # branch's copy and fails when a non-comment line is new (or the whole file is new and has
@@ -12,6 +12,10 @@
 #
 #   # baseline-growth-ok: <why, and the ticket>
 #
+# A baseline that is NEW in a change that also adds this gate is a seed (yard#1154): the first
+# adoption records today's findings, reported as "seeded", needing no marker. Once the gate is on
+# the base, a new baseline with rows is growth like any other. A baseline DELETED with rows is
+# approved only by a marker, in a remaining baseline, that names the deleted file's path.
 # CODEOWNERS covers gates/, so the marker needs the owner's review. Whether the reason fits
 # the growth is the reviewer's call: the gate only prints it.
 #
@@ -47,14 +51,17 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/baseline-growth.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 bad=0
+# the gate itself absent on the base: this change adopts it, so a new baseline is a seed
+git cat-file -e "$base:gates/baseline-growth.sh" 2>/dev/null && adopting=0 || adopting=1
 
 body_of() { grep -v '^[[:space:]]*#' "$1" | grep -v '^[[:space:]]*$' || true; }
 notes_of() { grep '^[[:space:]]*#' "$1" || true; }
 MARK='^[[:space:]]*#[[:space:]]*baseline-growth-ok:[[:space:]]*[^[:space:]]'
 
 # every baseline the base had, plus every one the tree has now
-git ls-tree -r --name-only "$base" -- gates 2>/dev/null | grep -E '^gates/.*baseline' >"$tmp/names" || true
-find gates -type f -name '*baseline*' 2>/dev/null >>"$tmp/names" || true
+# (any file whose name has "baseline", except scripts: the gate must not judge itself)
+git ls-tree -r --name-only "$base" -- gates 2>/dev/null | grep -E '^gates/.*baseline[^/]*$' | grep -vE '\.(sh|py)$' >"$tmp/names" || true
+find gates -type f -name '*baseline*' ! -name '*.sh' ! -name '*.py' 2>/dev/null >>"$tmp/names" || true
 sort -u "$tmp/names" -o "$tmp/names"
 
 # new marker lines (against the base copy) in any baseline that still exists
@@ -67,17 +74,29 @@ while IFS= read -r f; do
   grep -vxFf "$tmp/o.notes" "$tmp/n.notes" | grep -E "$MARK" >>"$tmp/anymarker" || true
 done <"$tmp/names"
 
+# rows of base baselines that are gone from the tree: a new baseline beside them is a rename
+# (judged against these rows), never a seed
+: >"$tmp/gone.body"
+while IFS= read -r f; do
+  [ -n "$f" ] && [ ! -f "$f" ] || continue
+  git show "$base:$f" 2>/dev/null | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' >>"$tmp/gone.body" || true
+done <"$tmp/names"
+
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   if git show "$base:$f" >"$tmp/old" 2>/dev/null; then
     body_of "$tmp/old" >"$tmp/old.body"
   else
-    : >"$tmp/old.body"
+    cp "$tmp/gone.body" "$tmp/old.body"
+    if [ "$adopting" -eq 1 ] && [ -f "$f" ] && [ ! -s "$tmp/gone.body" ]; then
+      printf '[check:%s] %s seeded (%s row(s)) with the change that adds this gate\n' "$CHECK_ID" "$f" "$(body_of "$f" | wc -l | tr -d ' ')"
+      continue
+    fi
   fi
   if [ -f "$f" ]; then
     body_of "$f" >"$tmp/new.body"
     notes_of "$f" >"$tmp/new.notes"
-    notes_of "$tmp/old" >"$tmp/old.notes" 2>/dev/null || : >"$tmp/old.notes"
+    [ -f "$tmp/old" ] && notes_of "$tmp/old" >"$tmp/old.notes" || : >"$tmp/old.notes"
     # rows the file now has more often than the base copy did (multiplicity, not membership)
     awk 'FILENAME == ARGV[1] { have[$0]++; next } { seen[$0]++; if (seen[$0] > have[$0]) print }' \
       "$tmp/old.body" "$tmp/new.body" >"$tmp/grew"
@@ -88,7 +107,9 @@ while IFS= read -r f; do
     # gone from the tree with rows: renamed out of the glob, moved, or deleted
     printf '%s\n' "(file is gone; it had $(wc -l <"$tmp/old.body" | tr -d ' ') row(s))" >"$tmp/grew"
     why="disappeared"
-    cp "$tmp/anymarker" "$tmp/marker"
+    # a marker approves the deletion only when it names this exact path as a whole word
+    awk -v f="$f" '{ for (i = 1; i <= NF; i++) { w = $i; gsub(/^[(`"'"'"']+|[,.;:)`"'"'"']+$/, "", w); if (w == f) { print; next } } }' \
+      "$tmp/anymarker" >"$tmp/marker" || true
   fi
   [ -s "$tmp/grew" ] || continue
   if [ -s "$tmp/marker" ]; then
@@ -96,7 +117,7 @@ while IFS= read -r f; do
     continue
   fi
   bad=1
-  printf '[check:%s] RED: %s %s with no new "# baseline-growth-ok: <why>" comment:\n' "$CHECK_ID" "$f" "$why"
+  printf '[check:%s] RED: %s %s with no new "# baseline-growth-ok: <why>" comment (a deleted baseline: one naming %s):\n' "$CHECK_ID" "$f" "$why" "$f"
   head -n 10 "$tmp/grew" | cut -c1-120 | sed 's/^/  + /'
 done <"$tmp/names"
 if [ "$bad" -ne 0 ]; then

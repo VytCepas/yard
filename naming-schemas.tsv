@@ -5,3 +5,4 @@ templates/base/vendor/naming/registry/*.tsv	=	=standards/naming/*.tsv	=		standar
 templates/base/vendor/naming/MANIFEST.tsv	none	path sha256 source	path		standard	bin/standard-vendor.sh	the vendored package's files and their hashes
 templates/base/contracts/fresh-checks.tsv	=	=contracts/fresh-checks.tsv	=		doc	bin/doc-fresh-verify.sh	the generated-file table every scaffold ships: its schema is the standard's fresh-checks.tsv row
 contracts/posture.tsv	row	id scope requirement decided_by	id		gate	tests/policy/contracts/test_posture_register.py	the strictest safety and quality posture every scaffold starts at and keeps (ADR-031); a posture checker reads its rows
+templates/base/naming-exemptions.tsv	none	id rule subject kind remove_by reason	id		standard	templates/base/gates/naming-check.sh	the exemptions every scaffold ships for its sibling baselines, appended to the vendored registry by the naming gate (yard#1154)
