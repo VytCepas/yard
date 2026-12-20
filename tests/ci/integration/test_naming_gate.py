@@ -381,3 +381,22 @@ class TestSiblingBaselinesExactPaths:
         red = _gate(repo)
         assert red.returncode == 1, red.stdout + red.stderr
         assert "services/api/gates/doc.baseline" in red.stdout
+
+
+class TestSiblingBaselines:
+    """yard#1154: the toolchain and doc baselines are exempt by register rows, not an output filter."""
+
+    def test_their_baselines_do_not_turn_the_gate_red(self, repo: Path):
+        (repo / "gates/toolchain.baseline").write_text("# seed\n", encoding="utf-8")
+        (repo / "gates/doc.baseline").write_text("# seed\n", encoding="utf-8")
+        r = _gate(repo)
+        assert r.returncode == 0, r.stdout + r.stderr
+        (repo / "gates/other.baseline").write_text("# seed\n", encoding="utf-8")
+        assert _gate(repo).returncode == 1  # an unregistered name is still judged
+
+    def test_the_gate_registers_them_instead_of_filtering_findings(self):
+        text = (
+            Path(__file__).resolve().parents[3] / "templates/base/gates/naming-check.sh"
+        ).read_text()
+        assert "gates/toolchain.baseline\ttool-required" in text.replace("\\t", "\t")
+        assert '$2 == "name.extension"' not in text

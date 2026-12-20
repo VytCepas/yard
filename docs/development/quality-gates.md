@@ -30,6 +30,7 @@ Two knobs pull in opposite directions (#589):
   scheduled scans (scorecard, fuzz, mutation) stay advisory. This repo's own CI is a subset
   (see the table below). The template also ships `gates/baseline-growth.sh` and CODEOWNERS
   over `gates/`, hooks, workflows and the justfile, so a gate cannot be loosened silently.
+  `baseline-growth.sh` judges only `gates/**/*.baseline`; a baseline new in the change that adds the gate is a reported seed, a later new one is growth, and deleting one with rows needs a `# baseline-growth-ok:` marker naming it. An upgrade parks a merge that duplicates a TOML table or a just recipe as a conflict, and drops the retired `_py.sh`/`install_hooks.sh` shims.
 
 **The template is the canonical policy; this repo is a faithful *subset* of it.** The
 scaffolded output is the product and gates itself most strictly. The repo adopts the gates

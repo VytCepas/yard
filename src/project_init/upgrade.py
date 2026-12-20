@@ -54,6 +54,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -206,6 +207,19 @@ def _exists_as_spelled(target: Path, rel: str) -> bool:
     return True
 
 
+def _is_retired_shim(src: Path, new_name: str) -> bool:
+    """True for a small old-name file that only hands off to the renamed one (yard#1154).
+
+    The shims shipped until 2026-12-01 (PI-1146) exec the new name; once the new file sits
+    beside it the stub has nothing to merge and must not become a ``.new`` sibling.
+    """
+    try:
+        text = src.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return len(text) <= 1200 and new_name in text and "exec" in text
+
+
 def _move_renamed(target: Path, old: str, new: str) -> int:
     """Move *old* to *new* under *target*; a directory moves file by file. Never clobbers."""
     src_root, dest_root = target / old, target / new
@@ -220,6 +234,9 @@ def _move_renamed(target: Path, old: str, new: str) -> int:
                 # A case-only rename (PLAN.md -> plan.md) on a case-insensitive file
                 # system: the destination IS the source, so step through a free name.
                 src = src.rename(src.with_name(f"{src.name}.renaming"))
+            elif dest.exists() and _is_retired_shim(src, dest.name):
+                src.unlink()
+                continue
             elif dest.exists():
                 dest = _new_sibling(dest, src.read_bytes())
             shutil.move(str(src), str(dest))
@@ -233,6 +250,23 @@ def _move_renamed(target: Path, old: str, new: str) -> int:
         if not any(src_root.iterdir()):
             src_root.rmdir()
     return len(files)
+
+
+def stale_rename_references(target: Path) -> list[str]:
+    """Workflow files that still name a script or hook by its old name (yard#1154).
+
+    The upgrade moves the file but a hand-edited or owner-protected workflow keeps the old
+    spelling, so CI breaks on merge until that workflow is edited.
+    """
+    wf = target / ".github" / "workflows"
+    if not wf.is_dir():
+        return []
+    out = []
+    for path in sorted(wf.glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if rename_mentions(text) != text:
+            out.append(path.relative_to(target).as_posix())
+    return out
 
 
 def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
@@ -253,6 +287,11 @@ def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
     for old, new in rows:
         n = _move_renamed(target, old, new)
         console.print(f"[green]renamed[/green] {old} → {new} ({n} file(s))")
+    for wf in stale_rename_references(target):
+        console.print(
+            f"[yellow]{wf} still names a renamed script; edit it to the new name before"
+            " merging, or CI fails on the old path.[/yellow]"
+        )
     base = read_base(target)
     if base:
         write_base(target, _rekey_renamed(base))
@@ -413,6 +452,7 @@ class DriftReport:
     removed: list[Path] = field(default_factory=list)
     diffs: dict[Path, str] = field(default_factory=dict)
     merge_results: dict[Path, str] = field(default_factory=dict)  # merged text per #240 file
+    conflict_reasons: dict[Path, str] = field(default_factory=dict)  # why a clean merge was refused
     rendered: list[Path] = field(default_factory=list)  # full staging render
     migrated: bool = False  # True when no scaffold record existed
 
@@ -610,6 +650,33 @@ def _three_way_merge(base: str, ours: str, theirs: str) -> tuple[str, bool]:
     if newline == "\r\n":
         merged = merged.replace("\n", "\r\n")
     return merged, clean
+
+
+_JUSTFILE_NAMES = frozenset({"justfile", ".justfile"})
+_RECIPE_HEAD = re.compile(r"^@?([A-Za-z_][A-Za-z0-9_-]*)(?:\s[^:=\n]*)?:(?!=)")
+
+
+def _merge_problem(rel: Path, merged: str) -> str | None:
+    """Why a text-clean merge of *rel* is still unusable, or None (yard#1154).
+
+    A line merge is blind to structure: two sides that each add the same TOML table or
+    just recipe at different places merge "cleanly" into a file its tool rejects.
+    """
+    name = rel.name
+    if name.endswith(".toml"):
+        try:
+            tomllib.loads(merged)
+        except tomllib.TOMLDecodeError as exc:
+            return f"merged TOML does not parse ({exc})"
+    elif name in _JUSTFILE_NAMES or name.endswith(".just"):
+        seen: set[str] = set()
+        for line in merged.splitlines():
+            m = _RECIPE_HEAD.match(line)
+            if m and not line.startswith(("set ", "alias ", "export ", "import ", "mod ")):
+                if m.group(1) in seen:
+                    return f"recipe `{m.group(1)}` is defined twice"
+                seen.add(m.group(1))
+    return None
 
 
 def _is_preserved(rel: Path, preserve_globs: list[str] | None = None) -> bool:
@@ -1279,6 +1346,10 @@ def _classify_conflict(
     # which shows every local line as deleted even when the merge keeps it.
     report.diffs[rel] = _unified_diff(rel, base_text.encode("utf-8"), new_bytes, "base")
     merged, clean = _three_way_merge(base_text, ours, theirs)
+    if clean and (problem := _merge_problem(rel, merged)):
+        # A broken file must not land in place: park it as a conflict for a human (yard#1154).
+        clean = False
+        report.conflict_reasons[rel] = problem
     report.merge_results[rel] = merged
     (report.merged if clean else report.conflicts).append(rel)
 
@@ -1896,7 +1967,8 @@ def _print_report(
             continue
         console.print(f"\n[bold]{label}[/bold] ({len(paths)}) — {note}:")
         for rel in paths:
-            console.print(f"  {rel}")
+            why = report.conflict_reasons.get(rel) if label == "conflicts" else None
+            console.print(f"  {rel}" + (f" [red]({why}; merge by hand)[/red]" if why else ""))
 
     _print_local_only(console, report)
     _print_diffs(console, report)
