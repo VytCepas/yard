@@ -399,7 +399,8 @@ def _doctor_main(argv: list[str]) -> int:
         "--readiness",
         action="store_true",
         help="print the agent-readiness level L0-L4 (tests, lint, reproducible env, "
-        "required checks on the default branch) instead of the wiring check",
+        "required checks on the default branch) instead of the wiring check; "
+        "runs the target's `just lint`, so only point it at repos you trust (or use --no-run)",
     )
     p.add_argument(
         "--fleet",

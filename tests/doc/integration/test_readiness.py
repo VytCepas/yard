@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -54,6 +55,8 @@ def test_l0_without_tests(tmp_path: Path, protected) -> None:
 
 def test_l1_tests_but_lint_red(tmp_path: Path, protected) -> None:
     protected(["ci-gate"])
+    if not shutil.which("just"):
+        pytest.skip("just is not on PATH")
     r = readiness.assess(_repo(tmp_path / "r", lint_ok=False))
     assert r.level == 1
 

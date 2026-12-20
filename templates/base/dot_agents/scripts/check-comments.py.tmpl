@@ -91,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
         if cfg.exists():
             limit = int(tomllib.loads(cfg.read_text()).get("max_block_lines", 3))
     base = _base(args.base)
+    if base is not None and base.startswith("-"):
+        parser.error("--base must be a ref, not an option")
     if base is None:
         return 0
     diff = _git("diff", "-U0", "--no-color", base)

@@ -68,7 +68,8 @@ def github_repo(root: Path) -> str | None:
         ).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return None
-    m = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url)
+    m = re.search(r"^(?:https?://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+        r"([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$", url)
     return m.group(1) if m else None
 
 
