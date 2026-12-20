@@ -161,3 +161,31 @@ def test_scaffold_ships_the_files(tmp_path: Path) -> None:
 
 def test_a_mistyped_explicit_layers_config_is_a_usage_error(tmp_path: Path) -> None:
     assert _run(LAYERS, tmp_path, "--config", "nope.toml").returncode == 2
+
+
+def test_an_unparsable_file_in_a_layer_is_reported(tmp_path: Path) -> None:
+    _write(tmp_path, ".agents/layers.toml", LAYER_CFG)
+    _write(tmp_path, "src/app/domain/bad.py", "import app.api.x\ndef (:\n")
+    r = _run(LAYERS, tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "src/app/domain/bad.py" in r.stdout and "cannot parse" in r.stdout
+
+
+class TestCommentsCoverEveryAddedFile:
+    BLOCK = "x = 1\n# one\n# two\n# three\n# four\n"
+
+    def test_untracked_file_is_checked(self, repo: Path) -> None:
+        _write(repo, "new.py", self.BLOCK)
+        r = _run(COMMENTS, repo, "--base", "HEAD")
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "new.py" in r.stdout
+
+    def test_non_ascii_path_is_checked(self, repo: Path) -> None:
+        _write(repo, "café.py", self.BLOCK)
+        _git(repo, "add", ".")
+        r = _run(COMMENTS, repo, "--base", "HEAD")
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "café.py" in r.stdout
+
+    def test_an_unknown_base_is_an_error_not_a_pass(self, repo: Path) -> None:
+        assert _run(COMMENTS, repo, "--base", "nosuchref").returncode == 2

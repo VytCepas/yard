@@ -118,3 +118,32 @@ def test_scaffold_wires_gate(tmp_path: Path, name: str):
     settings = json.loads((dest / ".agents" / "settings.json").read_text())
     assert name in settings["hooks"]
     assert (dest / ".agents" / "hooks" / "stop-gate.sh").exists()
+
+
+def test_a_non_git_directory_says_so(tmp_path: Path):
+    root = _project(tmp_path)
+    shutil.rmtree(root / ".git")
+    r = _run(root, {"hook_event_name": "Stop"}, "exit 1")
+    assert r.returncode == 0
+    assert "not a git" in r.stderr
+
+
+def test_missing_just_says_so(tmp_path: Path):
+    root = _project(tmp_path)
+    import os
+
+    env = {**os.environ, "PATH": "/usr/bin:/bin"}
+    env.pop("PROJECT_INIT_STOP_GATE_COMMAND", None)
+    r = subprocess.run(
+        ["bash", str(root / ".agents" / "hooks" / "stop-gate.sh")],
+        input=json.dumps({"hook_event_name": "Stop"}),
+        capture_output=True,
+        text=True,
+        cwd=root,
+        env=env,
+        timeout=60,
+    )
+    if shutil.which("just", path="/usr/bin:/bin"):
+        pytest.skip("just is on the minimal PATH")
+    assert r.returncode == 0
+    assert "just not found" in r.stderr

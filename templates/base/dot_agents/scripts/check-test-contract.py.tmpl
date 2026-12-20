@@ -29,7 +29,7 @@ validation (the task's validation contract): a task file carries a
 ``## Validation`` table of ``| command | expected |`` rows written before the code,
 where expected is ``exit N`` or ``contains: <text>``. The check fails on a missing
 block, a row with no command or no expected outcome, or an unfilled ``<...>``
-placeholder; with ``--run`` it executes each command and compares, so a reviewer
+placeholder; with ``--run`` it executes each command (argv, no shell: no pipes or redirects) and compares, so a reviewer
 judges the task against the contract and not the author's summary.
 
 Exit codes: 0 clean, 1 a finding (each printed as path:line), 2 usage. Stdlib only.
@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -209,9 +210,15 @@ def validation_rows(path: Path) -> tuple[list[tuple[int, str, str]], list[str]]:
 def run_row(cmd: str, expected: str) -> str | None:
     """Run one validation command; None when it meets *expected*, else why not."""
     try:
-        proc = subprocess.run(  # noqa: S602 — the command is the task author's own, run in their repo
-            cmd, shell=True, capture_output=True, text=True, check=False, timeout=300
+        argv = shlex.split(cmd)
+    except ValueError as err:
+        return f"cannot split command: {err}"
+    try:
+        proc = subprocess.run(  # noqa: S603 — no shell; argv is the task author's own command
+            argv, capture_output=True, text=True, check=False, timeout=300
         )
+    except FileNotFoundError:
+        return f"command not found: {argv[0]}"
     except subprocess.TimeoutExpired:
         return "timed out after 300s"
     m = _EXPECT.match(expected)

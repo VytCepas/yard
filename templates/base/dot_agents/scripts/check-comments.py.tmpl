@@ -45,6 +45,20 @@ def _base(explicit: str | None) -> str | None:
     return None
 
 
+def _untracked_as_diff() -> str:
+    """Untracked files read as all-added, so a new file is judged like a changed one."""
+    names = _git("-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard")
+    out = []
+    for name in names.stdout.splitlines():
+        try:
+            body = Path(name).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        out.append(f"+++ b/{name}\n@@ -0,0 +1,{len(body)} @@")
+        out.extend(f"+{ln}" for ln in body)
+    return "\n".join(out) + "\n" if out else ""
+
+
 def added_blocks(diff: str) -> list[tuple[str, int, list[str]]]:
     """Runs of consecutive added comment lines: (file, first line, texts)."""
     blocks: list[tuple[str, int, list[str]]] = []
@@ -94,14 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     if base is not None and base.startswith("-"):
         parser.error("--base must be a ref, not an option")
     if base is None:
+        print("check-comments: no origin/main to compare with; nothing checked", file=sys.stderr)
         return 0
-    diff = _git("diff", "-U0", "--no-color", base)
+    if _git("rev-parse", "--verify", "--quiet", base + "^{commit}").returncode != 0:
+        parser.error(f"unknown base ref: {base}")
+    diff = _git("-c", "core.quotepath=off", "diff", "-U0", "--no-color", base)
     if diff.returncode != 0:
-        return 0
+        parser.error(f"git diff failed: {diff.stderr.strip()}")
+    diff_text = diff.stdout + _untracked_as_diff()
     found = [
         f"{path}:{line}: {len(texts)} added comment lines (max {limit}). Keep one to three "
         f"lines of why, or add `comment-ok: <why>` to the block."
-        for path, line, texts in added_blocks(diff.stdout)
+        for path, line, texts in added_blocks(diff_text)
         if len(texts) > limit and not any("comment-ok:" in t for t in texts)
     ]
     for finding in found:

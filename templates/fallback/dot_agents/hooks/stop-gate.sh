@@ -37,6 +37,10 @@ EVENT=${META%% *}
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT" || exit 0
 # Nothing changed in the working tree -> nothing to re-verify.
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "stop-gate: not a git directory; tests were not run" >&2
+  exit 0
+fi
 [ -z "$(git status --porcelain 2>/dev/null)" ] && exit 0
 
 CMD="${PROJECT_INIT_STOP_GATE_COMMAND:-just test-quick}"

@@ -75,3 +75,8 @@ def test_a_shell_redirect_is_not_a_placeholder(tmp_path: Path) -> None:
     p = _task(tmp_path, "| `wc -l < task.md` | exit 0 |")
     r = _check(str(p), cwd=tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_run_does_not_use_a_shell(tmp_path: Path) -> None:
+    ok = _task(tmp_path, "| `echo a; echo b` | contains: `a; echo b` |")
+    assert _check("--run", str(ok), cwd=tmp_path).returncode == 0

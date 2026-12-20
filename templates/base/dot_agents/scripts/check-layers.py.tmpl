@@ -62,7 +62,8 @@ def findings(root: Path, layers: list[dict]) -> list[str]:
                 rel = file.relative_to(root)
                 try:
                     tree = ast.parse(file.read_text(encoding="utf-8"))
-                except SyntaxError:
+                except SyntaxError as err:
+                    found.append(f"{rel}:{err.lineno}: cannot parse ({err.msg}); not checked")
                     continue
                 for node in ast.walk(tree):
                     if not isinstance(node, (ast.Import, ast.ImportFrom)):
