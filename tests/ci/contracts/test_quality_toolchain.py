@@ -45,7 +45,7 @@ class TestPythonToolchain:
         config = tomllib.loads((self.target / "ruff.toml").read_text())
         select = config["lint"]["select"]
         for rule in (
-            "D",
+            "ERA",
             "C901",
             "PLR0912",
             "PLR0913",
@@ -60,6 +60,8 @@ class TestPythonToolchain:
             "BLE",
         ):
             assert rule in select, f"{rule} missing from scaffolded ruff select"
+        # Docstrings are not forced (#1163): a forced one is restated signature noise.
+        assert "D" not in select
         assert config["lint"]["pydocstyle"]["convention"] == "google"
         assert config["lint"]["mccabe"]["max-complexity"] == 10
 

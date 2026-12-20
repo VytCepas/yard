@@ -390,12 +390,48 @@ def _doctor_main(argv: list[str]) -> int:
     )
     p.add_argument(
         "target",
-        nargs="?",
-        default=".",
-        help="Scaffolded project directory (default: current directory)",
+        nargs="*",
+        default=["."],
+        help="Scaffolded project directory (default: current directory); "
+        "with --fleet, every repo to assess",
+    )
+    p.add_argument(
+        "--readiness",
+        action="store_true",
+        help="print the agent-readiness level L0-L4 (tests, lint, reproducible env, "
+        "required checks on the default branch) instead of the wiring check",
+    )
+    p.add_argument(
+        "--fleet",
+        action="store_true",
+        help="run --readiness over every TARGET and print one row per repo",
+    )
+    p.add_argument("--json", action="store_true", help="with --readiness/--fleet: JSON output")
+    p.add_argument(
+        "--no-run",
+        action="store_true",
+        help="with --readiness/--fleet: do not run `just lint` (reported as not checked)",
     )
     args = p.parse_args(argv)
-    return run_doctor(Path(args.target).resolve())
+    if args.readiness or args.fleet:
+        from project_init import readiness
+
+        results = [
+            readiness.assess(Path(t).resolve(), run_lint=not args.no_run) for t in args.target
+        ]
+        if args.json:
+            sys.stdout.write(readiness.dump(results) + "\n")
+        elif args.fleet:
+            for r in results:
+                unchecked = sum(1 for c in r.criteria if c.status == "not checked")
+                note = f"  ({unchecked} not checked)" if unchecked else ""
+                sys.stdout.write(f"L{r.level}  {r.repo}{note}\n")
+        else:
+            sys.stdout.write("\n".join(readiness.render(r) for r in results) + "\n")
+        return 0
+    if len(args.target) != 1:
+        p.error("doctor takes one target (use --fleet for several)")
+    return run_doctor(Path(args.target[0]).resolve())
 
 
 def _new_main(argv: list[str]) -> int:

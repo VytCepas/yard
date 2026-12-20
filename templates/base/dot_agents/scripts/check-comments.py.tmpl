@@ -1,0 +1,112 @@
+{{#if python}}#!/usr/bin/env python3
+"""Flag long comment blocks added in this change.
+
+    check-comments.py [--base REF] [--max-lines N]
+
+Policy: a comment is one to three lines of *why* (a constraint, a surprise, a
+ticket), never a restatement of the code and never a justification for a
+workaround. Docstrings are not forced; write one where a caller needs it.
+This reads the diff against REF (default: the merge-base with origin/main,
+else nothing to check) and fails when it adds a run of more than N consecutive
+comment lines (default 3, or ``max_block_lines`` in ``.agents/comments.toml``).
+A block that must be long carries ``comment-ok: <why>`` on one of its lines.
+
+Exit codes: 0 clean (or nothing to compare), 1 a finding, 2 usage. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+_COMMENT = re.compile(r"^\s*(#|//|--)(?!!)\s?(.*)$")
+_SKIP_SUFFIX = {".md", ".txt", ".lock", ".json", ".toml", ".yaml", ".yml", ".tsv"}
+
+
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 — fixed argv, no shell
+        ["git", *args],  # noqa: S607 — git on PATH
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _base(explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    for ref in ("origin/main", "origin/master"):
+        mb = _git("merge-base", "HEAD", ref)
+        if mb.returncode == 0:
+            return mb.stdout.strip()
+    return None
+
+
+def added_blocks(diff: str) -> list[tuple[str, int, list[str]]]:
+    """Runs of consecutive added comment lines: (file, first line, texts)."""
+    blocks: list[tuple[str, int, list[str]]] = []
+    path, line, run = "", 0, None
+    for raw in diff.splitlines():
+        if raw.startswith("+++ "):
+            path = raw[6:] if raw.startswith("+++ b/") else ""
+            continue
+        if raw.startswith("@@"):
+            m = re.search(r"\+(\d+)", raw)
+            line = int(m.group(1)) if m else 0
+            run = None
+            continue
+        if raw.startswith("+") and path and Path(path).suffix not in _SKIP_SUFFIX:
+            m = _COMMENT.match(raw[1:])
+            if m and not (line == 1 and raw[1:].startswith("#!")):
+                if run is None:
+                    run = (path, line, [])
+                    blocks.append(run)
+                run[2].append(m.group(2))
+            else:
+                run = None
+            line += 1
+        elif raw.startswith(" "):
+            run = None
+            line += 1
+        else:
+            run = None
+    return blocks
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the check; return its exit code."""
+    import tomllib  # lazy: its import-sort section depends on the ruff target version
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base")
+    parser.add_argument("--max-lines", type=int)
+    args = parser.parse_args(argv)
+    limit = args.max_lines
+    cfg = Path(".agents/comments.toml")
+    if limit is None:
+        limit = 3
+        if cfg.exists():
+            limit = int(tomllib.loads(cfg.read_text()).get("max_block_lines", 3))
+    base = _base(args.base)
+    if base is None:
+        return 0
+    diff = _git("diff", "-U0", "--no-color", base)
+    if diff.returncode != 0:
+        return 0
+    found = [
+        f"{path}:{line}: {len(texts)} added comment lines (max {limit}). Keep one to three "
+        f"lines of why, or add `comment-ok: <why>` to the block."
+        for path, line, texts in added_blocks(diff.stdout)
+        if len(texts) > limit and not any("comment-ok:" in t for t in texts)
+    ]
+    for finding in found:
+        print(finding)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+{{/if python}}

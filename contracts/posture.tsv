@@ -13,7 +13,7 @@ hooks.installed	all	the repo's git hooks (secret scan, commit-msg) are installed
 ci.lint-wired	all	CI runs every declared language's linter and type checker	the workflow files invoke them (eslint and tsc; ruff and mypy; golangci-lint; cargo clippy)
 node.tsconfig	node	tsconfig compilerOptions (after extends) set strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride, noPropertyAccessFromIndexSignature, noFallthroughCasesInSwitch, noImplicitReturns to true and allowUnreachableCode to false	parse tsconfig.json, follow extends
 node.eslint	node	ESLint uses typescript-eslint strictTypeChecked and stylisticTypeChecked plus the security plugins	eslint config file contents
-python.ruff	python	ruff selects at least Yard's rule set (E F W I N UP B SIM D C901 PLR0912 PLR0913 PLR0915 RUF PERF PTH RET ARG A S BLE)	ruff.toml or [tool.ruff] in pyproject.toml
+python.ruff	python	ruff selects at least Yard's rule set (E F W I N UP B SIM ERA C901 PLR0912 PLR0913 PLR0915 RUF PERF PTH RET ARG A S BLE)	ruff.toml or [tool.ruff] in pyproject.toml
 python.mypy	python	mypy runs with strict = True	mypy.ini, setup.cfg or [tool.mypy] in pyproject.toml
 go.golangci	go	golangci-lint enables at least Yard's linters (revive godoclint gocognit cyclop dupl errcheck govet staticcheck gosec)	.golangci.yml
 rust.clippy	rust	clippy runs with warnings denied (-D warnings) and the pedantic group on	CI invocation or [lints.clippy] in Cargo.toml

@@ -32,10 +32,10 @@ from typing import Any, Literal
 
 from project_init.console import console
 
-Level = Literal["PASS", "WARN", "FAIL"]
+Level = Literal["PASS", "WARN", "FAIL", "SKIP"]
 
-_LEVEL_STYLE: dict[Level, str] = {"PASS": "success", "WARN": "warning", "FAIL": "error"}
-_LEVEL_LABEL: dict[Level, str] = {"PASS": "PASS", "WARN": "WARN", "FAIL": "FAIL"}
+_LEVEL_STYLE: dict[Level, str] = {"PASS": "success", "WARN": "warning", "FAIL": "error", "SKIP": "muted"}
+_LEVEL_LABEL: dict[Level, str] = {"PASS": "PASS", "WARN": "WARN", "FAIL": "FAIL", "SKIP": "SKIP"}
 
 
 @dataclass(frozen=True)
@@ -567,6 +567,35 @@ def check_python_available() -> Check:
     )
 
 
+def check_branch_protection(target: Path) -> Check:
+    """``ci-gate`` is a required check on the default branch, where GitHub can be read.
+
+    Read, never assumed: with no GitHub origin, no ``gh``, or no access the result is
+    SKIP ("not checked"), not a PASS, so an offline run cannot claim protection it
+    did not see (#1163).
+    """
+    from project_init import readiness
+
+    title = "branch protection"
+    repo = readiness.github_repo(target)
+    if repo is None:
+        return Check("SKIP", title, "not checked: no GitHub origin")
+    workflows = target / ".github" / "workflows"
+    if not any("ci-gate" in f.read_text(errors="ignore") for f in workflows.glob("*.y*ml")):
+        return Check("SKIP", title, "not checked: no ci-gate job in .github/workflows")
+    contexts = readiness.read_required_checks(repo, target)
+    if contexts is None:
+        return Check("SKIP", title, "not checked: branch protection not readable (gh auth or access)")
+    if "ci-gate" in contexts:
+        return Check("PASS", title, "ci-gate is a required check on the default branch")
+    return Check(
+        "FAIL",
+        title,
+        "ci-gate is not a required check on the default branch",
+        hint=".agents/scripts/check-branch-protection.sh, then set it as required in branch protection",
+    )
+
+
 # --- orchestration & rendering ------------------------------------------------
 
 
@@ -582,6 +611,7 @@ def collect_checks(target: Path) -> list[Check]:
         checks.append(check_plugin_enablement(settings, variables, target))
     checks.append(check_git_hooks(target))
     checks.append(check_python_available())
+    checks.append(check_branch_protection(target))
     return checks
 
 
