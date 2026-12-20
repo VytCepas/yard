@@ -2,78 +2,52 @@
 
 {{project_description}}
 
-Canonical instructions for **all** coding agents (and humans pairing with
-them). Claude Code reads [CLAUDE.md](CLAUDE.md), which redirects here.
+Canonical instructions for **all** coding agents. Claude Code reads [CLAUDE.md](CLAUDE.md), which imports this file.
 
 ## Start here
 
-Agent-neutral infrastructure lives under [`.agents/`](.agents/) — the
-directory name is historical; the contents (bash lifecycle scripts, markdown
-skills, memory, and docs) are readable by any agent. {{#if surface_dirs}}Harness-specific wiring is
-*not* kept here: each surface you enable with `--agents` gets its own generated
-config in its own directory ({{surface_dirs}}). {{/if surface_dirs}}Within `.agents/`, only Claude
-Code's own hook configuration is Claude-specific (see "Claude Code specifics"
-below); everything else is reusable by any agent.
-
 - [`.agents/project-init.md`](.agents/project-init.md) — workflow, conventions, task tracking
 {{#if memory}}- [`.agents/memory/MEMORY.md`](.agents/memory/MEMORY.md) — memory index (read first for context)
-{{/if memory}}- [`.agents/docs/`](.agents/docs/) — system of record: ADRs and development guides
-{{#if has_code_map}}- `.agents/docs/code-map.md` — generated map of what each module does; **read before grepping**{{#if has_just}} (refresh with `just code-map`){{/if has_just}}
-{{/if has_code_map}}{{#if code_map_makeable}}- `just code-map` — generates a map of what each module does into `.agents/docs/`; read it before grepping once it exists
-{{/if code_map_makeable}}- [`.agents/CAPABILITIES.md`](.agents/CAPABILITIES.md) — generated inventory of the hooks and skills this project ships
+{{/if memory}}- [`.agents/docs/`](.agents/docs/) — ADRs and development guides
+{{#if has_code_map}}- `.agents/docs/code-map.md` — what each module does; **read before grepping**{{#if has_just}} (`just code-map` refreshes it){{/if has_just}}
+{{/if has_code_map}}{{#if code_map_makeable}}- `just code-map` — generates a module map into `.agents/docs/`; read it before grepping
+{{/if code_map_makeable}}- [`.agents/CAPABILITIES.md`](.agents/CAPABILITIES.md) — generated inventory of the hooks and skills
 {{#if obsidian}}- [`.agents/vault/`](.agents/vault/) — human workspace (Obsidian vault)
-{{/if obsidian}}
+{{/if obsidian}}{{#if surface_dirs}}- Per-agent wiring is generated into {{surface_dirs}}; do not hand-edit it.
+{{/if surface_dirs}}
 ## Skills (load on demand)
 
-Before any GitHub action (create issue, branch, push, PR, merge), check
-the available skills (plugin-provided in the default scaffold;{{#if no_plugin}} indexed in [`.agents/skills/index.md`](.agents/skills/index.md);{{/if no_plugin}} `/help` lists them) and load the relevant
-skill file. Skills are plain markdown (SKILL.md) — load only the one that
-matches what you are about to do. Claude loads them directly; Codex and
-Antigravity read them from `.agents/skills/`. Surfaces with no skills directory
-(e.g. Cursor, VS Code Copilot) — and any surface in the default plugin scaffold,
-where the skill files live in the plugin rather than `.agents/skills/` — instead
-follow the inline quick-references in the rules below.
+Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in [`.agents/skills/index.md`](.agents/skills/index.md)){{/if no_plugin}} and load only the one that matches. Surfaces without a skills directory follow the rules below.
 
 > Scaffolded with [project-init]({{project_init_url}}) on {{created_date}}.
 
 ## Key rules for agents
 
-- **Precedence — `scope: project`** — this repo wins on workflow, conventions and tooling. **Scoped, not total**: an ambient layer's safety and verification rules still apply wherever this file is silent.
-- **Test-first for design** — for a new interface or fix.
-- **Verify the premise before you plan against it** — an issue description, a stale comment, or a tool's documented behavior is a *claim*, not a fact. Check it against the code, or run the tool, before building on it. Say what you verified and how.
-- **A test that cannot fail is worse than no test** — break what a guard guards, watch it fail, restore (also the helper you write to fix it). Matching *text* passes on a comment, docstring, or data; assert parsed structure or behavior, not a substring.
-- **Reuse before you write; read the installed version's docs** — built-in, then an existing dependency, then a maintained library, then your own code. How: `.agents/docs/guides/reuse-and-docs.md`.
-{{#if lifecycle}}- **GitHub Projects** — work is tracked on the GitHub Projects board backed by GitHub Issues. Before starting non-trivial work, create or reference an issue.
-- **GitHub workflow** — for any push, PR, review, or merge action, load the `github-workflow` skill{{#if no_plugin}} (`.agents/skills/github-workflow/SKILL.md`){{/if no_plugin}}. Quick ref: branch = `<type>/<KEY>-<n>-<slug>` | PR title = `type(KEY-N): desc` (no scope = no issue) | body includes `Closes #N`.
-{{/if lifecycle}}{{#if has_just}}- **Commands** — the `justfile` is the canonical command surface: `just --list` shows every recipe (`setup`, `lint`, `format`, `test`, `docs`, `ci`). Prefer `just <recipe>` over raw tool invocations so every agent and CI run the same commands.
-- **Lint** — `just lint` must pass before closing a task. The linter config enforces docstrings and complexity caps on project code — fix the code, don't loosen the gate.
-{{/if}}- **Token efficiency** — filter tool output before it enters the transcript: {{#if has_just}}fail-fast `just test-quick`{{/if has_just}}{{#if no_just}}a fail-fast test run{{/if no_just}} while iterating, pipe noisy commands (`… 2>&1 | tail -n 40`), read line ranges not whole files, never re-read a file you just edited, and delegate broad sweeps to the `Explore` subagent (sweeps, not lookups). Caps: CLAUDE.md 200 lines, SKILL.md body 500. Playbook: the `token-efficiency` skill.
-- **Docs** — follow the Diátaxis layout in [`docs/`](docs/) (see `docs/index.md`). Record architectural decisions with the `add-decision-record` skill.
-- **Ownership boundaries** — each tool owns exactly one concern: {{#if mise}}`mise` owns toolchain versions, {{/if mise}}uv/bun own dependencies, {{#if has_just}}`just` owns commands, {{/if has_just}}`.env` owns environment variables. Don't blur them (no mise tasks/env, no version pins in scripts{{#if has_just}}, no commands outside the justfile{{/if has_just}}). Where `uv.lock`/`bun.lock` exists, `gates/toolchain-check.sh` flags bare pip/venv/pipx and npm/yarn/pnpm (`uv pip`, `bunx` ok); new ones fail.
-- **No secrets in code** — never hardcode API keys, tokens, or personal data. Copy `.env.example` to `.env` (gitignored) and load it explicitly; see `.agents/docs/guides/secrets.md` for the escalation path to org secret managers.
-- **No prod credentials in agent sessions** — destructive infra/DB commands are flagged by the `prod_guard` hook (a guardrail, not a guarantee). The real guarantee is credential separation: production credentials belong to review-gated CI jobs, never to a shell an agent runs in (ADR-012). Mechanics, escape hatch, per-surface behavior: `.agents/docs/guides/enforcement.md`.
-- **Supply-chain package check** — package installs are registry-checked by the `package_guard` hook (missing names and typosquats flagged; fails open on network errors) — a guardrail, not a substitute for lockfile pinning. Details: `.agents/docs/guides/enforcement.md`.
-- **Enforcement is agent-agnostic** — secret scanning (gitleaks){{#if lifecycle}} and lifecycle gating{{/if lifecycle}} run as git hooks plus CI checks ({{#if lifecycle}}`validate-pr`, {{/if lifecycle}}`secret-scan`), binding every agent and human alike. Session start{{#if justfile}} and `just setup`{{/if justfile}} install the hooks (`.agents/scripts/install-hooks.sh`, idempotent); CI binds regardless. A baseline file only shrinks (`gates/baseline-growth.sh`).
-{{#if other_agents}}- **Agent support tiers** — only the Claude Code path is functionally CI-tested; the real security boundary for every agent is the git/CI enforcement above.{{#if codex}} Codex: guards wired via `.codex/hooks.json` (**advisory** — some versions need a one-time enable step).{{/if codex}}{{#if antigravity}} Antigravity: guards via `.agents/hooks.json` (fail-open).{{/if antigravity}}{{#if cursor}} Cursor: command guard via `.cursor/hooks.json` (fail-open).{{/if cursor}}{{#if amp}} Amp: skills under `.agents/skills/` — no hook wiring.{{/if amp}}{{#if junie}} Junie: skills under `.junie/skills/` — no hook wiring.{{/if junie}}{{#if ollama}} Ollama-based agents (Aider, Goose, OpenHands, …): instructions-level only.{{/if ollama}} Full wiring matrix: `.agents/docs/guides/enforcement.md`.
+- **Precedence** — `scope: project`: this repo wins on workflow, conventions and tooling. Scoped, not total: an ambient layer's safety and verification rules still apply wherever this file is silent.
+- **Verify the premise before you plan against it** — an issue, a stale comment or a tool's documented behaviour is a claim, not a fact. Check it against the code, or run the tool, and say how.
+- **A test that cannot fail is worse than no test** — break what a guard guards, watch it fail, restore. Assert parsed structure or behaviour, not a substring.
+- **Reuse before you write** — built-in, then an existing dependency, then a maintained library, then your own code. Read the installed version's docs: `.agents/docs/guides/reuse-and-docs.md`.
+{{#if lifecycle}}- **GitHub workflow** — track work as a GitHub issue. For any push, PR, review or merge, load the `github-workflow` skill{{#if no_plugin}} (`.agents/skills/github-workflow/SKILL.md`){{/if no_plugin}}. Branch `<type>/<KEY>-<n>-<slug>`, PR title `type(KEY-N): desc` (no scope = no issue), body includes `Closes #N`.
+{{/if lifecycle}}{{#if has_just}}- **Commands** — `just --list` is the command surface; prefer `just <recipe>` over raw tool invocations.
+- **Lint** — `just lint` must pass before closing a task; fix the code, don't loosen the gate.
+{{/if}}- **Token efficiency** — filter tool output before it enters the transcript: {{#if has_just}}`just test-quick`{{/if has_just}}{{#if no_just}}a fail-fast test run{{/if no_just}} while iterating, pipe noisy commands through `tail`, read line ranges, and delegate broad sweeps to the `Explore` subagent. Playbook: the `token-efficiency` skill.
+- **Ownership boundaries** — each tool owns one concern: {{#if mise}}`mise` toolchain versions, {{/if mise}}uv/bun dependencies, {{#if has_just}}`just` commands, {{/if has_just}}`.env` environment variables; `gates/toolchain-check.sh` holds it.
+- **Docs** — Diátaxis layout in [`docs/`](docs/); record decisions with the `add-decision-record` skill.
+- **Never weaken a gate to get green.** Secret scanning (gitleaks){{#if lifecycle}} and lifecycle gating{{/if lifecycle}} run as git hooks (`.agents/scripts/install-hooks.sh`, installed at session start) plus CI, binding every agent; baselines only shrink (`gates/baseline-growth.sh`). Production credentials belong to review-gated CI jobs, never an agent shell (ADR-012); `prod_guard` and `package_guard` are guardrails, not guarantees. Per-agent detail: `.agents/docs/guides/enforcement.md`.
+{{#if other_agents}}- **Agent support tiers** — only the Claude Code path is functionally CI-tested; the git/CI checks are the boundary for every agent.{{#if codex}} Codex: `.codex/hooks.json` (advisory).{{/if codex}}{{#if antigravity}} Antigravity: `.agents/hooks.json` (fail-open).{{/if antigravity}}{{#if cursor}} Cursor: `.cursor/hooks.json` (fail-open).{{/if cursor}}{{#if amp}} Amp: skills under `.agents/skills/`, no hooks.{{/if amp}}{{#if junie}} Junie: skills under `.junie/skills/`, no hooks.{{/if junie}}{{#if ollama}} Ollama-based agents: instructions only.{{/if ollama}}
 {{/if other_agents}}
-
 ## Tests and CI
 
-{{#if has_just}}- **Iterate / before pushing** — `just test-quick` (fail-fast) while editing; `just test` when a change is done; `just ci` is the full gate CI runs.
-{{/if}}{{#if lifecycle}}- **Pre-push hook** — the git pre-push hook runs the local gate on every push (installed by session start{{#if justfile}} and `just setup`{{/if justfile}}). Never weaken a gate to get green.
-{{/if lifecycle}}- **Where CI runs** — `ci.yml` compute jobs run on `vars.CI_RUNS_ON` (a self-hosted runner when set, GitHub-hosted otherwise). To see where a job actually ran: `gh run view <run-id> --json jobs --jq '.jobs[] | {name, runnerName}'`. Setup: [`.agents/docs/guides/self-hosted-ci-runner.md`](.agents/docs/guides/self-hosted-ci-runner.md).
-- **Not per-PR** — scheduled jobs (nightly fuzz{{#if python}}, mutation tests{{/if python}}) run on their cron. To run one on a branch, check the `on:` block of `ci.yml`: with a `workflow_dispatch` that has a `cadence` input, `gh workflow run ci.yml --ref <branch> -f cadence=nightly` (needs `actions: write`, else HTTP 403 — hand it to a maintainer); without one, adding it is a workflow edit (next bullet).
-- **Workflow files need the `workflows` permission** — GitHub refuses a push of anything under `.github/workflows/` from a GitHub App or token without it ("refusing to allow a GitHub App to create or update workflow"). Commit, then hand the exact push command to a human with that permission; same for any PR whose branch carries such a commit.
-- **Flaky locally is the machine, not the code** — if two identical runs differ (a crash, then a pass), re-run in CI before concluding anything.
-- **Heavy suites belong in CI** — mutation, browser and perf suites do not run on a shared developer machine unless the task is about them.
+{{#if has_just}}- **Iterate / before pushing** — `just test-quick` while editing; `just test` when done; `just ci` is the gate CI runs.
+{{/if}}{{#if lifecycle}}- **Pre-push hook** — runs the local gate on every push (installed at session start{{#if justfile}} and by `just setup`{{/if justfile}}). Never weaken a gate to get green.
+{{/if lifecycle}}- **Where CI runs** — `ci.yml` compute jobs run on `vars.CI_RUNS_ON` (self-hosted when set, GitHub-hosted otherwise); `gh run view <run-id> --json jobs --jq '.jobs[] | {name, runnerName}'` shows where. Setup: [`.agents/docs/guides/self-hosted-ci-runner.md`](.agents/docs/guides/self-hosted-ci-runner.md).
+- **Not per-PR** — scheduled jobs (nightly fuzz{{#if python}}, mutation tests{{/if python}}) run on their cron. To run one on a branch: `gh workflow run ci.yml --ref <branch> -f cadence=nightly` if `ci.yml` has that `workflow_dispatch` input (needs `actions: write`, else HTTP 403: hand it to a maintainer).
+- **Workflow files need the `workflows` permission** — GitHub refuses a push under `.github/workflows/` from an App token ("refusing to allow a GitHub App to create or update workflow"). Hand the exact push command to a maintainer.
+- **Flaky locally is the machine, not the code** — if two identical runs differ, re-run in CI before concluding.
+- **Heavy suites belong in CI** — mutation, browser and perf suites do not run on a shared developer machine.
 
 ## Claude Code specifics
 
-This section applies only when the agent is Claude Code. Other agents get
-no automatic hooks — rely on the git/CI enforcement above.
+Hooks {{#if no_plugin}}wired in `.agents/settings.json` fire automatically, through its `.claude/settings.json` projection: `pre_commit_gate`{{#if lifecycle}}, `github_command_guard`{{/if lifecycle}}, `post_edit_lint`, `prod_guard`, `package_guard`; scripts in `.agents/hooks/`.{{/if no_plugin}}{{#if plugin_mode}}fire automatically from the `project-init-workflow` plugin (enabled under `enabledPlugins` in `.agents/settings.json`; edit the plugin, not `settings.json`): `pre_commit_gate`{{#if lifecycle}}, `github_command_guard`{{/if lifecycle}}, `post_edit_lint`, `prod_guard`, `package_guard`.{{/if plugin_mode}} Full list: `.agents/CAPABILITIES.md`. Other agents get no hooks and rely on the git/CI checks.
 
-{{#if no_plugin}}- Hooks wired in `.agents/settings.json` fire automatically, through its `.claude/settings.json` projection: `pre_commit_gate` (lint gate on commit),{{#if lifecycle}} `github_command_guard` (steers toward lifecycle scripts),{{/if lifecycle}} `post_edit_lint`, `tool_output_compressor` (shrinks oversized git-diff results to a diffstat + spill-file pointer),{{#if lifecycle}} `workflow_state_reminder`,{{/if lifecycle}} `prod_guard`, `package_guard`. The scripts live in `.agents/hooks/`.
-{{/if no_plugin}}{{#if plugin_mode}}- Hooks fire automatically via the `project-init-workflow` plugin (enabled in `.agents/settings.json` under `enabledPlugins`, not a local `hooks` block): `pre_commit_gate` (lint gate on commit),{{#if lifecycle}} `github_command_guard` (steers toward lifecycle scripts),{{/if lifecycle}} `post_edit_lint`, `tool_output_compressor` (shrinks oversized git-diff results to a diffstat + spill-file pointer),{{#if lifecycle}} `workflow_state_reminder`,{{/if lifecycle}} `prod_guard`, `package_guard`. The wired scripts live under the plugin's `CLAUDE_PLUGIN_ROOT`/hooks; `.agents/hooks/` keeps only the libraries{{#if lifecycle}} the lifecycle scripts call (`dag_workflow.py`, `prod_guard.py`, `admission_package.py`, `python-resolve.sh`){{/if lifecycle}}{{#if lifecycle_off}} the guards call (`prod_guard.py`, `admission_package.py`, `python-resolve.sh`){{/if lifecycle_off}}. To see or change the wiring, edit the plugin, not `settings.json`.
-{{/if plugin_mode}}
-- Skills are auto-discovered and invocable as `/command`s.
-- Review plugins: `pr-review-toolkit@claude-plugins-official` is pre-enabled in `.agents/settings.json`; also consider `/plugin install code-review@claude-plugins-official` for full PR reviews.
+- Skills are invocable as `/command`s. `pr-review-toolkit@claude-plugins-official` is pre-enabled in `.agents/settings.json`; `/plugin install code-review@claude-plugins-official` adds full PR reviews.

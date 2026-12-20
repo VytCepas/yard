@@ -1,0 +1,57 @@
+"""I10: tier 0 is the default memory; higher tiers need --unevaluated-memory-tiers (ADR-033)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_BASE = ("--non-interactive", "--name", "t", "--description", "t", "--language", "python")
+
+
+def _run(target: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "PROJECT_INIT_UNEVALUATED_MEMORY_TIERS"}
+    return subprocess.run(
+        [sys.executable, "-m", "project_init", str(target), *_BASE, *extra],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_default_scaffold_is_tier_zero(tmp_path: Path):
+    assert _run(tmp_path, "--preset", "auto").returncode == 0
+    assert (tmp_path / ".agents" / "memory").is_dir()
+    assert not (tmp_path / ".agents" / "vault").exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--preset", "obsidian-only"),
+        ("--preset", "obsidian-graphify"),
+        ("--preset", "auto", "--memory", "obsidian-graphify-rag"),
+        ("--preset", "auto", "--memory", "obsidian"),
+    ],
+)
+def test_higher_tier_without_the_flag_is_refused_with_the_note(tmp_path: Path, extra):
+    r = _run(tmp_path / "x", *extra)
+    assert r.returncode == 2
+    assert "--unevaluated-memory-tiers" in r.stderr
+    assert "no evaluation" in r.stderr
+    assert not (tmp_path / "x").exists()
+
+
+def test_higher_tier_with_the_flag_scaffolds(tmp_path: Path):
+    r = _run(tmp_path, "--preset", "obsidian-only", "--unevaluated-memory-tiers")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / ".agents" / "vault").is_dir()
+
+
+def test_none_and_auto_need_no_flag(tmp_path: Path):
+    assert _run(tmp_path / "a", "--preset", "core").returncode == 0
+    assert _run(tmp_path / "b", "--preset", "auto", "--memory", "none").returncode == 0

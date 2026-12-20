@@ -22,12 +22,18 @@ lint:
     just naming
     just toolchain
     just docs-check
+    just contract-schema
 
 # the naming standard over this repo's own tree, as a ratchet (harbor#967): the gate and judge every
 # scaffold ships (templates/base), pointed at this root, its naming-exemptions.tsv and gates/naming.baseline.
 [doc("naming standard ratchet over this repo's own tree (the shipped gate, NAMING_ROOT=.)")]
 naming:
     NAMING_ROOT=. sh templates/base/gates/naming-check.sh
+
+# this repo's copies of fresh-checks.tsv, decision-reach.tsv and doc-folders.tsv against the schema Harbor owns (the vendored schemas.tsv row)
+[doc("contracts/*.tsv columns match the vendored schema; Harbor owns the schema, this repo the rows (ADR-033)")]
+contract-schema:
+    uv run python tools/check_contract_schema.py
 
 # the uv/bun toolchain rule over this repo's own tree, as a ratchet: the shipped gate (templates/base/gates/toolchain-check.sh),
 # pointed at this root with its own gates/toolchain.baseline.

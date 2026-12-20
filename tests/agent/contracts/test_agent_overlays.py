@@ -28,6 +28,9 @@ _JUNIE_SKILLS = _REPO_ROOT / "templates" / "junie" / "dot_junie" / "skills"
 
 
 _BASE_PLAN = _REPO_ROOT / "templates" / "base" / "dot_agents" / "skills" / "plan" / "SKILL.md.tmpl"
+_BASE_VERIFY = (
+    _REPO_ROOT / "templates" / "base" / "dot_agents" / "skills" / "verify-feature" / "SKILL.md.tmpl"
+)
 
 # Lifecycle skills are shipped into the agent layers gated on {{#if lifecycle}}
 # as SKILL.md.tmpl (PI-537 #5) so `--lifecycle none` drops them; core skills
@@ -64,6 +67,7 @@ def _canonical_skill_map() -> dict[str, Path]:
         for p in root.glob("*/SKILL.md"):
             out[p.parent.name] = p
     out["plan"] = _BASE_PLAN
+    out["verify-feature"] = _BASE_VERIFY
     return out
 
 
@@ -330,7 +334,7 @@ class TestSyncedCopiesInRepo:
         guard that invariant here so a future `{{var}}` fails loudly."""
         assert "{{" not in _BASE_PLAN.read_text(encoding="utf-8"), (
             "plan gained a variable — it can no longer ship verbatim to surfaces; "
-            "render it per-project or drop it from _ship_base_plan"
+            "render it per-project or drop it from _ship_base_skill"
         )
         for label, skills_dir in (
             ("codex", _CODEX_SKILLS),

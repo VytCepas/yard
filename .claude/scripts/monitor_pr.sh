@@ -692,6 +692,18 @@ REVIEW_TIMEOUT=360
 REVIEW_ELAPSED=0
 REVIEW_DECISION=$(_get_review_decision)
 
+# A `risk:<tier>` label or a `Risk: <tier>` body line picks that tier's cycles
+# (config.yaml `review_cycles_<tier>`) unless PI_REVIEW_CYCLES pins the count.
+if [ -z "${PI_REVIEW_CYCLES:-}" ]; then
+  RISK_TIER=$(GH_PROMPT_DISABLED=1 gh pr view "$PR_NUMBER" --json labels,body \
+    -q '(.labels[].name), (.body // "")' 2>/dev/null |
+    grep -Eo -m1 '^(risk:|Risk:[[:space:]]*)(low|med|high)' | grep -Eo '(low|med|high)$' || true)
+  if [ -n "$RISK_TIER" ]; then
+    MAX_REVIEW_CYCLES=$((10#$(review_cycles_for_risk "$RISK_TIER")))
+    echo "PR #$PR_NUMBER: risk:$RISK_TIER — review cycles $MAX_REVIEW_CYCLES."
+  fi
+fi
+
 # #714: review_cycles=0 means the operator declined review control. Skip the whole
 # review gate — the wait, the changes-requested cycle, the unresolved-thread check
 # — and merge on green CI. Deliberately NOT an admin override: if an approval

@@ -50,7 +50,7 @@ def test_enter_only_matches_the_pre_collapse_defaults(monkeypatch):
     assert inputs.multi_model is False
     assert inputs.governance is False
     assert inputs.observability is False
-    assert inputs.memory == "obsidian-only"
+    assert inputs.memory == "auto"  # tier 0 is the default (I10, ADR-033)
     assert inputs.lifecycle == "github"
     assert inputs.want_docs is True
     assert inputs.renovate is True
@@ -143,7 +143,12 @@ def test_preview_echo_surfaces_the_security_resolution(monkeypatch, capsys):
 def test_preview_echo_positions_the_rag_tier_for_preset_memory(monkeypatch, capsys):
     """ADR-024: when the preset pins memory and the ladder chooser never runs,
     the echo still positions graph/RAG as opt-in, scale-gated rungs."""
-    _enter_only(monkeypatch, preset_name="obsidian-only")
+    _enter_only(
+        monkeypatch,
+        preset_name="obsidian-only",
+        preset_memory="obsidian-only",
+        allow_unevaluated_memory=True,
+    )
     out = capsys.readouterr().out
     assert "tier 1" in out
     assert "multi-project" in out
@@ -162,3 +167,9 @@ def test_opened_group_re_echoes_the_final_resolution(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert out.count("Resolved configuration") == 1
     assert "none / 0" in out  # re-echo shows the changed lifecycle / cycles
+
+
+def test_preset_memory_above_tier_zero_is_held_to_auto_without_the_flag(monkeypatch):
+    """I10: Enter-through on a tier-1 preset must not scaffold the vault unasked."""
+    inputs = _enter_only(monkeypatch, preset_memory="obsidian-only")
+    assert inputs.memory == "auto"

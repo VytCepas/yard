@@ -883,7 +883,7 @@ def _resolve_inputs(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
     target: Path,
-    preset_memory: str = "obsidian-only",
+    preset_memory: str = "auto",
     preset_lifecycle: str = "github",
 ) -> ScaffoldInputs | None:
     """Resolve all scaffold inputs from flags; None means prompt instead.
@@ -949,7 +949,11 @@ def _resolve_inputs(
     )
 
 
-def _resolve_preset_memory(preset: dict[str, Any], parser: argparse.ArgumentParser) -> str:
+def _resolve_preset_memory(
+    preset: dict[str, Any],
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace | None = None,
+) -> str:
     """Normalize + validate a preset's ``memory_stack`` (#466).
 
     Normalizes the friendly ``obsidian`` alias and rejects a typo'd stack up
@@ -957,14 +961,38 @@ def _resolve_preset_memory(preset: dict[str, Any], parser: argparse.ArgumentPars
     config with no obsidian/graphify/rag gate set and zero memory files
     (PI review 2026-07).
     """
-    raw = preset.get("vars", {}).get("memory_stack", "obsidian-only")
-    resolved = _normalize_memory(raw) or "obsidian-only"
+    raw = preset.get("vars", {}).get("memory_stack", "auto")
+    resolved = _normalize_memory(raw) or "auto"
     if resolved not in _MEMORY_STACKS:
         parser.error(
             f"preset {preset['name']!r} declares an invalid memory_stack "
             f"{raw!r}; valid: {', '.join(_MEMORY_STACKS)}"
         )
+    if args is not None:
+        _reject_unevaluated_memory_tier(args, resolved, parser)
     return resolved
+
+
+def _reject_unevaluated_memory_tier(
+    args: argparse.Namespace, preset_memory: str, parser: argparse.ArgumentParser
+) -> None:
+    """Tiers above 0 need ``--unevaluated-memory-tiers`` (I10).
+
+    No evaluation shows the vault, the Graphify graph or RAG improve agent recall,
+    so tier 0 (``auto``) is the default and the rest are explicit opt-ins. The
+    templates stay; this only gates choosing them. An interactive run without
+    ``--memory`` is not judged here: its prompt offers only tier 0.
+    """
+    if not (args.non_interactive or args.memory):
+        return
+    effective_memory = _normalize_memory(args.memory) or preset_memory
+    if args.unevaluated_memory_tiers or memory_tier(effective_memory) in ("", "0"):
+        return
+    parser.error(
+        f"memory {effective_memory!r} is tier {memory_tier(effective_memory)}: no evaluation "
+        "shows the vault, graph or RAG tiers improve agent recall yet, so they are opt-in "
+        "(ADR-033). Pass --unevaluated-memory-tiers to choose one, or use --memory auto."
+    )
 
 
 def _resolve_preset_lifecycle(preset: dict[str, Any], parser: argparse.ArgumentParser) -> str:

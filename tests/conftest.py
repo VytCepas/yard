@@ -18,6 +18,11 @@ os.environ.setdefault("PROJECT_INIT_BOX_PROFILE", "/nonexistent/box-profile.toml
 # empty means "do not look"; a test that wants a verdict points it at a stub.
 os.environ["PROJECT_INIT_LINT_NAME"] = ""
 
+# Most scaffold tests pick an obsidian/graphify preset to test that overlay; the
+# opt-in for unevaluated memory tiers (ADR-033) is on suite-wide, and
+# tests/memory/contracts/test_memory_tier_default.py clears it to test the gate.
+os.environ["PROJECT_INIT_UNEVALUATED_MEMORY_TIERS"] = "1"
+
 _PATH_MARKERS = {
     "unit": "unit",
     "contracts": "contract",

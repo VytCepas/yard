@@ -67,10 +67,35 @@ class TestScaffoldedGate:
         assert result.returncode == 1
         assert "bloat/SKILL.md" in result.stderr
 
+    def test_gate_fails_on_long_lines_under_the_line_budget(self):
+        """Words, not lines (I8): ~1,200 words in 100 lines passed the old gate."""
+        agents_md = self.target / "AGENTS.md"
+        agents_md.write_text(("word " * 12 + "\n") * 100)
+        result = _run_gate(self.target)
+        assert result.returncode == 1
+        assert "words" in result.stderr
+        assert "AGENTS.md" in result.stderr
+
+    def test_word_budget_counts_the_claude_md_import_together(self):
+        """CLAUDE.md imports AGENTS.md, so the session loads both: the pair is one budget."""
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            (self.target / name).write_text(("word " * 12 + "\n") * 40)
+        assert _run_gate(self.target).returncode == 1
+        assert _run_gate(self.target, {"CONTEXT_BUDGET_WORDS": "5000"}).returncode == 0
+
+    def test_gate_fails_on_oversized_project_init(self):
+        doc = self.target / ".agents" / "project-init.md"
+        doc.write_text(("word " * 12 + "\n") * 120)
+        result = _run_gate(self.target)
+        assert result.returncode == 1
+        assert "project-init.md" in result.stderr
+
     def test_thresholds_are_env_overridable(self):
         agents_md = self.target / "AGENTS.md"
         agents_md.write_text(agents_md.read_text() + "padding line\n" * 250)
-        result = _run_gate(self.target, {"CONTEXT_BUDGET_LINES": "10000"})
+        result = _run_gate(
+            self.target, {"CONTEXT_BUDGET_LINES": "10000", "CONTEXT_BUDGET_WORDS": "100000"}
+        )
         assert result.returncode == 0, result.stderr
 
 
@@ -137,6 +162,10 @@ class TestRepoOwnBudgets:
     """This repo eats its own cooking: its always-loaded files and every
     SKILL.md it ships (repo, templates, plugins) obey the same budgets the
     scaffolded gate enforces."""
+
+    def test_repo_claude_md_within_word_budget(self):
+        words = len((REPO_ROOT / "CLAUDE.md").read_text().split())
+        assert words <= 600, f"CLAUDE.md is {words} words (budget: 600)"
 
     def test_repo_claude_md_within_budget(self):
         for name in ("CLAUDE.md", "AGENTS.md"):

@@ -188,6 +188,9 @@ from project_init.variables import (
     _python_floor_from_pyproject as _python_floor_from_pyproject,
 )
 from project_init.variables import (
+    _reject_unevaluated_memory_tier as _reject_unevaluated_memory_tier,
+)
+from project_init.variables import (
     _resolve_inputs as _resolve_inputs,
 )
 from project_init.variables import (
@@ -462,8 +465,9 @@ def _cli(argv: list[str]) -> int:
     # should fail without leaving an empty dir behind.
     preset = _select_preset(args, parser, presets)
     # Memory backend fallback when --memory is absent (#466): the preset's stack
-    # (obsidian-only/obsidian-graphify/core's "none"), default obsidian-only.
-    preset_memory = _resolve_preset_memory(preset, parser)
+    # (obsidian-only/obsidian-graphify/core's "none"), default auto; a tier above 0
+    # needs --unevaluated-memory-tiers (I10, ADR-033).
+    preset_memory = _resolve_preset_memory(preset, parser, args)
     # Lifecycle-tier fallback when --lifecycle is absent (#476): the preset's
     # tier (a preset may set lifecycle = "none" to be minimal), default "github".
     preset_lifecycle = _resolve_preset_lifecycle(preset, parser)
@@ -514,6 +518,7 @@ def _cli(argv: list[str]) -> int:
             ),
             memory_flag=_normalize_memory(args.memory),
             preset_memory=preset_memory,
+            allow_unevaluated_memory=args.unevaluated_memory_tiers,
             lifecycle_flag=_normalize_lifecycle(args.lifecycle),
             preset_lifecycle=preset_lifecycle,
             no_docs=args.no_docs,

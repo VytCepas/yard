@@ -7,6 +7,7 @@ Each skill is a directory `.agents/skills/<name>/SKILL.md`. See [`index.md`](ind
 | Skill | When to use |
 |---|---|
 | `plan` | Plan a non-trivial change before implementing |
+| `verify-feature` | Before calling user-visible work done — run the proof its `feature-map.md` row names |
 {{#if obsidian}}| `session-summary` | End of session — summarize work and save to vault |
 {{/if obsidian}}{{#if lifecycle}}| `start-task` | Before any non-trivial task — create a GitHub Issue |
 {{/if lifecycle}}| `report-upstream-issue` | Report a bug — routes tooling/scaffolding bugs upstream to project-init, keeps project bugs local |
@@ -18,6 +19,6 @@ Each skill is a directory `.agents/skills/<name>/SKILL.md`. See [`index.md`](ind
 | `add-hook` | When you need a new deterministic hook (safety, lint, logging) |
 | `add-command` | When you need a new slash command for a recurring workflow |
 {{/if no_plugin}}{{#if plugin_mode}}
-Most skills are provided by the `project-init-workflow` plugin (run `/help` to list them) — they are **not** files under this directory. The only project-local skill here is `plan/`. (Scaffold with `--no-plugin` to copy every skill in as `.agents/skills/<name>/SKILL.md`, indexed in `INDEX.md`.)
+Most skills are provided by the `project-init-workflow` plugin (run `/help` to list them) — they are **not** files under this directory. The project-local skills here are `plan/` and `verify-feature/`. (Scaffold with `--no-plugin` to copy every skill in as `.agents/skills/<name>/SKILL.md`, indexed in `INDEX.md`.)
 {{/if plugin_mode}}
 User-level skills (across all projects) live in `~/.claude/skills/`.

@@ -1,4 +1,5 @@
 # doc-folders.tsv (harbor#1435) — the kind of a docs/ folder or file that the naming standard's kinds.tsv has no row for.
+# schema: harbor owns the columns (the vendored registry/schemas.tsv row and doc-shape.sh); rows: yard owns them. tools/check_contract_schema.py holds the two together (ADR-033).
 #
 # WHY THIS FILE EXISTS. bin/doc-shape.sh (vendored as vendor/naming/doc-shape.sh) derives a doc's `kind` from the kinds.tsv
 # row whose folder holds it. This repo's docs/ predates the Diataxis folders, so each folder it has is named here

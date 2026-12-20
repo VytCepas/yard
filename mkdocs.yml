@@ -59,6 +59,7 @@ nav:
     - macOS and Linux only, WSL2 for Windows: decisions/0030-macos-linux-wsl2-only.md
     - Strictest posture by default, every profile: decisions/0031-strict-posture-by-default.md
     - Agent-readiness gates: decisions/0032-agent-readiness-gates.md
+    - Prose in words, memory tier 0, feature map, contract seam: decisions/0033-prose-words-memory-tier-zero-feature-map-seam.md
   - Development:
     - Template system: development/template-system.md
     - Memory descriptor: development/memory-descriptor.md

@@ -263,8 +263,8 @@ def _sync_hooks(scripts: list[Path], plugin_root: Path, synced: list[str]) -> No
         synced.append(f"{plugin_root.name}/hooks/{script.name}")
 
 
-def _ship_base_plan(dest: Path) -> None:
-    """Copy the base `plan` skill into a surface layer as a rendered SKILL.md.
+def _ship_base_skill(name: str, dest: Path) -> None:
+    """Copy a base skill (`plan`, `verify-feature`) into a surface layer as a rendered SKILL.md.
 
     Renames SKILL.md.tmpl -> SKILL.md (PI-491). `plan` is the one project-local
     skill (templates/base/.../skills) and is a
@@ -273,7 +273,7 @@ def _ship_base_plan(dest: Path) -> None:
     That invariant is guarded by test_agent_overlays; a future variable in plan
     would render per-project and must NOT be shipped this way.
     """
-    src = TEMPLATE_CLAUDE / "skills" / "plan"
+    src = TEMPLATE_CLAUDE / "skills" / name
     dest.mkdir(parents=True, exist_ok=True)
     for f in sorted(src.iterdir()):
         if f.is_file():
@@ -538,10 +538,12 @@ def _sync_agent_skills(trees: dict[str, Path] | None = None) -> list[str]:
             if emit_skill(skill_dir, dest / skill_dir.name, gate):
                 marked.append(skill_dir.name)
             synced.append(f"{label}:skills/{skill_dir.name}")
-        _ship_base_plan(dest / "plan")
+        _ship_base_skill("plan", dest / "plan")
+        _ship_base_skill("verify-feature", dest / "verify-feature")
         if _mark_invoked_only(plan_md, dest / "plan", None):
             marked.append("plan")
         synced.append(f"{label}:skills/plan")
+        synced.append(f"{label}:skills/verify-feature")
         synced += [
             f"{label}:skills/{name} is invoked-only: Codex policy emitted; "
             f"demoted on {demoted} (see {INVOCATION_RECORD})"
