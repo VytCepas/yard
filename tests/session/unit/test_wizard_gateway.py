@@ -173,3 +173,25 @@ def test_preset_memory_above_tier_zero_is_held_to_auto_without_the_flag(monkeypa
     """I10: Enter-through on a tier-1 preset must not scaffold the vault unasked."""
     inputs = _enter_only(monkeypatch, preset_memory="obsidian-only")
     assert inputs.memory == "auto"
+
+
+def test_tier_zero_prompt_maps_the_two_menu_items(monkeypatch):
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 2)
+    assert _wiz._choose_memory_interactive(allow_higher=False) == "auto"
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 1)
+    assert _wiz._choose_memory_interactive(allow_higher=False) == "none"
+
+
+def test_tier_zero_prompt_honours_a_none_default_and_maps_both_items(monkeypatch):
+    seen = {}
+
+    def ask(_label, n, default=1):
+        seen.update(n=n, default=default)
+        return default
+
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", ask)
+    assert _wiz._choose_memory_interactive(default="none", allow_higher=False) == "none"
+    assert seen == {"n": 2, "default": 1}
+    assert _wiz._choose_memory_interactive(default="auto", allow_higher=False) == "auto"
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 2)
+    assert _wiz._choose_memory_interactive(allow_higher=False) == "auto"

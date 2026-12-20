@@ -29,6 +29,14 @@ def test_default_scaffold_is_tier_zero(tmp_path: Path):
     assert not (tmp_path / ".agents" / "vault").exists()
 
 
+def test_a_preset_naming_no_memory_stack_resolves_to_tier_zero():
+    import argparse
+
+    from project_init.variables import _resolve_preset_memory
+
+    assert _resolve_preset_memory({"name": "x", "vars": {}}, argparse.ArgumentParser()) == "auto"
+
+
 @pytest.mark.parametrize(
     "extra",
     [

@@ -44,7 +44,7 @@ class TestMiseOverlay:
         assert "mise  owns toolchain VERSIONS only" in mise
         agents = (target / "AGENTS.md").read_text()
         assert "Ownership boundaries" in agents
-        assert "`mise` toolchain versions" in agents
+        assert "`mise` owns toolchain versions" in agents
 
     def test_no_tasks_or_env_sections(self, tmp_path: Path):
         """mise owns versions ONLY — tasks/env are deliberately unused."""

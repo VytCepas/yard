@@ -75,7 +75,8 @@ PR_NUMBER="${1:-}"
 MODE=""
 REVIEW_CYCLE=0
 # #714: review-fix cycles before the script stops asking for another pass.
-# Precedence: PI_REVIEW_CYCLES env > config.yaml `review_cycles` > 2.
+# Precedence: PI_REVIEW_CYCLES env > config.yaml `review_cycles_<tier>` (PR risk tier,
+# set below) > `review_cycles` > 2.
 # 0 disables review control entirely — merge as soon as CI is green.
 MAX_REVIEW_CYCLES="${PI_REVIEW_CYCLES:-$(review_cycles)}"
 case "$MAX_REVIEW_CYCLES" in

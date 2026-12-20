@@ -294,7 +294,7 @@ def _choose_memory_interactive(default: str = "auto", allow_higher: bool = True)
     from rich.panel import Panel
 
     if not allow_higher:
-        return _choose_memory_tier0_interactive()
+        return _choose_memory_tier0_interactive(default)
     default_idx = _MEMORY_STACKS.index(default) + 1 if default in _MEMORY_STACKS else 3
     body = (
         "[dim]Confirm or change the memory backend your preset set up front — "
@@ -332,7 +332,7 @@ def _choose_memory_interactive(default: str = "auto", allow_higher: bool = True)
     return _MEMORY_STACKS[choice - 1]
 
 
-def _choose_memory_tier0_interactive() -> str:
+def _choose_memory_tier0_interactive(default: str = "auto") -> str:
     """Memory prompt without the unevaluated tiers: none or auto (tier 0), default auto (I10)."""
     from rich.panel import Panel
 
@@ -346,7 +346,7 @@ def _choose_memory_tier0_interactive() -> str:
         "to choose one. Default: 2 (auto).[/dim]"
     )
     console.print(Panel(body, title="Memory backend", border_style="cyan"))
-    choice = _prompt_menu_index("Choose a memory backend", 2, default=2)
+    choice = _prompt_menu_index("Choose a memory backend", 2, default=1 if default == "none" else 2)
     return _MEMORY_STACKS[choice - 1]
 
 
