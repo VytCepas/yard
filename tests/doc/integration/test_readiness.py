@@ -156,3 +156,9 @@ def test_doctor_branch_protection_skips_without_a_github_origin(tmp_path: Path) 
 
     c = doctor.check_branch_protection(tmp_path)
     assert c.level == "SKIP" and "not checked" in c.message
+
+
+def test_a_missing_target_is_a_usage_error(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["doctor", "--readiness", str(tmp_path / "nope")])
+    assert exc.value.code == 2

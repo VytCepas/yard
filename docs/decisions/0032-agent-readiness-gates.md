@@ -57,7 +57,7 @@ branch protection.
 ## Consequences
 
 - Existing scaffolds pick the gates up with `upgrade`; the plugin version moves
-  to 0.10.5 so installs refresh.
+  to 0.10.6 so installs refresh.
 - A repo that relied on forced docstrings re-adds `D`.
 - The comment gate reads the diff against `origin/main`'s merge-base; with no
   such ref it passes, and CI judges.

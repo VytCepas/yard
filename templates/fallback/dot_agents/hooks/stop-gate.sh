@@ -40,7 +40,10 @@ cd "$ROOT" || exit 0
 [ -z "$(git status --porcelain 2>/dev/null)" ] && exit 0
 
 CMD="${PROJECT_INIT_STOP_GATE_COMMAND:-just test-quick}"
-command -v "${CMD%% *}" >/dev/null 2>&1 || [ -n "${PROJECT_INIT_STOP_GATE_COMMAND:-}" ] || exit 0
+if ! command -v "${CMD%% *}" >/dev/null 2>&1 && [ -z "${PROJECT_INIT_STOP_GATE_COMMAND:-}" ]; then
+  echo "stop-gate: ${CMD%% *} not found; tests were not run" >&2
+  exit 0
+fi
 OUT=$(bash -c "$CMD" 2>&1)
 RC=$?
 [ "$RC" -eq 0 ] && exit 0

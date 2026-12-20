@@ -417,6 +417,10 @@ def _doctor_main(argv: list[str]) -> int:
     if args.readiness or args.fleet:
         from project_init import readiness
 
+        gone = [t for t in args.target if not Path(t).is_dir()]
+        if gone:
+            p.error(f"not a directory: {', '.join(gone)}")
+
         results = [
             readiness.assess(Path(t).resolve(), run_lint=not args.no_run) for t in args.target
         ]

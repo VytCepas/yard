@@ -157,3 +157,7 @@ def test_scaffold_ships_the_files(tmp_path: Path) -> None:
         assert (dest / rel).exists(), rel
     just = (dest / "justfile").read_text()
     assert "check-layers.py" in just and "check-comments.py" in just
+
+
+def test_a_mistyped_explicit_layers_config_is_a_usage_error(tmp_path: Path) -> None:
+    assert _run(LAYERS, tmp_path, "--config", "nope.toml").returncode == 2

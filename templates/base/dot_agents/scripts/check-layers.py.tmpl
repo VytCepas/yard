@@ -85,8 +85,12 @@ def main(argv: list[str] | None = None) -> int:
     import tomllib  # lazy: its import-sort section depends on the ruff target version
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", type=Path, default=Path(".agents/layers.toml"))
+    parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args(argv)
+    if args.config is None:
+        args.config = Path(".agents/layers.toml")  # absent default means off
+    elif not args.config.exists():
+        parser.error(f"no such config: {args.config}")
     if not args.config.exists():
         return 0
     layers = tomllib.loads(args.config.read_text(encoding="utf-8")).get("layer", [])

@@ -69,3 +69,9 @@ def test_default_scans_tasks_dir_and_no_dir_is_clean(tmp_path: Path) -> None:
     tasks.mkdir(parents=True)
     (tasks / "a.md").write_text("# no block\n")
     assert _check(cwd=tmp_path).returncode == 1
+
+
+def test_a_shell_redirect_is_not_a_placeholder(tmp_path: Path) -> None:
+    p = _task(tmp_path, "| `wc -l < task.md` | exit 0 |")
+    r = _check(str(p), cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr

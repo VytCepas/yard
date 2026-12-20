@@ -166,6 +166,7 @@ def discovery_findings(root: Path, tests: Path) -> list[str]:
 
 
 _ROW = re.compile(r"^\|(.*)\|(.*)\|\s*$")
+_PLACEHOLDER = re.compile(r"<[A-Za-z][^<>]*>")
 _EXPECT = re.compile(r"^(?:exit\s+(\d+)|contains:\s*(.+))$")
 
 
@@ -194,7 +195,7 @@ def validation_rows(path: Path) -> tuple[list[tuple[int, str, str]], list[str]]:
         where = f"{path}:{i + 1}"
         if not cmd or not expected:
             findings.append(f"{where}: a validation row needs a command and an expected outcome")
-        elif "<" in cmd or "<" in expected:
+        elif _PLACEHOLDER.search(cmd) or _PLACEHOLDER.search(expected):
             findings.append(f"{where}: placeholder not filled in: {cmd} | {expected}")
         elif not _EXPECT.match(expected):
             findings.append(f"{where}: expected must be `exit N` or `contains: <text>`")
@@ -207,9 +208,12 @@ def validation_rows(path: Path) -> tuple[list[tuple[int, str, str]], list[str]]:
 
 def run_row(cmd: str, expected: str) -> str | None:
     """Run one validation command; None when it meets *expected*, else why not."""
-    proc = subprocess.run(  # noqa: S602 — the command is the task author's own, run in their repo
-        cmd, shell=True, capture_output=True, text=True, check=False
-    )
+    try:
+        proc = subprocess.run(  # noqa: S602 — the command is the task author's own, run in their repo
+            cmd, shell=True, capture_output=True, text=True, check=False, timeout=300
+        )
+    except subprocess.TimeoutExpired:
+        return "timed out after 300s"
     m = _EXPECT.match(expected)
     if m is None:
         return "expected must be `exit N` or `contains: <text>`"
