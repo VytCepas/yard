@@ -473,6 +473,8 @@ _ADDED_SINCE_BASELINE = {
 }
 # The naming gate (gates/, vendor/naming/) postdates the captured baseline.
 _ADDED_SINCE_BASELINE |= naming_gate_paths()
+# The repo-root exemptions file carries the sibling baselines' rows (yard#1154).
+_ADDED_SINCE_BASELINE |= {"naming-exemptions.tsv"}
 # The code-map generator gained the generated-by header and a --check mode (harbor#1434): a deliberate content edit.
 _ADDED_SINCE_BASELINE |= {".agents/scripts/generate-code-map.py"}
 # The docs index pages gained front matter (kind, owner, status; harbor#1435): a deliberate content edit.

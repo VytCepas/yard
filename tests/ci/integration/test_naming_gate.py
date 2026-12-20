@@ -187,8 +187,9 @@ class TestRatchet:
         (repo / _PLANTED).write_text("x\n", encoding="utf-8")
         assert _gate(repo).returncode == 1
         # Same columns as the vendored registry/exemptions.tsv.
+        shipped = (repo / "naming-exemptions.tsv").read_text(encoding="utf-8")
         (repo / "naming-exemptions.tsv").write_text(
-            "# repo-owned exemptions\n"
+            shipped + "# repo-owned exemptions\n"
             f"repo-0001\tname.case\t{_PLANTED}\tworld-name\tnever\ta name a client's tool requires\n"
             f"repo-0002\tname.separator\t{_PLANTED}\tworld-name\tnever\tthe same name\n",
             encoding="utf-8",
@@ -198,6 +199,12 @@ class TestRatchet:
 
     def test_an_exemptions_file_with_no_rows_still_reaches_the_verdict(self, repo: Path):
         # grep -v over a header-only file matches nothing and exits 1; under `set -e` that must not end the gate.
+        # a header-only file beside the shipped rows is not the case: replace it, keep the baseline honest
+        nb = repo / "gates/naming.baseline"
+        with nb.open("a", encoding="utf-8") as fh:
+            fh.write(
+                "name.extension\tgates/toolchain.baseline\nname.extension\tgates/doc.baseline\n"
+            )
         (repo / "naming-exemptions.tsv").write_text(
             "# repo-owned exemptions\nid\trule\tsubject\tkind\tremove_by\treason\n",
             encoding="utf-8",
@@ -384,19 +391,23 @@ class TestSiblingBaselinesExactPaths:
 
 
 class TestSiblingBaselines:
-    """yard#1154: the toolchain and doc baselines are exempt by register rows, not an output filter."""
+    """yard#1154: the toolchain and doc baselines are exempt by a registered row, not a filter."""
 
-    def test_their_baselines_do_not_turn_the_gate_red(self, repo: Path):
-        (repo / "gates/toolchain.baseline").write_text("# seed\n", encoding="utf-8")
-        (repo / "gates/doc.baseline").write_text("# seed\n", encoding="utf-8")
+    def test_their_baselines_are_exempt_by_the_repo_exemptions_file(self, repo: Path):
+        # the fixture's seeded naming.baseline may already list them: drop those rows so only
+        # the exemption rows can keep the gate green
+        nb = repo / "gates/naming.baseline"
+        kept = [
+            ln
+            for ln in nb.read_text(encoding="utf-8").splitlines()
+            if "gates/toolchain.baseline" not in ln and "gates/doc.baseline" not in ln
+        ]
+        nb.write_text("\n".join(kept) + "\n", encoding="utf-8")
         r = _gate(repo)
         assert r.returncode == 0, r.stdout + r.stderr
+        (repo / "naming-exemptions.tsv").unlink()
+        red = _gate(repo)
+        assert red.returncode == 1 and "gates/doc.baseline" in red.stdout
+        (repo / "naming-exemptions.tsv").write_text("id\trule\tsubject\tkind\tremove_by\treason\n")
         (repo / "gates/other.baseline").write_text("# seed\n", encoding="utf-8")
         assert _gate(repo).returncode == 1  # an unregistered name is still judged
-
-    def test_the_gate_registers_them_instead_of_filtering_findings(self):
-        text = (
-            Path(__file__).resolve().parents[3] / "templates/base/gates/naming-check.sh"
-        ).read_text()
-        assert "gates/toolchain.baseline\ttool-required" in text.replace("\\t", "\t")
-        assert '$2 == "name.extension"' not in text

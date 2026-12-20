@@ -72,11 +72,6 @@ if [ -f "$EXEMPTIONS" ]; then
   grep -v -e '^#' -e '^id	' -e '^[[:space:]]*$' "$EXEMPTIONS" >> "$T/registry/exemptions.tsv" || :
 fi
 
-# The other gates' own baselines are named by their gates, so they carry registered exemption rows
-# here (yard#1154), not a filter on the findings: an upgrade that adds them stays green.
-printf 'gate-0001\tname.extension\tgates/toolchain.baseline\ttool-required\t-\tgates/toolchain-check.sh reads this file by name\n' >> "$T/registry/exemptions.tsv"
-printf 'gate-0002\tname.extension\tgates/doc.baseline\ttool-required\t-\tgates/doc-check.sh reads this file by name\n' >> "$T/registry/exemptions.tsv"
-
 # lint-name judges the files git lists. Use this repo's git when it has one; a scaffold that is not
 # a repository yet gets a throwaway git dir over the same work tree, so it is judged, not skipped.
 if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then

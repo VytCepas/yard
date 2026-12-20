@@ -210,14 +210,17 @@ def _exists_as_spelled(target: Path, rel: str) -> bool:
 def _is_retired_shim(src: Path, new_name: str) -> bool:
     """True for a small old-name file that only hands off to the renamed one (yard#1154).
 
-    The shims shipped until 2026-12-01 (PI-1146) exec the new name; once the new file sits
-    beside it the stub has nothing to merge and must not become a ``.new`` sibling.
+    The shims shipped until 2026-12-01 (PI-1146) hold exactly one command, an exec of the new
+    name; any other content is the user's and is parked as a ``.new`` sibling, never deleted.
     """
     try:
         text = src.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return False
-    return len(text) <= 1200 and new_name in text and "exec" in text
+    code = [
+        ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    return code == [f'exec "$(dirname "$0")/{new_name}" "$@"']
 
 
 def _move_renamed(target: Path, old: str, new: str) -> int:

@@ -83,3 +83,12 @@ def test_a_workflow_naming_a_renamed_script_is_reported(tmp_path: Path) -> None:
     (wf / "ci.yml").write_text("run: sh .agents/scripts/push_branch.sh\n")
     (wf / "ok.yml").write_text("run: sh .agents/scripts/push-branch.sh\n")
     assert stale_rename_references(tmp_path) == [".github/workflows/ci.yml"]
+
+
+def test_a_user_file_that_merely_mentions_the_new_name_is_kept(tmp_path: Path) -> None:
+    hooks = tmp_path / ".agents" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "_py.sh").write_text("# to execute a release run python-resolve.sh first\n")
+    (hooks / "python-resolve.sh").write_text("#!/usr/bin/env bash\necho real\n")
+    _move_renamed(tmp_path, ".agents/hooks/_py.sh", ".agents/hooks/python-resolve.sh")
+    assert len(list(hooks.iterdir())) == 2
