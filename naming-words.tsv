@@ -18,3 +18,4 @@ rerecorded	English: recorded again
 rustfmt	tool: the Rust formatter, configured by rustfmt.toml
 typecheck	technical: the just typecheck recipe every scaffold ships
 upgrading	English
+validity	technical: whether a merged file still parses (TOML, justfile); an invalid merge becomes a conflict, never a written file (yard#1154)
