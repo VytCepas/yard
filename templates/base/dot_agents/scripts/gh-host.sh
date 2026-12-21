@@ -99,6 +99,21 @@ review_cycles() {
   printf '%s\n' "${n:-2}"
 }
 
+# Review cycles for a risk tier (`low`, `med` or `high`): the `review_cycles_<tier>`
+# key in config.yaml, else `review_cycles`. A PR labelled `risk:<tier>` (or whose
+# body carries a `Risk: <tier>` line) is reviewed to that depth; docs need less than
+# a migration. Anything but a known tier gets the plain `review_cycles`.
+review_cycles_for_risk() {
+  local cfg n=""
+  case "${1:-}" in
+  low | med | high)
+    cfg="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../config.yaml"
+    [ -f "$cfg" ] && n=$(sed -nE "s/^[[:space:]]*review_cycles_$1:[[:space:]]*([0-9]+).*/\\1/p" "$cfg" | head -1)
+    ;;
+  esac
+  printf '%s\n' "${n:-$(review_cycles)}"
+}
+
 # Check names watch-pr.sh treats as informational — reported, never blocking
 # (#837). Echoes the raw single-line JSON array from config.yaml (e.g.
 # ["board-sync"]), or nothing when the key is absent/empty. Use for checks that

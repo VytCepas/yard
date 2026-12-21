@@ -309,6 +309,10 @@ class TestOneCommandEveryTree:
             "---\nname: plan\ndescription: p\ndisable-model-invocation: true\n---\n",
             encoding="utf-8",
         )
+        (base / "skills" / "verify-feature").mkdir(parents=True)
+        (base / "skills" / "verify-feature" / "SKILL.md.tmpl").write_text(
+            "---\nname: verify-feature\ndescription: v\n---\n", encoding="utf-8"
+        )
         monkeypatch.setattr(sync_plugin, "TEMPLATE_CLAUDE", base)
         trees = _trees(tmp_path / "out")
         sync_plugin._sync_agent_skills(trees)

@@ -1,4 +1,5 @@
 # decision-reach.tsv (harbor#1429) - the surfaces of this repo that are read outside it.
+# schema: harbor owns the columns (the vendored registry/schemas.tsv row and doc-shape.sh); rows: yard owns them. tools/check_contract_schema.py holds the two together (ADR-033).
 #
 # A decision is cited D-<n> inside the repo whose docs/decisions/ holds it and <system>/D-<n> everywhere else (yard/D-3), because
 # a bare id names a different record in harbor, yard and fleet. A bare D-<n> in any path listed here is red (standard.decision-dangling,

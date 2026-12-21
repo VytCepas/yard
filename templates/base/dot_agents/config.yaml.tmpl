@@ -40,6 +40,7 @@ project:
   project_key: ""          # e.g. "PI" → branches use feat/PI-42-slug, PR titles use feat(PI-42):
   github_project_number: 1 # numeric GitHub Project V2 board number{{#if lifecycle}} — single source of truth read by board-automation.yml, create-issue.sh, and setup-github.sh (#556){{/if lifecycle}}
 {{#if lifecycle}}  review_cycles: {{review_cycles}}       # review-fix passes watch-pr.sh runs before it stops asking (#714); 0 = no review control, merge on green CI. Override per-run with PI_REVIEW_CYCLES.
+  # review_cycles_low / review_cycles_med / review_cycles_high: optional per-tier counts; a PR labelled risk:<tier> (or with a `Risk: <tier>` line in its body) uses its tier's count instead of review_cycles.
   monitor_ignore_checks: []  # single-line JSON array of check names watch-pr.sh treats as informational — reported, never blocking (#837), e.g. ["board-sync"] when a GitHub-hosted job is billing-locked while real CI runs self-hosted. Override per-run with PI_MONITOR_IGNORE_CHECKS (comma-separated).
 {{/if lifecycle}}
 

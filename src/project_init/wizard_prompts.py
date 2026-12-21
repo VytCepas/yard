@@ -283,7 +283,7 @@ def _choose_observability_interactive() -> bool:
     return Confirm.ask("Set up the observability overlay?", default=False)
 
 
-def _choose_memory_interactive(default: str = "obsidian-only") -> str:
+def _choose_memory_interactive(default: str = "auto", allow_higher: bool = True) -> str:
     """Explain the memory backends, then ask which to scaffold (#466).
 
     States what each backend ships and what it brings, so the user makes an
@@ -293,6 +293,8 @@ def _choose_memory_interactive(default: str = "obsidian-only") -> str:
     """
     from rich.panel import Panel
 
+    if not allow_higher:
+        return _choose_memory_tier0_interactive(default)
     default_idx = _MEMORY_STACKS.index(default) + 1 if default in _MEMORY_STACKS else 3
     body = (
         "[dim]Confirm or change the memory backend your preset set up front — "
@@ -327,6 +329,24 @@ def _choose_memory_interactive(default: str = "obsidian-only") -> str:
     )
     console.print(Panel(body, title="Memory backend", border_style="cyan"))
     choice = _prompt_menu_index("Choose a memory backend", len(_MEMORY_STACKS), default=default_idx)
+    return _MEMORY_STACKS[choice - 1]
+
+
+def _choose_memory_tier0_interactive(default: str = "auto") -> str:
+    """Memory prompt without the unevaluated tiers: none or auto (tier 0), default auto (I10)."""
+    from rich.panel import Panel
+
+    body = (
+        "A [bold]memory backend[/bold] gives agents a place to persist decisions and "
+        "conventions [bold]across conversations[/bold]. Everything stays on disk.\n\n"
+        "[bold]1. none[/bold]  [dim]no memory — leanest[/dim]\n"
+        "[bold]2. auto[/bold]  [dim].agents/memory — flat agent facts, nothing to install[/dim]\n\n"
+        "[dim]Higher tiers (Obsidian vault, Graphify graph, RAG) are off: no evaluation "
+        "shows they improve agent recall yet. Re-run with --unevaluated-memory-tiers "
+        "to choose one. Default: 2 (auto).[/dim]"
+    )
+    console.print(Panel(body, title="Memory backend", border_style="cyan"))
+    choice = _prompt_menu_index("Choose a memory backend", 2, default=1 if default == "none" else 2)
     return _MEMORY_STACKS[choice - 1]
 
 
@@ -648,6 +668,7 @@ class _CliSeeds:
     observability: bool
     memory: str | None
     preset_memory: str
+    allow_unevaluated_memory: bool
     lifecycle: str | None
     preset_lifecycle: str
     no_docs: bool
@@ -804,7 +825,7 @@ def _default_gateway_state(seeds: _CliSeeds) -> tuple[_GatewayState, set[str]]:
         deploy_app=seeds.deploy_app,
         deploy_region=seeds.deploy_region,
         deploy_health_url=seeds.deploy_health_url,
-        memory=seeds.memory or seeds.preset_memory,
+        memory=seeds.memory or _preset_memory_allowed(seeds),
         lifecycle=lifecycle,
         review_cycles=_resolve_review_cycles(seeds.review_cycles, lifecycle, ask=False),
         coauthor=not seeds.no_coauthor,
@@ -990,8 +1011,17 @@ def _apply_quality_group(state: _GatewayState, seeds: _CliSeeds) -> None:
         state.renovate = _choose_renovate_interactive()
 
 
+def _preset_memory_allowed(seeds: _CliSeeds) -> str:
+    """The preset's memory stack, held to tier 0 unless the opt-in flag is set (I10)."""
+    if seeds.allow_unevaluated_memory or memory_tier(seeds.preset_memory) in ("", "0"):
+        return seeds.preset_memory
+    return "auto"
+
+
 def _apply_memory_group(state: _GatewayState, seeds: _CliSeeds) -> None:
-    state.memory = seeds.memory or _choose_memory_interactive(default=seeds.preset_memory)
+    state.memory = seeds.memory or _choose_memory_interactive(
+        default=seeds.preset_memory, allow_higher=seeds.allow_unevaluated_memory
+    )
     state.memory_from_preset = seeds.memory is None and state.memory == seeds.preset_memory
     state.lifecycle = seeds.lifecycle or _choose_lifecycle_interactive(
         default=seeds.preset_lifecycle
@@ -1223,7 +1253,8 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
         False,
     ),
     memory_flag: str | None = None,
-    preset_memory: str = "obsidian-only",
+    preset_memory: str = "auto",
+    allow_unevaluated_memory: bool = False,
     lifecycle_flag: str | None = None,
     preset_lifecycle: str = "github",
     no_docs: bool = False,
@@ -1315,6 +1346,7 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
         observability=observability_flag,
         memory=memory_flag,
         preset_memory=preset_memory,
+        allow_unevaluated_memory=allow_unevaluated_memory,
         lifecycle=lifecycle_flag,
         preset_lifecycle=preset_lifecycle,
         no_docs=no_docs,

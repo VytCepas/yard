@@ -11,6 +11,7 @@ test_wizard_explanations.py can partition every flag into concern-or-mechanical.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path, PureWindowsPath
 
@@ -304,6 +305,16 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--unevaluated-memory-tiers",
+        action="store_true",
+        default=bool(os.environ.get("PROJECT_INIT_UNEVALUATED_MEMORY_TIERS")),
+        help=(
+            "Unlock memory tiers above 0 (obsidian vault, Graphify graph, RAG) in the wizard and silence "
+            "the warning an explicit tier prints. No evaluation shows they improve agent recall yet "
+            "(ADR-033), so tier 0 (auto) is the default. Env equivalent: PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1."
+        ),
+    )
+    p.add_argument(
         "--lifecycle",
         choices=["github", "none"],
         default=None,
@@ -543,6 +554,7 @@ WIZARD_MECHANICAL_FLAGS: frozenset[str] = frozenset(
         "no_egress",
         "enforcement",
         "non_interactive",
+        "unevaluated_memory_tiers",
         "strict",
         "list_presets",
         "json",

@@ -24,6 +24,12 @@ Closes #<!-- issue number -->
 Reuse: <!-- e.g. none | date picker hand-built; rejected <lib> (bundle size); revisit if it needs ranges -->
 Docs: <!-- e.g. framework docs shipped in node_modules for the locked version | n/a -->
 
+## Risk
+
+<!-- One of low | med | high; also apply the label risk:<tier>. watch-pr.sh reads it to size the review (config review_cycles_<tier>). low = docs/comments, med = ordinary product code, high = migrations, auth, money, data deletion. -->
+
+Risk: <!-- low | med | high -->
+
 ## Test plan
 
 - [ ] Tests pass

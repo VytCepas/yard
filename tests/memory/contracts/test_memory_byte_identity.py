@@ -299,6 +299,15 @@ _GENERATED = {".agents/CAPABILITIES.md"}
 #   • token-efficiency skill (PI-647) — new default-on skill with token-frugal
 #     working habits; INDEX/AGENTS.md/justfile rows already excluded above
 _ADDED_SINCE_BASELINE = {
+    # I8/N9 (#1163): memory README/schema cut to what lint-memory.sh does not enforce;
+    # risk dropdown in the bug/feature forms; verify-feature skill + feature map.
+    ".agents/memory/README.md",
+    ".agents/memory/schema.md",
+    ".github/ISSUE_TEMPLATE/bug.yml",
+    ".github/ISSUE_TEMPLATE/feature.yml",
+    ".agents/docs/feature-map.md",
+    ".agents/skills/verify-feature/SKILL.md",
+    ".agents/skills/README.md",
     # harbor#967: the base layer gained a README skeleton, a new file, so the
     # baseline (captured before it) cannot hold it.
     "README.md",
@@ -412,7 +421,6 @@ _ADDED_SINCE_BASELINE = {
     ".github/workflows/review-status.yml",
     ".agents/skills/report-upstream-issue/SKILL.md",
     ".agents/skills/index.md",
-    ".agents/skills/README.md",
     ".agents/project-init.md",
     ".agents/config.yaml",
     # PI-888: the commit-conventions doc gained a {{#if coauthor}} block naming

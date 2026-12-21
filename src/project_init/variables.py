@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -883,7 +884,7 @@ def _resolve_inputs(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
     target: Path,
-    preset_memory: str = "obsidian-only",
+    preset_memory: str = "auto",
     preset_lifecycle: str = "github",
 ) -> ScaffoldInputs | None:
     """Resolve all scaffold inputs from flags; None means prompt instead.
@@ -949,7 +950,11 @@ def _resolve_inputs(
     )
 
 
-def _resolve_preset_memory(preset: dict[str, Any], parser: argparse.ArgumentParser) -> str:
+def _resolve_preset_memory(
+    preset: dict[str, Any],
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace | None = None,
+) -> str:
     """Normalize + validate a preset's ``memory_stack`` (#466).
 
     Normalizes the friendly ``obsidian`` alias and rejects a typo'd stack up
@@ -957,14 +962,39 @@ def _resolve_preset_memory(preset: dict[str, Any], parser: argparse.ArgumentPars
     config with no obsidian/graphify/rag gate set and zero memory files
     (PI review 2026-07).
     """
-    raw = preset.get("vars", {}).get("memory_stack", "obsidian-only")
-    resolved = _normalize_memory(raw) or "obsidian-only"
+    raw = preset.get("vars", {}).get("memory_stack", "auto")
+    resolved = _normalize_memory(raw) or "auto"
     if resolved not in _MEMORY_STACKS:
         parser.error(
             f"preset {preset['name']!r} declares an invalid memory_stack "
             f"{raw!r}; valid: {', '.join(_MEMORY_STACKS)}"
         )
+    if args is not None:
+        _warn_unevaluated_memory_tier(args, resolved, parser)
     return resolved
+
+
+def _warn_unevaluated_memory_tier(
+    args: argparse.Namespace, preset_memory: str, parser: argparse.ArgumentParser
+) -> None:
+    """Warn when a run explicitly names a memory tier above 0 (I10, ADR-033).
+
+    No evaluation shows the vault, the Graphify graph or RAG improve agent recall,
+    so only implicit paths (the default, the wizard, Enter-through) are held to
+    tier 0. A preset or ``--memory`` that names a tier is an explicit choice: kept,
+    with one stderr line. ``--unevaluated-memory-tiers`` silences it and unlocks
+    the tiers in the wizard. ``parser`` is kept for the caller's signature.
+    """
+    if not (args.non_interactive or args.memory):
+        return
+    effective_memory = _normalize_memory(args.memory) or preset_memory
+    tier = memory_tier(effective_memory)
+    if args.unevaluated_memory_tiers or tier in ("", "0"):
+        return
+    sys.stderr.write(
+        f"warning: unevaluated memory tier {tier} ({effective_memory}): no evaluation shows "
+        "it improves agent recall (ADR-033); tier 0 (auto) is the default.\n"
+    )
 
 
 def _resolve_preset_lifecycle(preset: dict[str, Any], parser: argparse.ArgumentParser) -> str:

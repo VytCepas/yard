@@ -148,13 +148,14 @@ def test_skills_table_carries_a_source_column(tmp_path: Path):
 def test_base_and_shared_skills_are_tiered_apart(tmp_path: Path):
     """The point of the column: `plan` ships in the tree, the shared set does not.
 
-    `plan` is the only base skill (templates/base); everything else arrives via
+    `plan` and `verify-feature` are the base skills (templates/base); everything else arrives via
     the declared plugin in plugin mode (ADR-010). A column that cannot tell them
     apart is the ambiguity this issue is about.
     """
     sources = _skill_sources((_scaffold(tmp_path / "p", agents="claude") / _REL).read_text())
-    assert sources["plan"] == "in-tree"
-    shared = {n: s for n, s in sources.items() if n != "plan"}
+    base = {"plan", "verify-feature"}
+    assert {sources[n] for n in base} == {"in-tree"}
+    shared = {n: s for n, s in sources.items() if n not in base}
     assert shared, "fixture no longer renders any shared skills"
     assert set(shared.values()) == {"plugin"}, f"shared set not marked plugin: {shared}"
 
