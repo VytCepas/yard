@@ -75,7 +75,7 @@ Central rich styling for the interactive wizard.
 - `def check_plugin_enablement` — The project-init plugin(s) are declared, installed, and loadable.
 - `def check_git_hooks` — Git hooks are installed when a ``.github/hooks/`` source ships them.
 - `def check_python_available` — A Python 3 interpreter is resolvable, mirroring ``python-resolve.sh``.
-- `def check_branch_protection` — ``ci-gate`` is a required check on the default branch, where GitHub can be read.
+- `def check_branch_protection` — The ``ci-gate`` job's check is required on the default branch, where GitHub can be read.
 - `def collect_checks` — Run every check against *target* and return the results in report order.
 - `def run_doctor` — Print the health-check report for *target*; return 1 if any check FAILs.
 
@@ -144,7 +144,8 @@ Refuse a native Windows shell before anything runs (#1070, ADR-030).
 - `class Criterion` — One readiness criterion and what was found.
 - `class Readiness` — The assessed level of a repo and the criteria behind it.
 - `def github_repo` — ``owner/name`` of the GitHub origin of *root*, else None.
-- `def read_required_checks` — Required status-check contexts on the default branch (classic + rulesets); None if unreadable.
+- `def required_check_name` — The check name GitHub reports for the ``ci-gate`` job: its job-level ``name:``, else its id.
+- `def gate_is_required` — Whether *gate* is a required check on the default branch; None when that cannot be known.
 - `def assess` — Assess *root*; the level is the highest rung whose criterion and all below it pass.
 - `def render` — Plain-text report for one repo.
 - `def to_json` — JSON-ready form for ``--json`` and ``--fleet``.

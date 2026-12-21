@@ -573,7 +573,7 @@ def check_python_available() -> Check:
 
 
 def check_branch_protection(target: Path) -> Check:
-    """``ci-gate`` is a required check on the default branch, where GitHub can be read.
+    """The ``ci-gate`` job's check is required on the default branch, where GitHub can be read.
 
     Read, never assumed: with no GitHub origin, no ``gh``, or no access the result is
     SKIP ("not checked"), not a PASS, so an offline run cannot claim protection it
@@ -585,20 +585,20 @@ def check_branch_protection(target: Path) -> Check:
     repo = readiness.github_repo(target)
     if repo is None:
         return Check("SKIP", title, "not checked: no GitHub origin")
-    workflows = target / ".github" / "workflows"
-    if not any("ci-gate" in f.read_text(errors="ignore") for f in workflows.glob("*.y*ml")):
+    gate = readiness.required_check_name(target)
+    if gate is None:
         return Check("SKIP", title, "not checked: no ci-gate job in .github/workflows")
-    contexts = readiness.read_required_checks(repo, target)
-    if contexts is None:
+    required = readiness.gate_is_required(repo, gate)
+    if required is None:
         return Check(
             "SKIP", title, "not checked: branch protection not readable (gh auth or access)"
         )
-    if "ci-gate" in contexts:
-        return Check("PASS", title, "ci-gate is a required check on the default branch")
+    if required:
+        return Check("PASS", title, f"{gate} is a required check on the default branch")
     return Check(
         "FAIL",
         title,
-        "ci-gate is not a required check on the default branch",
+        f"{gate} is not a required check on the default branch",
         hint=".agents/scripts/check-branch-protection.sh, then set it as required in branch protection",
     )
 
