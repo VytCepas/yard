@@ -309,9 +309,16 @@ workflow (manual `workflow_dispatch`, opt into a cadence by uncommenting the
 `schedule:` block). It runs the upgrade on a fresh branch and opens a pull request with the
 drift — Renovate-style, but for the scaffold — so the change never lands on your
 default branch unreviewed and `.new` conflicts show up right in the PR diff. It
-installs project-init from your recorded source URL (so forks/GHES hosts work)
+installs project-init from your recorded source URL (so forks/GHES hosts work),
+pinned to the release tag or full commit SHA you name when you run it (a scheduled
+run reads the `PROJECT_INIT_REF` repository variable; a branch name is refused),
 and uses the built-in `GITHUB_TOKEN`; set an `UPGRADE_PR_TOKEN` secret if you
 want CI to run on the upgrade PR.
+
+**What a repo holds.** `.agents/config.yaml` records `project_init_digest`, a
+content digest of the templates it was last rendered from. `project_init_version`
+only moves on a release; the digest moves with every delivered change, and each
+upgrade writes the new one, so two repos with the same digest hold the same scaffold.
 
 The report classifies every template-owned file:
 

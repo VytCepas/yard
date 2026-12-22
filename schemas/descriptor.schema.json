@@ -24,6 +24,7 @@
         "project_init_version": { "type": "string" },
         "project_init_contract_version": { "type": "integer" },
         "project_init_plugin_version": { "type": "string" },
+        "project_init_digest": { "type": "string" },
         "profile": { "type": "string" },
         "enforcement": { "type": "string" },
         "project_init_host": { "type": "string" },

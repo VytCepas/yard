@@ -22,7 +22,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from project_init import __version__
-from project_init.scaffold import _GOVERNANCE_USER_FILES, memory_tier, read_preserve_globs
+from project_init.scaffold import (
+    _GOVERNANCE_USER_FILES,
+    memory_tier,
+    payload_digest,
+    read_preserve_globs,
+)
 from project_init.upgrade import (
     DriftReport,
     UpgradeError,
@@ -362,13 +367,18 @@ def apply_concern(  # noqa: PLR0913 — flags map 1:1 to the add/remove CLI opti
 
     new_vars = dict(variables)
     new_vars["project_init_version"] = __version__
+    new_vars["project_init_digest"] = payload_digest()
     try:
         _mutate(new_vars, concern, enable=enable, value=value)
     except ConcernError as e:
         sys.stderr.write(f"error: {e}\n")
         return 1
 
-    no_change = new_vars == {**variables, "project_init_version": __version__}
+    no_change = new_vars == {
+        **variables,
+        "project_init_version": __version__,
+        "project_init_digest": payload_digest(),
+    }
     # A no-op toggle still proceeds when --purge/--export is set: the concern may
     # already be off yet leave preserved source data (notes, governance user files)
     # the user now wants deleted/moved.

@@ -157,12 +157,14 @@ Scaffolded paths renamed to the naming standard (naming standard, 1.2.3), for th
 
 - `def renamed` — Return *rel*'s path after the rename, or ``None`` when no row moves it.
 - `def rename_mentions` — Spell every renamed script or hook file name in *text* with its new name.
+- `def rename_path_mentions` — Spell every renamed hook or script *path* in *text* with its new path (yard#1162 #3).
 
 ### `project_init/scaffold.py`
 
 Core scaffolding logic — pure functions, no user interaction.
 
 - `def templates_dir` — The directory this process renders templates from.
+- `def payload_digest` — What this install delivers, as a short content digest (yard#995).
 - `def stale_install` — A project-init checkout at/above *cwd* whose templates differ from ours.
 - `class TemplateRenderError` — Raised in strict mode when unrendered placeholders survive scaffolding.
 - `def list_presets` — Return all available presets as parsed dicts, sorted by name.
@@ -177,6 +179,8 @@ Core scaffolding logic — pure functions, no user interaction.
 - `def slugify` — Kebab-case *name* for identifier-ish template slots (deploy app names).
 - `def read_preserve_globs` — User-declared extra preserve globs from ``.agents/config.yaml`` (#243).
 - `def hash_bytes` — Content hash used by the scaffold-record manifest (shared with upgrade).
+- `def owner_handle` — *owner* as CODEOWNERS accepts it: each bare GitHub login gains its "@" (yard#1105).
+- `def normalized_variables` — The render context with each value in the form its templates need (yard#1105).
 - `def scaffold` — Copy + render template layers into *target*. Return created file paths.
 
 ### `project_init/schema.py`
