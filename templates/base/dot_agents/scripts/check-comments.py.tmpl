@@ -28,9 +28,7 @@ import tokenize
 from pathlib import Path
 
 # By suffix, the marker that opens a comment. An unknown suffix is not judged.
-_MARKERS = {
-    marker: re.compile(rf"^\s*({marker})(?!!)\s?(.*)$") for marker in ("#", "//", "--")
-}
+_MARKERS = {marker: re.compile(rf"^\s*({marker})(?!!)\s?(.*)$") for marker in ("#", "//", "--")}
 _LANGUAGES = {
     "#": ".py .sh .bash .zsh .rb .pl .r .ps1 .tf .mk .cmake .ex .exs .nix .awk .jq",
     "//": ".rs .go .js .jsx .mjs .cjs .ts .tsx .c .h .cc .cpp .hpp .java .kt .swift .cs "
