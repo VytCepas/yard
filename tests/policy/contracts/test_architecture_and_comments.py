@@ -171,6 +171,52 @@ class TestComments:
         assert "a.py:2" in r.stdout
 
 
+class TestWhichLinesAreComments:
+    def _judge(self, repo: Path, rel: str, body: str) -> subprocess.CompletedProcess[str]:
+        _write(repo, rel, body)
+        return _run(COMMENTS, repo, "--base", "HEAD")
+
+    def test_a_tmpl_suffix_does_not_hide_the_real_one(self, repo: Path) -> None:
+        r = self._judge(repo, "notes.md.tmpl", "# one\n# two\n# three\n# four\n")
+        assert r.returncode == 0, r.stdout
+
+    @pytest.mark.parametrize(
+        ("rel", "body"),
+        [
+            ("m.c", "#include <a.h>\n#include <b.h>\n#include <c.h>\n#include <d.h>\n"),
+            ("x.unknown", "# a\n# b\n# c\n# d\n"),
+            ("x.py", "# fine\nflags = [\n]\nUSAGE = '''\n# a\n# b\n# c\n# d\n'''\n"),
+            ("x.sh", "cat <<E\n--a\n--b\n--c\n--d\nE\n"),
+            ("noext", "# a\n# b\n# c\n# d\n"),
+        ],
+    )
+    def test_what_is_not_a_comment_is_not_counted(self, repo: Path, rel: str, body: str) -> None:
+        r = self._judge(repo, rel, body)
+        assert r.returncode == 0, r.stdout
+
+    @pytest.mark.parametrize(
+        ("rel", "body"),
+        [
+            ("q.sql", "-- a\n-- b\n-- c\n-- d\n"),
+            ("m.c", "// a\n// b\n// c\n// d\n"),
+            ("t.rb", "# a\n# b\n# c\n# d\n"),
+            ("tool", "#!/bin/sh\n# a\n# b\n# c\n# d\n"),
+            ("bad.py", "# a\n# b\n# c\n# d\nx = '''\n"),
+            ("run.sh.tmpl", "# a\n# b\n# c\n# d\n"),
+        ],
+    )
+    def test_real_comment_blocks_still_fail(self, repo: Path, rel: str, body: str) -> None:
+        r = self._judge(repo, rel, body)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert f"{rel}:" in r.stdout
+
+    def test_head_compared_with_itself_says_so(self, repo: Path) -> None:
+        r = _run(COMMENTS, repo, "--base", "HEAD")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing compared" in r.stderr
+        assert len(r.stderr.splitlines()) == 1
+
+
 class TestShallowClone:
     """A repo that keeps its depth-1 checkout after an upgrade: the base is fetched once."""
 

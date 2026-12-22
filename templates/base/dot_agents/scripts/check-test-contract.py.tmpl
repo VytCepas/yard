@@ -32,7 +32,7 @@ block, a row with no command or no expected outcome, or an unfilled ``<...>``
 placeholder; with ``--run`` it executes each command (argv, no shell: no pipes or redirects) and compares, so a reviewer
 judges the task against the contract and not the author's summary. ``--warn``
 (what ``just lint`` passes) reports and exits 0; ``PROJECT_INIT_VALIDATION_CHECK=0``
-turns the check off.
+turns that call off, and only that one.
 
 Exit codes: 0 clean, 1 a finding (each printed as path:line), 2 usage. Stdlib only.
 """
@@ -293,12 +293,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _validation(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    if os.environ.get("PROJECT_INIT_VALIDATION_CHECK") == "0":
-        return 0
     files = args.files or sorted(Path(".agents/tasks").glob("*.md"))
     missing = [str(p) for p in files if not p.is_file()]
     if missing:
         parser.error(f"no such file: {', '.join(missing)}")
+    off = os.environ.get("PROJECT_INIT_VALIDATION_CHECK") == "0"
+    if off and args.warn and not args.run:
+        print("validation check off (PROJECT_INIT_VALIDATION_CHECK=0)", file=sys.stderr)
+        return 0
     findings = validation_findings(files, args.run)
     for finding in findings:
         print(finding)
