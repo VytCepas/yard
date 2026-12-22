@@ -259,6 +259,13 @@ unignore) and, in the no-plugin combos, the `add-hook` skill (no Context7
 mention) changed. Deliberate content change, not move-drift. Only those keys
 were re-pinned, in all four fixtures, by a re-pin that refused to write if any
 other key had drifted.
+
+Exception (one decision series, yard#1168): the decision records a scaffold ships moved from
+`.agents/docs/decisions/` to `docs/decisions/`, where its first record already was, with the
+record front matter and without an `ADR-NNN` title. The three keys were re-keyed, and their
+hashes and those of the files that name the directory (docs/README.md, using-memory.md,
+copilot-instructions.md and the add-decision-record skill) were re-pinned, by a re-pin that
+refused to write if any other key had drifted.
 """
 
 from __future__ import annotations

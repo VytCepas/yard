@@ -1123,8 +1123,13 @@ def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     own = not any(variables.get(lang) for lang in ("python", "node", "go", "rust"))
     lint = variables.get("lint_command", "") if own else ""
     test = variables.get("test_command", "") if own else ""
-    # A repo's own 0001-* record keeps its number: no second D-1 (yard#1168).
-    taken = any(p.name != "0001-record-decisions.md" for p in root.glob("docs/decisions/0001-*.md"))
+    # A repo's own 0001-* record keeps its number: no second D-1 (yard#1168). An upgrade renders
+    # before it moves the older homes into docs/decisions/, so they count too.
+    taken = any(
+        p.name != "0001-record-decisions.md"
+        for home in ("docs/decisions", ".agents/docs/decisions", ".agents/docs/adr")
+        for p in root.glob(f"{home}/0001-*.md")
+    )
     return {
         "first_decision_free": "" if taken else "true",
         "ci_own_commands": "true" if lint or test else "",

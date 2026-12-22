@@ -28,9 +28,8 @@ Exploratory notes, session logs, design sketches. Managed in Obsidian.
 
 When an exploratory vault note becomes a real decision:
 
-1. Create `.agents/docs/decisions/<topic>.md`, titled `ADR-NNN: …` (see existing ADRs for format)
-2. Update `.agents/docs/README.md` to link the new ADR
-3. Commit and push
-4. Delete or summarise the vault note (avoid duplication)
+1. Record it in `docs/decisions/` with the `add-decision-record` skill
+2. Commit and push
+3. Delete or summarise the vault note (avoid duplication)
 
-Agents read `.agents/docs/decisions/` — not vault — for authoritative decisions.
+Agents read `docs/decisions/` — not vault — for authoritative decisions.

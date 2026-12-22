@@ -1,7 +1,11 @@
-# ADR-001: Memory Stack
+---
+kind: decision-record
+{{#if project_owner}}owner: {{project_owner}}
+{{/if project_owner}}status: accepted
+date: {{created_date}}
+---
 
-**Date:** {{created_date}}
-**Status:** Accepted
+# Memory stack
 
 ## Context
 
@@ -19,4 +23,4 @@ Obsidian provides a local app for humans; agents read markdown files directly.
 
 - Session logs written to `vault/sessions/YYYY-MM-DD.md` by the `/session-summary` skill
 - Memory facts indexed in `memory/MEMORY.md` with per-file frontmatter
-- AI agents read `memory/MEMORY.md` at session start, then `.agents/docs/decisions/` for decisions
+- AI agents read `memory/MEMORY.md` at session start, then `docs/decisions/` for decisions

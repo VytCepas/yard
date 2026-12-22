@@ -2940,23 +2940,25 @@ def _forget_manifest(target: Path, paths: list[str]) -> int:
     return 0
 
 
-def _carry_naming_baseline(target: Path, renames: list[tuple[str, str]]) -> None:
-    """Move the naming baseline's lines across the paths this upgrade renamed (naming standard, 1.2.3).
+def _carry_baselines(target: Path, renames: list[tuple[str, str]]) -> None:
+    """Move the naming and doc baselines' lines across the paths this upgrade renamed (1.2.3).
 
     Without it the repo's own naming gate turns red on the upgrade that fixed the names:
     every finding at an old path is STALE and every moved file is judged NEW. It runs on
     an upgrade with no renames too, since a newer vendored judge leaves STALE lines alone.
+    The doc gate judges docs/ only, so a record moved there from .agents/docs/ is new to it.
     """
     from project_init import naming_gate
 
-    ok, msg = naming_gate.carry_renames(target, renames)
-    if ok:
-        sys.stdout.write(f"{msg}\n")
-    elif msg != "no naming gate":
-        sys.stderr.write(
-            f"note: naming baseline NOT carried across the renames: {msg}\n"
-            "  Run `sh gates/naming-check.sh` and update gates/naming.baseline by hand.\n"
-        )
+    for script, rel in naming_gate.CARRIED_GATES:
+        ok, msg = naming_gate.carry_renames(target, renames, script, rel)
+        if ok:
+            sys.stdout.write(f"{msg}\n")
+        elif msg != "no such gate":
+            sys.stderr.write(
+                f"note: {rel} NOT carried across the renames: {msg}\n"
+                f"  Run `sh {script}` and update {rel} by hand.\n"
+            )
 
 
 def _seed_naming_baseline(target: Path, staging: Path, report: DriftReport) -> None:
@@ -3190,7 +3192,7 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
                 plugin_mode=bool(variables.get("plugin_mode")),
             )
             _write_declined(target, gate["declined_map"])
-            _carry_naming_baseline(target, renames)
+            _carry_baselines(target, renames)
         _print_report(report, applied=apply, renames=renames)
         if groups:
             span = _describe_version_span(

@@ -20,6 +20,8 @@ SEEDED_GATES: tuple[tuple[Path, Path], ...] = (
     (Path("gates/toolchain-check.sh"), Path("gates/toolchain.baseline")),
     (Path("gates/doc-check.sh"), Path("gates/doc.baseline")),
 )
+# The gates whose baseline names paths, so a rename must carry it.
+CARRIED_GATES = (SEEDED_GATES[0], SEEDED_GATES[2])
 _TIMEOUT_SECONDS = 180
 
 
@@ -73,7 +75,12 @@ def _under(subject: str, roots: list[str]) -> bool:
     return any(p == r or p.startswith(r + "/") for p in paths for r in roots)
 
 
-def carry_renames(target: Path, renames: list[tuple[str, str]]) -> tuple[bool, str]:
+def carry_renames(
+    target: Path,
+    renames: list[tuple[str, str]],
+    script: Path = SCRIPT_REL,
+    baseline_rel: Path = BASELINE_REL,
+) -> tuple[bool, str]:
     """Carry the baseline across paths an upgrade just renamed (naming standard, 1.2.3).
 
     The upgrade moved these files, so the owner's baseline names findings at paths that
@@ -83,11 +90,11 @@ def carry_renames(target: Path, renames: list[tuple[str, str]]) -> tuple[bool, s
     ever asks for it to go. A NEW finding is added only under a new path; every other NEW
     stays the owner's to fix. Returns ``(ok, message)``.
     """
-    baseline = target / BASELINE_REL
-    if not baseline.is_file() or not (target / SCRIPT_REL).is_file():
-        return False, "no naming gate"
+    baseline = target / baseline_rel
+    if not baseline.is_file() or not (target / script).is_file():
+        return False, "no such gate"
     try:
-        proc = _run(["sh", SCRIPT_REL.as_posix()], target)
+        proc = _run(["sh", script.as_posix()], target)
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
     if proc.returncode not in (0, 1):
@@ -97,7 +104,7 @@ def carry_renames(target: Path, renames: list[tuple[str, str]]) -> tuple[bool, s
     drop = set(found["STALE"])
     add = [ln for ln in found["NEW"] if _under(ln.split("\t", 1)[-1], news)]
     if not drop and not add:
-        return True, "naming baseline: nothing to carry"
+        return True, f"{baseline_rel}: nothing to carry"
     kept = [ln for ln in baseline.read_text(encoding="utf-8").splitlines() if ln not in drop]
     baseline.write_text("\n".join([*kept, *add]) + "\n", encoding="utf-8", newline="\n")
-    return True, f"naming baseline: {len(drop)} line(s) dropped, {len(add)} carried to new names"
+    return True, f"{baseline_rel}: {len(drop)} line(s) dropped, {len(add)} carried to new names"
