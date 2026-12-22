@@ -707,7 +707,7 @@ def _message_regions(simple: _Simple) -> list[tuple[int, int]]:
     `bash -c -m "…"` and `sh -c -m "…"` both RAN the "message" it blanked.
     """
     words = simple.words
-    at = _peel(words)
+    at = _peel(words, bare_path_ok=True)
     if at is None or _head(words[at]) not in _MESSAGE_VERBS:
         return []
     tokens = [word.text if word.plain or word.text.startswith("-") else "" for word in words]
@@ -924,22 +924,30 @@ _EXEC_WRAPPERS: dict[str, frozenset[str]] = {
 _SEARCH_PATH_ASSIGN = re.compile(r"(?:PATH|path)(?:\[[^\]]*\])?\+?=")
 
 
-def _peel(words: list[_Word]) -> int | None:
+def _peel(words: list[_Word], *, bare_path_ok: bool = False) -> int | None:
     """Index of the word that names what runs, or None when it is not certain.
 
     Past `VAR=…` prefixes and `_EXEC_WRAPPERS` with their modelled options; a
     PATH assignment picks which binary runs, so it refuses (#1043, #1049).
+    *bare_path_ok* passes one that no wrapper is mixed with: a commit message
+    behind `PATH=…` was never asked about.
     """
     i = 0
+    path_set = wrapped = False
     while i < len(words):
         if _ASSIGN_PREFIX.match(words[i].text):
             if _SEARCH_PATH_ASSIGN.match(words[i].text):
-                return None
+                if wrapped or not bare_path_ok:
+                    return None
+                path_set = True
             i += 1
             continue
         options = _EXEC_WRAPPERS.get(_head(words[i]))
         if options is None:
             break
+        if path_set:
+            return None
+        wrapped = True
         i += 1
         while i < len(words) and words[i].plain and words[i].text in options:
             i += 1

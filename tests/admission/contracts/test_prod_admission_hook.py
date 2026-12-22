@@ -987,17 +987,18 @@ WRAPPED_PROSE_1049 = [
     "command grep -rn 'terraform destroy' docs/",
     'env echo "terraform destroy"',
     'command git commit -m "docs: never run terraform destroy"',
+    # A commit message behind a bare PATH prefix was silent before #1049.
+    'PATH=/usr/bin git commit -m "docs: never run terraform destroy"',
 ]
 
-# The peel's refusals hold in front of every head: each of these still asks.
+# The peel's refusals: each of these still asks.
 WRAPPED_PROSE_STILL_FLAGGED_1049 = [
     f"{prefix} {prose}"
     for prefix in ("PATH=.", "env PATH=.", "env -S'sh -c x'")
-    for prose in (
-        'echo "terraform destroy"',
-        "grep -rn 'terraform destroy' docs/",
-        'git commit -m "docs: never run terraform destroy"',
-    )
+    for prose in ('echo "terraform destroy"', "grep -rn 'terraform destroy' docs/")
+] + [
+    f'{prefix} git commit -m "docs: never run terraform destroy"'
+    for prefix in ("env PATH=.", "env -S'sh -c x'", "PATH=. command")
 ]
 
 
