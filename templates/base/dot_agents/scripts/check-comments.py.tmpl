@@ -66,11 +66,10 @@ def _base(explicit: str | None) -> str | None:
 
 def _fetch_base() -> None:
     """One try for a shallow CI checkout: a repo may keep its old depth-1 workflow."""
-    name = os.environ.get("GITHUB_BASE_REF") or "{{base_branch}}"
     argv = ["git", "fetch", "--no-tags"]
     if _git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
         argv.append("--unshallow")
-    argv += ["origin", f"+refs/heads/{name}:refs/remotes/origin/{name}"]
+    argv += ["origin", "+refs/heads/*:refs/remotes/origin/*"]
     try:
         subprocess.run(  # noqa: S603 — argument list, no shell
             argv,
