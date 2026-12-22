@@ -200,8 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     if base is None:
         why = "check-comments: no base branch to compare with; nothing checked"
         remotes = _git("remote")
+        here = Path.cwd()
+        no_repo = not any((d / ".git").exists() for d in (here, *here.parents))
         no_remote = remotes.returncode == 0 and "origin" not in remotes.stdout.split()
-        if not os.environ.get("CI") or no_remote:  # a repo never pushed has no base at all
+        # No repo, or one never pushed, has no base at all. A repo git cannot read stays red.
+        if not os.environ.get("CI") or no_repo or no_remote:
             print(why, file=sys.stderr)
             return 0
         print(f"{why}, so nothing was judged. Check out with fetch-depth: 0.", file=sys.stderr)

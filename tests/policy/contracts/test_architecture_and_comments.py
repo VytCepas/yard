@@ -139,8 +139,21 @@ class TestComments:
         assert len((r.stdout + r.stderr).splitlines()) == 1
         assert "nothing checked" in r.stderr
 
-    def test_no_base_in_ci_is_red(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_folder_that_is_no_repo_is_clean_in_ci(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A scaffold runs `just ci` before `git init` (test_day_one_gates.py)."""
         monkeypatch.setenv("CI", "true")
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing checked" in r.stderr
+
+    def test_a_repo_git_cannot_read_is_red_in_ci(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git also fails on a repo it refuses to open; that must not read as "no repo"."""
+        monkeypatch.setenv("CI", "true")
+        (tmp_path / ".git").mkdir()
         r = _run(COMMENTS, tmp_path)
         assert r.returncode == 1, r.stdout + r.stderr
         assert "nothing was judged" in r.stderr and "fetch-depth: 0" in r.stderr
