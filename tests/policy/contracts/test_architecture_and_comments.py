@@ -129,8 +129,47 @@ class TestComments:
         _write(repo, ".agents/comments.toml", "max_block_lines = 1\n")
         assert _run(COMMENTS, repo, "--base", "HEAD").returncode == 1
 
-    def test_no_base_is_clean(self, tmp_path: Path) -> None:
-        assert _run(COMMENTS, tmp_path).returncode == 0
+    def test_no_base_outside_ci_is_one_line_and_clean(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CI", raising=False)
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert len((r.stdout + r.stderr).splitlines()) == 1
+        assert "nothing checked" in r.stderr
+
+    def test_no_base_in_ci_is_red(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CI", "true")
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "nothing was judged" in r.stderr and "fetch-depth: 0" in r.stderr
+
+    def test_a_first_commit_pushed_to_main_passes_in_ci(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CI", "true")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        assert _run(COMMENTS, repo).returncode == 0
+
+    def test_a_push_to_main_passes_in_ci(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CI", "true")
+        _write(repo, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        _git(repo, "commit", "-qam", "second")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        assert _run(COMMENTS, repo).returncode == 0
+
+    def test_a_pull_request_is_judged_against_its_own_base(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CI", "true")
+        monkeypatch.setenv("GITHUB_BASE_REF", "develop")
+        _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        _write(repo, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        r = _run(COMMENTS, repo)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "a.py:2" in r.stdout
 
 
 class TestRuffPolicy:

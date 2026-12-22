@@ -6,19 +6,21 @@
 Policy: a comment is one to three lines of *why* (a constraint, a surprise, a
 ticket), never a restatement of the code and never a justification for a
 workaround. Docstrings are not forced; write one where a caller needs it.
-This reads the diff against REF (default: the merge-base with origin/main,
-else nothing to check) and fails when it adds a run of more than N consecutive
+This reads the diff against REF (default: the merge-base with the pull request's
+base, else the default branch) and fails when it adds a run of more than N consecutive
 comment lines (default 3, or ``max_block_lines`` in ``.agents/comments.toml``).
 A block that must be long carries ``comment-ok: <why>`` on one of its lines.
 Doc comments are not comments here (Rust ``///``, a Go block on a declaration),
 and the files the scaffold owns (``.agents/`` and the like) are not judged.
 
-Exit codes: 0 clean (or nothing to compare), 1 a finding, 2 usage. Stdlib only.
+Exit codes: 0 clean (or nothing to compare, outside CI), 1 a finding or, with
+``CI`` set, no base to compare with, 2 usage. Stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -45,7 +47,10 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
 def _base(explicit: str | None) -> str | None:
     if explicit:
         return explicit
-    for ref in ("origin/main", "origin/master"):
+    refs = ["origin/{{base_branch}}", "origin/main", "origin/master"]
+    if os.environ.get("GITHUB_BASE_REF"):
+        refs.insert(0, f"origin/{os.environ['GITHUB_BASE_REF']}")
+    for ref in refs:
         mb = _git("merge-base", "HEAD", ref)
         if mb.returncode == 0:
             return mb.stdout.strip()
@@ -133,8 +138,12 @@ def main(argv: list[str] | None = None) -> int:
     if base is not None and base.startswith("-"):
         parser.error("--base must be a ref, not an option")
     if base is None:
-        print("check-comments: no origin/main to compare with; nothing checked", file=sys.stderr)
-        return 0
+        why = "check-comments: no base branch to compare with; nothing checked"
+        if not os.environ.get("CI"):
+            print(why, file=sys.stderr)
+            return 0
+        print(f"{why}, so nothing was judged. Check out with fetch-depth: 0.", file=sys.stderr)
+        return 1
     if _git("rev-parse", "--verify", "--quiet", base + "^{commit}").returncode != 0:
         parser.error(f"unknown base ref: {base}")
     diff = _git("-c", "core.quotepath=off", "diff", "-U0", "--no-color", base)

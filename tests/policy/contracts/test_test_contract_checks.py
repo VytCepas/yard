@@ -148,6 +148,7 @@ class TestScaffoldRunsIt:
         )
         (stub / "uv").chmod(0o755)
         env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
+        env.pop("CI", None)  # no git here, which in CI is red by design
         return subprocess.run(
             ["just", "lint"], cwd=target, capture_output=True, text=True, env=env, check=False
         )

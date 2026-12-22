@@ -111,8 +111,8 @@ The checks outside that file, per stack (`just lint`):
 | Exact exit codes | block | none | none | none |
 | Every test file is collected | block | none | none | none |
 
-CI checks out at depth 1, so the comment check finds no `origin/main` there and judges nothing;
-it binds locally, at commit and push. The Go job calls both scripts itself, not `just lint`.
+The CI job that lints checks out full history, and with `CI` set the comment check fails when it
+finds no base to compare with. The Go job calls both scripts itself, not `just lint`.
 
 ## Inventory & decisions
 

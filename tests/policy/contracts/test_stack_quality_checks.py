@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from project_init.scaffold import load_preset, scaffold
 from tests.helpers import make_variables
@@ -67,8 +68,6 @@ def project(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFac
     _seed_naming(target)
     _git(target, "init", "-q", "-b", "main")
     _git(target, "add", "-A")
-    # The go .gitignore's `vendor/` also hides the vendored naming package.
-    _git(target, "add", "-f", "vendor/naming")
     _git(target, "commit", "-qm", "init")
     _git(target, "update-ref", "refs/remotes/origin/main", "HEAD")
     return language, target, _stubs(root)
@@ -127,6 +126,46 @@ class TestCommentCheck:
         _write(target, ".agents/hooks/from_upgrade.sh", "# 1\n# 2\n# 3\n# 4\ntrue\n")
         r = _lint(target, stub)
         assert "added comment lines" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("language", STACKS)
+def test_the_job_that_lints_checks_out_full_history(tmp_path: Path, language: str) -> None:
+    """At depth 1 there is no merge-base, so the comment check would judge nothing."""
+    target = tmp_path / "p"
+    flags = {"python": "", language: "true"}
+    scaffold(target, load_preset("core"), make_variables(language=language, **flags))
+    jobs = yaml.safe_load((target / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    linting = [
+        job
+        for job in jobs.values()
+        if any(
+            "just lint" in step.get("run", "") or "check-comments.py" in step.get("run", "")
+            for step in job.get("steps", [])
+        )
+    ]
+    assert linting
+    for job in linting:
+        checkout = next(s for s in job["steps"] if "actions/checkout" in s.get("uses", ""))
+        assert checkout.get("with", {}).get("fetch-depth") == 0, job["name"]
+
+
+def test_go_gitignore_keeps_the_vendored_naming_package(tmp_path: Path) -> None:
+    target = tmp_path / "p"
+    scaffold(target, load_preset("core"), make_variables(language="go", python="", go="true"))
+    _git(target, "init", "-q")
+
+    def ignored(rel: str) -> bool:
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", rel], cwd=target, check=False
+        )
+        assert proc.returncode in (0, 1)
+        return proc.returncode == 0
+
+    shipped = [p for p in (target / "vendor" / "naming").rglob("*") if p.is_file()]
+    assert shipped
+    assert [p for p in shipped if ignored(str(p.relative_to(target)))] == []
+    assert ignored("vendor/github.com/x/y.go") and ignored("vendor/modules.txt")
+    assert ignored("tools/vendor/modules.txt")
 
 
 class TestValidationCheck:
