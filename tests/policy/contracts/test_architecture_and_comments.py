@@ -151,9 +151,7 @@ class TestComments:
         _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         assert _run(COMMENTS, repo).returncode == 0
 
-    def test_a_push_to_main_passes_in_ci(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_push_to_main_passes_in_ci(self, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("CI", "true")
         _write(repo, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
         _git(repo, "commit", "-qam", "second")
