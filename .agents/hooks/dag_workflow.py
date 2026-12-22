@@ -389,7 +389,7 @@ _HEREDOC_RE = re.compile(
 # An option value is one shell word INCLUDING quoted runs — `-c foo='a b'`
 # must normalize away too: a bare \S+ stops at the space inside the quotes
 # and the mangled residue defeats every git rule (mirrors the quoted-value
-# matcher in pre_commit_gate.sh).
+# matcher in github_command_guard.sh).
 _GIT_OPT_VAL = r"(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+"
 _GIT_GLOBAL_OPT = (
     r"(?:"
@@ -867,7 +867,7 @@ def main(argv: list[str] | None = None) -> int:
     p_promote = sub.add_parser("promote", help="mark a draft PR ready for review")
     p_promote.add_argument("pr_number", nargs="?", type=int, default=None)
 
-    p_finish = sub.add_parser("finish", help="push, promote, monitor_pr --merge")
+    p_finish = sub.add_parser("finish", help="push, promote, monitor_pr.sh --merge")
     p_finish.add_argument("pr_number", nargs="?", type=int, default=None)
     p_finish.add_argument("--review-cycle", type=int, default=None)
 
