@@ -981,6 +981,36 @@ CONTROLS_1043 = [
 ]
 
 
+# #1049: every prose head peels the same prefixes and wrappers `git grep` does.
+WRAPPED_PROSE_1049 = [
+    "LC_ALL=C grep -rn 'terraform destroy' docs/",
+    "command grep -rn 'terraform destroy' docs/",
+    'env echo "terraform destroy"',
+    'command git commit -m "docs: never run terraform destroy"',
+    # A commit message behind a bare PATH prefix was silent before #1049.
+    'PATH=/usr/bin git commit -m "docs: never run terraform destroy"',
+    *(f'{wrapper} echo "terraform destroy"' for wrapper in ("builtin", "nice", "nohup", "time")),
+]
+
+# The peel's refusals: each of these still asks.
+WRAPPED_PROSE_STILL_FLAGGED_1049 = (
+    [
+        f"{prefix} {prose}"
+        for prefix in ("PATH=.", "env PATH=.", "env -S'sh -c x'")
+        for prose in ('echo "terraform destroy"', "grep -rn 'terraform destroy' docs/")
+    ]
+    + [
+        f'{prefix} git commit -m "docs: never run terraform destroy"'
+        for prefix in ("env PATH=.", "env -S'sh -c x'", "PATH=. command")
+    ]
+    + [
+        # An option the wrapper does not model ends the peel.
+        f'{prefix} echo "terraform destroy"'
+        for prefix in ("builtin -p", "nice -n 5", "nohup -x", "time -v")
+    ]
+)
+
+
 class TestQuoteSplitPI1043:
     """#1043 — quote-split names, and git grep behind a wrapper."""
 
@@ -1012,6 +1042,17 @@ class TestQuoteSplitPI1043:
     @pytest.mark.parametrize("command", CONTROLS_1043)
     def test_controls_stay_allowed(self, tmp_path: Path, command: str):
         assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
+
+    @pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
+    @pytest.mark.parametrize("command", WRAPPED_PROSE_1049)
+    def test_wrapped_prose_is_prose(self, tmp_path: Path, command: str, mode: str):
+        assert _run_hook(_payload(command, mode, tmp_path), tmp_path) is None
+
+    @pytest.mark.parametrize("command", WRAPPED_PROSE_STILL_FLAGGED_1049)
+    def test_refused_peel_still_asks(self, tmp_path: Path, command: str):
+        verdict = _run_hook(_payload(command, "default", tmp_path), tmp_path)
+        assert verdict is not None, f"FAIL-OPEN: {command!r}"
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ── #1061: a comment `_lex()` recognises must not have its quote-split phrase
@@ -1226,6 +1267,23 @@ class TestContextMarkerValue:
         agents.mkdir()
         agents.joinpath("config.yaml").write_text("scope: project\n" + _PERMISSIVE)
         assert not _flagged(tmp_path)
+
+    def test_an_opted_out_allowlist_is_named_not_silently_dropped(self, tmp_path: Path):
+        """yard#1168 #22."""
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text(
+            'scope: user\nsafety:\n  allow: ["terraform destroy"]\n'
+        )
+        verdict = _run_hook(_payload("terraform destroy", "default", tmp_path), tmp_path)
+        assert verdict is not None
+        reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "opts this repo out, so its safety.allow is ignored" in reason
+
+    def test_an_opted_out_repo_with_no_allowlist_adds_no_note(self, tmp_path: Path):
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text("scope: user\nsafety:\n  allow: []\n")
+        verdict = _run_hook(_payload("terraform destroy", "default", tmp_path), tmp_path)
+        assert "NOTE:" not in verdict["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_either_key_opting_out_decides_ambient(self, tmp_path: Path):
         """M40: `context: repo` beside `scope: user` is an opt-out; for a guard that is the safe direction."""

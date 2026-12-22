@@ -418,8 +418,9 @@ def _guard_where(variant: str) -> str:
         )
         return real.replace(_REFUSAL, "") + helper + _MARKER + _REFUSAL
     if variant == "never-called":
-        assert real.count("config = _find_config(root)") == 1
-        return real.replace("config = _find_config(root)", "config = None")
+        call = "config = _find_config(root, opted_out) or next(iter(opted_out), None)"
+        assert real.count(call) == 1
+        return real.replace(call, "config = None")
     if variant == "trailing-comment":
         # The old check, with the refusal kept only as comments on its lines.
         return real.replace(

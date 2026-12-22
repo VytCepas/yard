@@ -44,7 +44,8 @@ The unifier is the **container image + the `justfile`**, not Terraform:
 - Rollback = redeploy the previous digest. No git surgery.
 - If a managed platform (Vercel/Netlify/Render/…) owns your deploy, let it — this
   project points at its native flow rather than fighting it.
-- Arm the server-side gate with `.agents/scripts/setup-environment-protection.sh`
+- A container deploy also ships two scripts (other deploy targets do not): arm
+  the server-side gate with `.agents/scripts/setup-environment-protection.sh`
   (`--reviewer @org/team` for a true human gate on `org`); see what's live with
   `.agents/scripts/what-is-deployed.sh`.
 

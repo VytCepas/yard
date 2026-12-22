@@ -456,6 +456,8 @@ _ADDED_SINCE_BASELINE = {
     ".github/hooks/pre-commit",
     ".github/hooks/pre-push",
 }
+# yard#1168: the environments guide says its two scripts ship with a container deploy only.
+_ADDED_SINCE_BASELINE |= {".agents/docs/guides/environments.md"}
 # The naming gate (gates/, vendor/naming/) postdates the captured baseline.
 _ADDED_SINCE_BASELINE |= naming_gate_paths()
 # The repo-root exemptions file carries the sibling baselines' rows (yard#1154).

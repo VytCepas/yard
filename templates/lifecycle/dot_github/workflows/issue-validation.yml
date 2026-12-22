@@ -174,5 +174,9 @@ jobs:
             exit 1
           fi
 
-          gh issue edit "$ISSUE_NUMBER" --remove-label "status:needs-info" || true
+          # Remove only a label the issue holds, so a failed removal is a real failure.
+          labels="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
+          if grep -qx "status:needs-info" <<<"$labels"; then
+            gh issue edit "$ISSUE_NUMBER" --remove-label "status:needs-info"
+          fi
           echo "Issue metadata is complete."
