@@ -145,6 +145,15 @@ class TestComments:
         assert r.returncode == 1, r.stdout + r.stderr
         assert "nothing was judged" in r.stderr and "fetch-depth: 0" in r.stderr
 
+    def test_a_repo_with_no_remote_has_no_base_and_is_clean_in_ci(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fresh scaffold's day-one `just ci`: no remote, so no base can exist."""
+        monkeypatch.setenv("CI", "true")
+        r = _run(COMMENTS, repo)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing checked" in r.stderr
+
     def test_a_first_commit_pushed_to_main_passes_in_ci(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

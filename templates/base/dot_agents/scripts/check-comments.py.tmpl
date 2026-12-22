@@ -199,7 +199,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--base must be a ref, not an option")
     if base is None:
         why = "check-comments: no base branch to compare with; nothing checked"
-        if not os.environ.get("CI"):
+        remotes = _git("remote")
+        no_remote = remotes.returncode == 0 and "origin" not in remotes.stdout.split()
+        if not os.environ.get("CI") or no_remote:  # a repo never pushed has no base at all
             print(why, file=sys.stderr)
             return 0
         print(f"{why}, so nothing was judged. Check out with fetch-depth: 0.", file=sys.stderr)
