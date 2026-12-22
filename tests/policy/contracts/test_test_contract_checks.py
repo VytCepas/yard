@@ -105,18 +105,21 @@ class TestExitCodeCheck:
         assert _check("exit-codes", "nope", cwd=tmp_path).returncode == 2
 
 
-class TestScaffoldShipsItOnlyWherePythonRuns:
-    """#1074 review: a Python-only helper is not copied into node/go/rust scaffolds."""
+class TestOnlyTheValidationCheckIsWiredOutsidePython:
+    """#1074, #1154: the script ships everywhere; its two Python-only checks run only there."""
 
     @pytest.mark.parametrize("language", ["node", "go", "rust"])
-    def test_non_python_scaffold_omits_it(self, tmp_path: Path, language: str) -> None:
+    def test_non_python_lint_runs_validation_alone(self, tmp_path: Path, language: str) -> None:
         target = tmp_path / "p"
         scaffold(
             target,
             load_preset("core"),
             make_variables(language=language, python="", **{language: "true"}),
         )
-        assert not (target / ".agents" / "scripts" / "check-test-contract.py").exists()
+        just = (target / "justfile").read_text()
+        assert "check-test-contract.py validation --warn" in just
+        assert "exit-codes" not in just and "discovery" not in just
+        assert not (target / ".agents" / "scripts" / "check-layers.py").exists()
 
 
 def _seed_naming(target: Path) -> None:
@@ -145,6 +148,7 @@ class TestScaffoldRunsIt:
         )
         (stub / "uv").chmod(0o755)
         env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}
+        env.pop("CI", None)  # no git here, which in CI is red by design
         return subprocess.run(
             ["just", "lint"], cwd=target, capture_output=True, text=True, env=env, check=False
         )

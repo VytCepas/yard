@@ -1,0 +1,44 @@
+# agent-rules.tsv: every rule in templates/base/AGENTS.md.tmpl, what holds it in a scaffold and how hard (yard#1154).
+# Read by tests/policy/contracts/test_agent_rules_table.py: a template line with no row, or a row naming a missing file, fails.
+# columns: id <TAB> anchor (text the rule's line contains) <TAB> mode (block, warn, none) <TAB> mechanism (files, space-separated) <TAB> note
+id	anchor	mode	mechanism	note
+intro	Canonical instructions for	none	-	pointer, not a rule
+start-project-doc	.agents/project-init.md	none	-	pointer, not a rule
+start-memory	.agents/memory/MEMORY.md	none	-	reading order; nothing can observe a read
+start-docs-dir	.agents/docs/`](.agents/docs/)	none	-	pointer, not a rule
+start-code-map	what each module does	none	-	reading order; CI only checks the map is current (Python)
+start-code-map-make	generates a module map	none	-	reading order; nothing can observe a read
+start-capabilities	generated inventory of the hooks and skills	none	-	pointer, not a rule
+start-vault	human workspace	none	-	pointer, not a rule
+start-generated-wiring	do not hand-edit it	none	-	no drift check in a scaffold; upgrade parks an edited file as a conflict
+skills-load	load only the one that matches	none	-	choice of skill is not observable from the repo
+precedence	**Precedence**	none	-	an instruction about which text wins; nothing deterministic to check
+verify-premise	**Verify the premise	none	-	judgment; review is the only reader
+test-can-fail-exit-codes	**A test that cannot fail	block	templates/base/dot_agents/scripts/check-test-contract.py.tmpl	Python only (exit codes, discovery); node, go, rust have no tool in the scaffold
+test-can-fail-mutation	**A test that cannot fail	warn	templates/base/dot_github/workflows/ci.yml.tmpl	nightly mutation run, Python only, outside ci-gate
+reuse-before-write	**Reuse before you write**	block	templates/lifecycle/dot_github/workflows/validate-pr.yml.tmpl	the PR body must carry a Reuse line; lifecycle on; judges that it was recorded
+read-installed-docs	Read the installed version	block	templates/lifecycle/dot_github/workflows/validate-pr.yml.tmpl	the PR body must carry a Docs line; lifecycle on
+github-workflow-title	**GitHub workflow**	block	templates/lifecycle/dot_github/workflows/validate-pr.yml.tmpl	title, branch and Closes line
+github-workflow-push	**GitHub workflow**	block	templates/base/dot_github/hooks/pre-push.tmpl	branch type prefix and no push to main
+commands-just	**Commands**	none	-	a preference; a raw tool call gives the same result
+lint-passes	**Lint**	block	templates/base/dot_github/hooks/pre-commit templates/base/dot_github/workflows/ci.yml.tmpl	pre-commit and CI run just lint (Go CI: golangci-lint and named gates)
+token-efficiency	**Token efficiency**	warn	plugins/project-init-workflow/hooks/tool_output_compressor.py	compresses long tool output after the fact; refuses nothing
+ownership-toolchain	**Ownership boundaries**	block	templates/base/gates/toolchain-check.sh	uv and bun own dependencies; ratchet on new findings
+ownership-mise	`mise` owns toolchain versions	block	templates/base/gates/config-check.sh	mise.toml carries no table but [tools]
+ownership-just-env	`.env` environment variables	none	-	who owns a command or a variable is not decidable from the files
+docs-layout	**Docs** — Di	block	templates/base/gates/doc-check.sh	front matter on every docs/**/*.md; ratchet
+docs-decisions	record decisions with	none	-	whether a change was a decision is judgment
+gate-secrets	**Never weaken a gate	block	templates/base/dot_github/workflows/ci.yml.tmpl templates/base/dot_github/hooks/pre-commit	gitleaks in CI; the local scan is skipped when gitleaks is missing
+gate-baselines	baselines only shrink	block	templates/base/gates/baseline-growth.sh	a new baseline row needs a baseline-growth-ok marker
+gate-prod-credentials	Production credentials belong	warn	plugins/project-init-workflow/hooks/prod_guard.py	asks, or denies when autonomous; a guardrail on the Claude path only
+gate-packages	`prod_guard` and `package_guard`	warn	plugins/project-init-workflow/hooks/admission_package.py	asks, or denies when autonomous; fail-open
+agent-tiers	**Agent support tiers**	none	-	a statement of coverage, not a rule
+tests-iterate	**Iterate / before pushing**	block	templates/base/dot_github/workflows/ci.yml.tmpl plugins/project-init-workflow/hooks/stop-gate.sh	CI runs the suite; the Stop gate blocks a turn ending on red tests
+pre-push	**Pre-push hook**	block	templates/base/dot_github/hooks/pre-push.tmpl	runs the local gate on every push once hooks are installed
+ci-runner	**Where CI runs**	none	-	a fact about CI, not a rule
+scheduled-jobs	**Not per-PR**	none	-	a fact about CI, not a rule
+workflows-permission	**Workflow files need	none	-	GitHub enforces it server-side; nothing in the scaffold
+flaky-local	**Flaky locally	none	-	judgment
+heavy-suites	**Heavy suites belong in CI**	none	-	no deterministic way to tell a heavy local run
+claude-hooks	fire automatically	none	-	a description of the hooks, each covered by its own rule above
+claude-skills	Skills are invocable as	none	-	pointer, not a rule

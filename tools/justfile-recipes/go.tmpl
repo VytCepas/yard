@@ -23,6 +23,8 @@ lint:
     just toolchain
     just docs-check
     just gate-checks
+    sh -c 'if [ -f .agents/scripts/check-test-contract.py ]; then bash .agents/hooks/python-resolve.sh .agents/scripts/check-test-contract.py validation --warn; else echo "check-test-contract.py not installed here (project-init upgrade --apply --accept-new all)"; fi'
+    sh -c 'if [ -f .agents/scripts/check-comments.py ]; then bash .agents/hooks/python-resolve.sh .agents/scripts/check-comments.py; else echo "check-comments.py not installed here (project-init upgrade --apply --accept-new all)"; fi'
 
 # type-only pass. Redundant with `just lint` by design: golangci-lint runs
 # go/analysis, which type-checks. `just typecheck` exists so the command means

@@ -160,6 +160,8 @@ jobs:
 {{/if python}}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0  # check-comments judges the diff from the merge-base
 
 {{#if python}}
       - name: Install uv
@@ -488,6 +490,11 @@ jobs:
       # The uv/bun toolchain ratchet, same reason: part of `just lint`, explicit for the go job.
       - name: Toolchain gate
         run: sh gates/toolchain-check.sh
+
+      - name: Task validation blocks and comment length
+        run: |
+          python3 .agents/scripts/check-test-contract.py validation --warn
+          python3 .agents/scripts/check-comments.py
 
       # Tests run via the justfile recipe agents and humans use (PI-139);
       # lint stays on the action above, which installs and caches the binary.

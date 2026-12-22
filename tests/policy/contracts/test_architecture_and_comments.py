@@ -21,7 +21,8 @@ _OUT = Path(tempfile.mkdtemp(prefix="arch-comments-"))
 
 def _render(name: str) -> Path:
     out = _OUT / name
-    out.write_text(strip_conditional_wrapper((SCRIPTS / f"{name}.tmpl").read_text()))
+    text = strip_conditional_wrapper((SCRIPTS / f"{name}.tmpl").read_text())
+    out.write_text(text.replace("{{base_branch}}", "main"))
     return out
 
 
@@ -129,8 +130,152 @@ class TestComments:
         _write(repo, ".agents/comments.toml", "max_block_lines = 1\n")
         assert _run(COMMENTS, repo, "--base", "HEAD").returncode == 1
 
-    def test_no_base_is_clean(self, tmp_path: Path) -> None:
-        assert _run(COMMENTS, tmp_path).returncode == 0
+    def test_no_base_outside_ci_is_one_line_and_clean(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CI", raising=False)
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert len((r.stdout + r.stderr).splitlines()) == 1
+        assert "nothing checked" in r.stderr
+
+    def test_a_folder_that_is_no_repo_is_clean_in_ci(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A scaffold runs `just ci` before `git init` (test_day_one_gates.py)."""
+        monkeypatch.setenv("CI", "true")
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing checked" in r.stderr
+
+    def test_a_repo_git_cannot_read_is_red_in_ci(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git also fails on a repo it refuses to open; that must not read as "no repo"."""
+        monkeypatch.setenv("CI", "true")
+        (tmp_path / ".git").mkdir()
+        r = _run(COMMENTS, tmp_path)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "nothing was judged" in r.stderr and "fetch-depth: 0" in r.stderr
+
+    def test_a_repo_with_no_remote_has_no_base_and_is_clean_in_ci(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fresh scaffold's day-one `just ci`: no remote, so no base can exist."""
+        monkeypatch.setenv("CI", "true")
+        r = _run(COMMENTS, repo)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing checked" in r.stderr
+
+    def test_a_first_commit_pushed_to_main_passes_in_ci(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CI", "true")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        assert _run(COMMENTS, repo).returncode == 0
+
+    def test_a_push_to_main_passes_in_ci(self, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CI", "true")
+        _write(repo, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        _git(repo, "commit", "-qam", "second")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        assert _run(COMMENTS, repo).returncode == 0
+
+    def test_a_pull_request_is_judged_against_its_own_base(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CI", "true")
+        monkeypatch.setenv("GITHUB_BASE_REF", "develop")
+        _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        _write(repo, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        r = _run(COMMENTS, repo)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "a.py:2" in r.stdout
+
+
+class TestWhichLinesAreComments:
+    def _judge(self, repo: Path, rel: str, body: str) -> subprocess.CompletedProcess[str]:
+        _write(repo, rel, body)
+        return _run(COMMENTS, repo, "--base", "HEAD")
+
+    def test_a_tmpl_suffix_does_not_hide_the_real_one(self, repo: Path) -> None:
+        r = self._judge(repo, "notes.md.tmpl", "# one\n# two\n# three\n# four\n")
+        assert r.returncode == 0, r.stdout
+
+    @pytest.mark.parametrize(
+        ("rel", "body"),
+        [
+            ("m.c", "#include <a.h>\n#include <b.h>\n#include <c.h>\n#include <d.h>\n"),
+            ("x.unknown", "# a\n# b\n# c\n# d\n"),
+            ("x.py", "# fine\nflags = [\n]\nUSAGE = '''\n# a\n# b\n# c\n# d\n'''\n"),
+            ("x.sh", "cat <<E\n--a\n--b\n--c\n--d\nE\n"),
+            ("noext", "# a\n# b\n# c\n# d\n"),
+        ],
+    )
+    def test_what_is_not_a_comment_is_not_counted(self, repo: Path, rel: str, body: str) -> None:
+        r = self._judge(repo, rel, body)
+        assert r.returncode == 0, r.stdout
+
+    @pytest.mark.parametrize(
+        ("rel", "body"),
+        [
+            ("q.sql", "-- a\n-- b\n-- c\n-- d\n"),
+            ("m.c", "// a\n// b\n// c\n// d\n"),
+            ("t.rb", "# a\n# b\n# c\n# d\n"),
+            ("tool", "#!/bin/sh\n# a\n# b\n# c\n# d\n"),
+            ("bad.py", "# a\n# b\n# c\n# d\nx = '''\n"),
+            ("run.sh.tmpl", "# a\n# b\n# c\n# d\n"),
+        ],
+    )
+    def test_real_comment_blocks_still_fail(self, repo: Path, rel: str, body: str) -> None:
+        r = self._judge(repo, rel, body)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert f"{rel}:" in r.stdout
+
+    def test_head_compared_with_itself_says_so(self, repo: Path) -> None:
+        r = _run(COMMENTS, repo, "--base", "HEAD")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "nothing compared" in r.stderr
+        assert len(r.stderr.splitlines()) == 1
+
+
+class TestShallowClone:
+    """A repo that keeps its depth-1 checkout after an upgrade: the base is fetched once."""
+
+    @pytest.fixture
+    def clone(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        monkeypatch.setenv("CI", "1")
+        monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+        work, bare, clone = tmp_path / "work", tmp_path / "origin.git", tmp_path / "clone"
+        work.mkdir()
+        _git(work, "init", "-q", "-b", "main")
+        _write(work, "a.py", "x = 1\n")
+        _git(work, "add", ".")
+        _git(work, "commit", "-qm", "init")
+        _git(work, "checkout", "-qb", "feature")
+        _write(work, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        _git(work, "commit", "-qam", "comment")
+        _git(tmp_path, "clone", "-q", "--bare", str(work), str(bare))
+        _git(tmp_path, "clone", "-q", "--depth", "1", "-b", "feature", bare.as_uri(), str(clone))
+        return clone
+
+    def test_the_base_is_fetched_and_the_branch_is_judged(self, clone: Path) -> None:
+        r = _run(COMMENTS, clone)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "a.py:2: 4 added comment lines" in r.stdout
+
+    def test_an_unreachable_origin_says_nothing_was_judged(self, clone: Path) -> None:
+        _git(clone, "remote", "set-url", "origin", (clone.parent / "gone.git").as_uri())
+        r = _run(COMMENTS, clone)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "nothing was judged" in r.stderr
+
+    def test_outside_ci_nothing_is_fetched(
+        self, clone: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CI")
+        assert _run(COMMENTS, clone).returncode == 0
+        assert not (clone / ".git" / "refs" / "remotes" / "origin" / "main").exists()
 
 
 class TestRuffPolicy:

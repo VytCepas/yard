@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tests.policy.contracts.test_test_contract_checks import REPO, SCRIPT
 
 TASK = REPO / "templates" / "base" / "dot_agents" / "templates" / "task.md"
@@ -80,3 +82,25 @@ def test_a_shell_redirect_is_not_a_placeholder(tmp_path: Path) -> None:
 def test_run_does_not_use_a_shell(tmp_path: Path) -> None:
     ok = _task(tmp_path, "| `echo a; echo b` | contains: `a; echo b` |")
     assert _check("--run", str(ok), cwd=tmp_path).returncode == 0
+
+
+class TestOffSwitch:
+    """PROJECT_INIT_VALIDATION_CHECK=0 turns off the `--warn` lint call and nothing else."""
+
+    @pytest.fixture(autouse=True)
+    def _off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PROJECT_INIT_VALIDATION_CHECK", "0")
+
+    def test_the_lint_call_says_it_is_off(self, tmp_path: Path) -> None:
+        p = _task(tmp_path, "| `true` | |")
+        r = _check("--warn", str(p), cwd=tmp_path)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "PROJECT_INIT_VALIDATION_CHECK=0" in r.stderr
+        assert str(p) not in r.stdout
+
+    def test_run_still_runs(self, tmp_path: Path) -> None:
+        p = _task(tmp_path, "| `false` | exit 0 |")
+        assert _check("--run", str(p), cwd=tmp_path).returncode == 1
+
+    def test_a_missing_file_is_still_an_error(self, tmp_path: Path) -> None:
+        assert _check("--warn", "nope.md", cwd=tmp_path).returncode == 2
