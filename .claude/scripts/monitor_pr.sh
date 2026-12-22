@@ -558,7 +558,7 @@ _unresolved_threads() {
   owner=${nwo%%/*}
   repo=${nwo##*/}
   # A failed query prints its error body on stdout, so only a number is an answer (#1172).
-  count=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$PR_NUMBER" -f query='
+  count=$(gh api graphql -f owner="$owner" -f repo="$repo" -F number="$PR_NUMBER" -f query='
     query($owner:String!, $repo:String!, $number:Int!) {
       repository(owner:$owner, name:$repo) {
         pullRequest(number:$number) {
