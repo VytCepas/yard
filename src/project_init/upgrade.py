@@ -533,7 +533,7 @@ def write_base(target: Path, base: dict[str, str]) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")  # LF on all hosts (PI-362)
     # `.claude/` holds a projected copy; --adopt-base does not re-project (yard#1168).
     copy = target / _LEGACY_BASE_REL
-    if copy.is_file() and not copy.is_symlink():
+    if copy.is_file() and not copy.is_symlink() and not copy.parent.is_symlink():
         copy.write_text(text, encoding="utf-8", newline="\n")
 
 

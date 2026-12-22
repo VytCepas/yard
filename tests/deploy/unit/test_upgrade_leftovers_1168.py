@@ -1,4 +1,4 @@
-"""yard#1168: leftovers from the four-repo upgrade. No test here scaffolds."""
+"""yard#1168: leftovers from the four-repo upgrade."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from project_init.scaffold import _presence_flags, _render
+from project_init.scaffold import _presence_flags, _render, load_preset, overlay_layers, scaffold
 from project_init.upgrade import write_base
 from tests.helpers import make_variables
 
@@ -49,6 +49,18 @@ def test_project_init_links_resolve_from_both_trees(flags: dict[str, str]) -> No
         assert agents == claude, link
 
 
+def test_project_init_link_targets_exist_in_a_scaffold(tmp_path: Path) -> None:
+    preset = load_preset("obsidian-only")
+    layers = overlay_layers([], no_plugin=False, memory_stack="obsidian-only", lifecycle=True)
+    variables = make_variables(memory="true", obsidian="true", lifecycle="true")
+    scaffold(tmp_path, {**preset, "layers": [*preset["layers"], *layers]}, variables)
+    text = (tmp_path / ".agents/project-init.md").read_text()
+    links = [link for link in re.findall(r"\]\(([^)]+)\)", text) if "://" not in link]
+    assert links
+    missing = [link for link in links if not (tmp_path / ".agents" / link).exists()]
+    assert not missing
+
+
 def _recorded(root: Path) -> None:
     (root / ".agents").mkdir(exist_ok=True)
     (root / ".agents/config.yaml").write_text("project:\n  name: p\n")
@@ -74,6 +86,17 @@ def test_writing_the_merge_base_creates_no_claude_copy(tmp_path: Path) -> None:
     assert not (tmp_path / ".claude/.upgrade-base.json").exists()
 
 
+def test_writing_the_merge_base_leaves_a_symlinked_claude_alone(tmp_path: Path) -> None:
+    repo, elsewhere = tmp_path / "repo", tmp_path / "elsewhere"
+    repo.mkdir()
+    elsewhere.mkdir()
+    (elsewhere / ".upgrade-base.json").write_text("{}\n")
+    _recorded(repo)
+    (repo / ".claude").symlink_to(elsewhere, target_is_directory=True)
+    write_base(repo, {"AGENTS.md": "new\n"})
+    assert (elsewhere / ".upgrade-base.json").read_text() == "{}\n"
+
+
 def _step(workflow: str, job: str, name: str) -> str:
     jobs = yaml.safe_load((_LIFECYCLE / "dot_github/workflows" / workflow).read_text())["jobs"]
     return next(s["run"] for s in jobs[job]["steps"] if s.get("name") == name)
@@ -90,11 +113,11 @@ def _sh(script: str, cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize(
-    ("config", "source"),
-    [(None, "default"), ("  github_project_number: 7\n", ".agents/config.yaml")],
+    ("config", "source", "number"),
+    [(None, "default", 1), ("  github_project_number: 7\n", ".agents/config.yaml", 7)],
 )
 def test_board_automation_names_where_the_number_came_from(
-    tmp_path: Path, config: str | None, source: str
+    tmp_path: Path, config: str | None, source: str, number: int
 ) -> None:
     if config:
         (tmp_path / ".agents").mkdir()
@@ -103,6 +126,7 @@ def test_board_automation_names_where_the_number_came_from(
     done = _sh(script, tmp_path, GITHUB_ENV=str(tmp_path / "env"))
     assert done.returncode == 0, done.stderr
     assert f"({source}" in done.stdout
+    assert (tmp_path / "env").read_text() == f"PROJECT_NUMBER={number}\n"
 
 
 def test_setup_github_says_when_it_assumes_board_one(tmp_path: Path) -> None:

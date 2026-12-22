@@ -25,6 +25,11 @@ _SUITES = (
 )
 
 
+def _clean_env() -> dict[str, str]:
+    """No GIT_* variable: a hook's GIT_DIR would aim every call here at its repository."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+
+
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=", *args],
@@ -32,6 +37,7 @@ def _git(cwd: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
+        env=_clean_env(),
     ).stdout
 
 
@@ -61,6 +67,26 @@ def _snapshot(tree: Path) -> dict[str, object]:
     }
 
 
+def test_the_helpers_ignore_hook_variables(tmp_path: Path, monkeypatch) -> None:
+    hooked, other = tmp_path / "box" / "hooked", tmp_path / "other"
+    for repo in (hooked, other):
+        repo.mkdir(parents=True)
+    _git(hooked, "init", "-q")
+    _git(hooked, "commit", "-q", "--allow-empty", "-m", "hooked")
+    before = _snapshot(hooked)
+    monkeypatch.setenv("GIT_DIR", str(hooked / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(hooked))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(hooked / ".git/index"))
+    _git(other, "init", "-q")
+    (other / "file").write_text("x\n")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-q", "-m", "other")
+    during = _snapshot(hooked)
+    monkeypatch.undo()
+    assert during == before
+    assert _snapshot(hooked) == before
+
+
 def test_committing_suites_leave_their_worktree_unchanged(tmp_path: Path) -> None:
     tree = _linked_worktree(tmp_path)
     before = _snapshot(tree)
@@ -74,7 +100,7 @@ def test_committing_suites_leave_their_worktree_unchanged(tmp_path: Path) -> Non
         [sys.executable, "-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider"]
         + list(_SUITES),
         cwd=tree,
-        env={**os.environ, **hook_env, "PYTHONPATH": str(tree / "src")},
+        env={**_clean_env(), **hook_env, "PYTHONPATH": str(tree / "src")},
         capture_output=True,
         text=True,
     )

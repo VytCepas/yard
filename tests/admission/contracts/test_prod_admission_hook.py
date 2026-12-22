@@ -989,17 +989,26 @@ WRAPPED_PROSE_1049 = [
     'command git commit -m "docs: never run terraform destroy"',
     # A commit message behind a bare PATH prefix was silent before #1049.
     'PATH=/usr/bin git commit -m "docs: never run terraform destroy"',
+    *(f'{wrapper} echo "terraform destroy"' for wrapper in ("builtin", "nice", "nohup", "time")),
 ]
 
 # The peel's refusals: each of these still asks.
-WRAPPED_PROSE_STILL_FLAGGED_1049 = [
-    f"{prefix} {prose}"
-    for prefix in ("PATH=.", "env PATH=.", "env -S'sh -c x'")
-    for prose in ('echo "terraform destroy"', "grep -rn 'terraform destroy' docs/")
-] + [
-    f'{prefix} git commit -m "docs: never run terraform destroy"'
-    for prefix in ("env PATH=.", "env -S'sh -c x'", "PATH=. command")
-]
+WRAPPED_PROSE_STILL_FLAGGED_1049 = (
+    [
+        f"{prefix} {prose}"
+        for prefix in ("PATH=.", "env PATH=.", "env -S'sh -c x'")
+        for prose in ('echo "terraform destroy"', "grep -rn 'terraform destroy' docs/")
+    ]
+    + [
+        f'{prefix} git commit -m "docs: never run terraform destroy"'
+        for prefix in ("env PATH=.", "env -S'sh -c x'", "PATH=. command")
+    ]
+    + [
+        # An option the wrapper does not model ends the peel.
+        f'{prefix} echo "terraform destroy"'
+        for prefix in ("builtin -p", "nice -n 5", "nohup -x", "time -v")
+    ]
+)
 
 
 class TestQuoteSplitPI1043:
@@ -1034,9 +1043,10 @@ class TestQuoteSplitPI1043:
     def test_controls_stay_allowed(self, tmp_path: Path, command: str):
         assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
 
+    @pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
     @pytest.mark.parametrize("command", WRAPPED_PROSE_1049)
-    def test_wrapped_prose_is_prose(self, tmp_path: Path, command: str):
-        assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
+    def test_wrapped_prose_is_prose(self, tmp_path: Path, command: str, mode: str):
+        assert _run_hook(_payload(command, mode, tmp_path), tmp_path) is None
 
     @pytest.mark.parametrize("command", WRAPPED_PROSE_STILL_FLAGGED_1049)
     def test_refused_peel_still_asks(self, tmp_path: Path, command: str):
