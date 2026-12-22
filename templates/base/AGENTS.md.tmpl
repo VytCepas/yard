@@ -23,7 +23,7 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 
 ## Key rules for agents
 
-- **Precedence** — `scope: project`: this repo wins on workflow, conventions and tooling. Scoped, not total: an ambient layer's safety and verification rules still apply wherever this file is silent.
+- **Precedence** — `scope: project` (older configs say `context: repo`): this repo wins on workflow, conventions and tooling. Scoped, not total: an ambient layer's safety and verification rules still apply wherever this file is silent.
 - **Verify the premise before you plan against it** — an issue, a stale comment or a tool's documented behaviour is a claim, not a fact. Check it against the code, or run the tool, and say how.
 - **A test that cannot fail is worse than no test** — break what a guard guards, watch it fail, restore. Assert parsed structure or behaviour, not a substring.
 - **Reuse before you write** — built-in, then an existing dependency, then a maintained library, then your own code. Read the installed version's docs: `.agents/docs/guides/reuse-and-docs.md`.
