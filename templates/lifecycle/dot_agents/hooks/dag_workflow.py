@@ -9,8 +9,8 @@ Subcommands:
                         hookSpecificOutput with permissionDecision: deny if
                         disallowed (the documented Claude Code schema).
   nodes                 list every DAG node and its prerequisites.
-  push [<branch>] [N]   push current (or named) branch: through Harbor's
-                        gate-push where it is installed, else git with a retry
+  push [<branch>] [N]   push current (or named) branch: through the
+                        machine's gate-push where it has one, else git with a retry
                         on transport failures + remote-SHA verification.
   promote [<pr>]        mark current (or numbered) draft PR ready for review.
   finish [<pr>] [--review-cycle N]
@@ -375,7 +375,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         re.compile(r"\bgit\s+push\b"),
         "branch.pushed",
-        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through Harbor's gate-push where that is installed, and elsewhere retries network failures and verifies the remote SHA.",
+        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA.",
     ),
 ]
 
@@ -635,14 +635,14 @@ def _detect_pr_number() -> int | None:
 # hook. Anchored, so network words in the hook's output do not count (#1172).
 _TRANSIENT_PUSH_RE = re.compile(
     r"^(?:error: RPC failed|(?:fatal|send-pack): (?:the remote end hung up|early EOF|unexpected disconnect)"
-    r"|fatal: unable to access .*(?:error: 5\d\d|resolve host|connect to|timed out|reset|SSL)"
-    r"|remote: Internal Server Error|ssh: |kex_exchange_identification: )",
+    r"|fatal: unable to access .*(?:error: 5\d\d|resolve host|connect to|timed out|reset|SSL_)"
+    r"|remote: Internal Server Error|Connection (?:reset|closed) by |ssh: |kex_exchange_identification: )",
     re.IGNORECASE | re.MULTILINE,
 )
 
 
 def _gate_push(branch: str) -> str | None:
-    """Harbor's `gate-push`, when this push is its to make; None means plain git (#1172).
+    """The machine's `gate-push`, when this push is its to make; None means plain git (#1172).
 
     It pushes the checked-out branch, and only a pre-push hook that calls it can
     skip the checks it already ran. A branch with no change yet (the seed commit

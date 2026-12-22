@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -151,6 +152,27 @@ exec {real} "$@"
         assert repo.on_remote()
 
 
+@pytest.mark.parametrize(
+    ("words", "again"),
+    [
+        ("error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502", True),
+        ("fatal: unable to access 'https://x/': Could not resolve host: x", True),
+        ("Connection reset by 140.82.121.3 port 22", True),
+        ("fatal: unable to access 'https://x/': SSL certificate problem: expired", False),
+        ("fatal: unable to access 'https://x/': The requested URL returned error: 403", False),
+        (" ! [rejected]        feat/x -> feat/x (non-fast-forward)", False),
+        ("3 tests failed: Connection refused, HTTP 500", False),
+    ],
+)
+def test_only_a_transport_failure_is_tried_again(words: str, again: bool):
+    spec = importlib.util.spec_from_file_location("dag_workflow", DAG)
+    assert spec and spec.loader
+    dag = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dag)
+    tail = f"{words}\nerror: failed to push some refs to 'x'\n"
+    assert bool(dag._TRANSIENT_PUSH_RE.search(tail)) == again
+
+
 GH = r"""
 echo "$@" >> "$CALLS"
 case "$*" in
@@ -161,11 +183,13 @@ case "$*" in
 *mergeStateStatus*) echo CLEAN ;;
 *"--json state "*) echo OPEN ;;
 *"--json url"*) echo https://github.com/o/r/pull/7 ;;
-"api graphql"*) echo "$THREADS" ;;
+"api graphql"*) echo "$THREADS"; case "$THREADS" in *errors*) exit 1 ;; esac ;;
 esac
 exit 0
 """
 
+# On a GraphQL error gh skips --jq, prints the error body on stdout and exits 1.
+UNREAD = {"THREADS": '{"data":null,"errors":[{"message":"boom"}]}'}
 REVIEWED = ',{"name":"agent-review","state":"SUCCESS","bucket":"pass"}'
 
 
@@ -215,7 +239,7 @@ class TestWatchMerge:
         return proc, calls.read_text() if calls.exists() else ""
 
     @pytest.mark.parametrize("flags", [["--merge"], ["--merge", "--no-review"]])
-    def test_harbor_gets_the_merge_as_one_command(self, tmp_path: Path, flags: list[str]):
+    def test_the_gate_gets_the_merge_as_one_command(self, tmp_path: Path, flags: list[str]):
         out, calls = self._watch(tmp_path, *flags)
         gate = (tmp_path / "claude/bin/gate-merge.sh").resolve()
         assert out.returncode == 3, out.stdout + out.stderr
@@ -232,15 +256,20 @@ class TestWatchMerge:
         assert "Waiting for a review" in out.stdout
         assert "pr merge" not in calls
 
-    @pytest.mark.parametrize(
-        "kw", [{"DECISION": "CHANGES_REQUESTED"}, {"THREADS": "2"}, {"THREADS": ""}]
-    )
+    @pytest.mark.parametrize("kw", [{"DECISION": "CHANGES_REQUESTED"}, {"THREADS": "2"}, UNREAD])
     def test_open_feedback_is_answered_before_the_handover(self, tmp_path: Path, kw: dict):
         out, _ = self._watch(tmp_path, "--merge", github=kw)
         assert out.returncode == 2, out.stdout + out.stderr
-        assert ("open review feedback" in out.stdout) == (kw != {"THREADS": ""})
-        assert ("could not read the review threads" in out.stderr) == (kw == {"THREADS": ""})
+        assert ("open review feedback" in out.stdout) == (kw != UNREAD)
+        assert ("could not read the review threads" in out.stderr) == (kw == UNREAD)
         assert "gate-merge.sh" not in out.stdout
+
+    def test_unread_threads_stop_a_direct_merge_too(self, tmp_path: Path):
+        out, calls = self._watch(
+            tmp_path, "--merge", "--review-cycle", "2", harbor=False, github=UNREAD
+        )
+        assert out.returncode == 2, out.stdout + out.stderr
+        assert "pr merge" not in calls
 
     @pytest.mark.parametrize(("harbor", "merged"), [(True, False), (False, True)])
     def test_no_admin_merge_round_the_gate(self, tmp_path: Path, harbor: bool, merged: bool):
@@ -275,7 +304,7 @@ class TestWatchMerge:
         out, calls = self._watch(
             tmp_path, "--merge", "--no-review", harbor=False, config="method fast\n"
         )
-        assert out.returncode != 0
+        assert out.returncode == 2
         assert "pr merge" not in calls
         assert "fast" in out.stderr
 

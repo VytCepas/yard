@@ -8,7 +8,7 @@
 #
 # --merge: merge and delete the branch when all checks pass, by the `method`
 #   .agents/ship.config declares (squash when it declares none).
-#   Where Harbor is installed and the repo has a ship.config, Harbor's gate owns
+#   Where the machine has a merge gate and the repo a ship.config, that gate owns
 #   the merge: this script prints its exact command and exits 3 (#1172).
 # --review-cycle N: current review fix cycle count (0-based, default 0).
 #   When N >= MAX_REVIEW_CYCLES and review/decision is still failing or pending,
@@ -22,7 +22,7 @@
 #   overriding the protection setup-github.sh provisioned (2026-07 review).
 # Every admin-merge path above is refused under hard enforcement — the default
 # for every profile (ADR-031). They work only where .agents/config.yaml records
-# an explicit `--enforcement advisory`, and never where Harbor's gate owns the merge.
+# an explicit `--enforcement advisory`, and never where a merge gate owns the merge.
 #
 # Full lifecycle for agents:
 #   1. .agents/scripts/watch-pr.sh <n> --merge
@@ -225,9 +225,9 @@ sys.exit(len(bad))
 " "$IGNORE_CHECKS"
 }
 
-# Harbor's merge gate, when it owns this repo's merges: installed on this machine,
+# The machine's merge gate, when it owns this repo's merges: installed on this machine,
 # and the repo opted in with .agents/ship.config. Prints its path (#1172).
-_harbor_gate() {
+_merge_gate() {
   local bin
   [ -f "$SCRIPT_DIR/../ship.config" ] || return 1
   bin=$(CDPATH='' cd -P -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/bin" 2>/dev/null && pwd -P) || return 1
@@ -237,11 +237,11 @@ _harbor_gate() {
 
 # The gate wants to be run as the whole command, so it is handed over, never called
 # from inside this script. Exit 3 = ready, not merged yet.
-_hand_to_harbor() {
+_hand_to_merge_gate() {
   local gate nwo
-  gate=$(_harbor_gate) || return 0
+  gate=$(_merge_gate) || return 0
   nwo=$(gh repo view --json nameWithOwner -q '.nameWithOwner' 2>/dev/null) || nwo="<owner/repo>"
-  echo "PR #$PR_NUMBER is ready, not merged. Harbor's gate merges it; run exactly this, on its own:"
+  echo "PR #$PR_NUMBER is ready, not merged. This machine's merge gate merges it; run exactly this, on its own:"
   echo "  $gate $nwo $PR_NUMBER"
   exit 3
 }
@@ -441,8 +441,8 @@ _merge_with_retry() {
 }
 
 _admin_merge() {
-  if _harbor_gate >/dev/null; then
-    echo "ERROR: no admin merge here — Harbor's gate owns this repo's merges, and it has no override." >&2
+  if _merge_gate >/dev/null; then
+    echo "ERROR: no admin merge here — this machine's merge gate owns this repo's merges, and it has no override." >&2
     return 1
   fi
   # Hard enforcement must bind, whatever the profile (ADR-031, superseding
@@ -551,13 +551,14 @@ _has_review_activity() {
 # "every review comment is resolved" IS the review gate. GitHub enforces the same
 # thing server-side via required_conversation_resolution; checking it here turns
 # a late, opaque "merge blocked" into an actionable review cycle.
-# Echoes a count, or nothing when the query fails — callers treat that as unknown.
+# Echoes a count; fails, and says so, when GitHub gave none. Callers stop on that.
 _unresolved_threads() {
-  local nwo owner repo
-  nwo=$(gh repo view --json nameWithOwner -q '.nameWithOwner' 2>/dev/null) || return 0
+  local nwo owner repo count
+  nwo=$(gh repo view --json nameWithOwner -q '.nameWithOwner' 2>/dev/null) || nwo=""
   owner=${nwo%%/*}
   repo=${nwo##*/}
-  gh api graphql -F owner="$owner" -F repo="$repo" -F number="$PR_NUMBER" -f query='
+  # A failed query prints its error body on stdout, so only a number is an answer (#1172).
+  count=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$PR_NUMBER" -f query='
     query($owner:String!, $repo:String!, $number:Int!) {
       repository(owner:$owner, name:$repo) {
         pullRequest(number:$number) {
@@ -565,7 +566,14 @@ _unresolved_threads() {
         }
       }
     }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[]
-             | select(.isResolved == false)] | length' 2>/dev/null || true
+             | select(.isResolved == false)] | length' 2>/dev/null) || count=""
+  case "$count" in
+  '' | *[!0-9]*)
+    echo "ERROR: could not read the review threads of PR #$PR_NUMBER — re-run once GitHub answers." >&2
+    return 1
+    ;;
+  esac
+  printf '%s\n' "$count"
 }
 
 # PI-706: `gh pr checks` reports the rollup for whatever commit the API believes
@@ -719,7 +727,7 @@ fi
 # flag guaranteed to fail there.
 if [ "$NO_REVIEW" -eq 1 ] && [ "$MODE" = "--merge" ]; then
   echo "PR #$PR_NUMBER: CI passed. --no-review specified — skipping review gate."
-  _hand_to_harbor
+  _hand_to_merge_gate
   MERGE_STATE=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q '.mergeStateStatus' 2>/dev/null || echo "UNKNOWN")
   if [ "$MERGE_STATE" = "CLEAN" ] || [ "$MERGE_STATE" = "UNSTABLE" ]; then
     if _merge_with_retry; then
@@ -744,15 +752,11 @@ REVIEW_TIMEOUT=360
 REVIEW_ELAPSED=0
 REVIEW_DECISION=$(_get_review_decision)
 
-# Harbor's gate judges the `agent-review` status at the exact head itself, so where it
+# The merge gate judges the `agent-review` status at the exact head itself, so where it
 # owns the merge a passed one is the review: open feedback is answered first, and no
 # other reviewer is waited for (#1172). Without that status the waits below apply.
-if [ "$MODE" = "--merge" ] && _harbor_gate >/dev/null && [ "$(_check_bucket agent-review)" = "pass" ]; then
-  UNRESOLVED=$(_unresolved_threads)
-  if [ -z "$UNRESOLVED" ]; then
-    echo "ERROR: could not read the review threads of PR #$PR_NUMBER — re-run once GitHub answers." >&2
-    exit 2
-  fi
+if [ "$MODE" = "--merge" ] && _merge_gate >/dev/null && [ "$(_check_bucket agent-review)" = "pass" ]; then
+  UNRESOLVED=$(_unresolved_threads) || exit 2
   if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ] || [ "$UNRESOLVED" -gt 0 ]; then
     echo "PR #$PR_NUMBER has open review feedback:"
     _print_review_comments
@@ -760,7 +764,7 @@ if [ "$MODE" = "--merge" ] && _harbor_gate >/dev/null && [ "$(_check_bucket agen
     echo "  .agents/scripts/watch-pr.sh $PR_NUMBER --merge"
     exit 2
   fi
-  _hand_to_harbor
+  _hand_to_merge_gate
 fi
 
 # A `risk:<tier>` label or a `Risk: <tier>` body line picks that tier's cycles
@@ -902,8 +906,8 @@ fi
 # required_conversation_resolution enforces server-side, surfaced as a review
 # cycle rather than an opaque "merge blocked" at the last step.
 if [ -z "$REVIEW_DECISION" ] && [ "$MODE" = "--merge" ]; then
-  UNRESOLVED=$(_unresolved_threads)
-  if [ "${UNRESOLVED:-0}" -gt 0 ]; then
+  UNRESOLVED=$(_unresolved_threads) || exit 2
+  if [ "$UNRESOLVED" -gt 0 ]; then
     echo "PR #$PR_NUMBER: ${UNRESOLVED} unresolved review comment(s) (cycle $REVIEW_CYCLE/$MAX_REVIEW_CYCLES):"
     _print_review_comments
     NEXT=$((REVIEW_CYCLE + 1))
@@ -939,7 +943,7 @@ fi
 
 PR_URL=$(gh pr view "$PR_NUMBER" --json url -q '.url')
 echo "PR #$PR_NUMBER passed: $PR_URL"
-[ "$MODE" != "--merge" ] || _hand_to_harbor
+[ "$MODE" != "--merge" ] || _hand_to_merge_gate
 
 # The review gate above has passed. If the derived status has not caught up,
 # nudge it before attempting the merge — not after, when the failure mode is an
