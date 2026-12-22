@@ -27,6 +27,7 @@ lint:
     just gate-checks
     uv run python .agents/scripts/check-test-contract.py exit-codes
     uv run --with pytest python .agents/scripts/check-test-contract.py discovery
+    uv run python .agents/scripts/check-test-contract.py validation --warn
     uv run python .agents/scripts/check-layers.py
     uv run python .agents/scripts/check-comments.py
 

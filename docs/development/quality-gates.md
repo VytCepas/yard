@@ -95,6 +95,25 @@ across jobs is `Install uv` (5×, identical pinned SHA); renovate keeps those pi
 in sync automatically, so extracting a composite action adds indirection for
 negligible DRY gain. Revisit if per-job setup grows.
 
+## Agent rules and what holds them
+
+[`contracts/agent-rules.tsv`](../../contracts/agent-rules.tsv) has one row per rule in
+`templates/base/AGENTS.md.tmpl`: the files that hold it and `block`, `warn` or `none` with the
+reason. `tests/policy/contracts/test_agent_rules_table.py` keeps it true.
+
+The checks outside that file, per stack (`just lint`):
+
+| Check | Python | Node | Go | Rust |
+|---|---|---|---|---|
+| Task `## Validation` block | warn | warn | warn | warn |
+| Added comment blocks | block | block | block | block |
+| Import layers | block, off until `.agents/layers.toml` has layers | none: ESLint `no-restricted-imports` can, not configured | none: golangci-lint `depguard` can, not configured | none: no tool in the scaffold |
+| Exact exit codes | block | none | none | none |
+| Every test file is collected | block | none | none | none |
+
+CI checks out at depth 1, so the comment check finds no `origin/main` there and judges nothing;
+it binds locally, at commit and push. The Go job calls both scripts itself, not `just lint`.
+
 ## Inventory & decisions
 
 Decision legend: **keep** (unchanged), **promote** (make stronger / adopt onto the repo),
@@ -110,9 +129,9 @@ Decision legend: **keep** (unchanged), **promote** (make stronger / adopt onto t
 | Exact exit codes (test contract rule 2) | ✅ in `just lint` (Python) | ✅ in `just lint` | **keep** both | `check-test-contract.py exit-codes` fails an assertion that accepts any non-zero exit; ratchet at zero, an exemption needs a reason on the line (#1052). |
 | Test discovery (test contract rule 4) | ✅ in `just lint` (Python) | ✅ in `just lint` | **keep** both | `check-test-contract.py discovery` fails a file under `tests/` defining a test that a full `pytest --collect-only` never reaches (#1053). |
 | Stop / TaskCompleted gate (#1163) | ✅ `stop-gate.sh` runs `just test-quick` when files changed; red blocks the stop | — | **keep** template | A turn cannot end on red tests; `stop_hook_active` always passes so it cannot loop; `PROJECT_INIT_STOP_GATE=0` turns it off (ADR-032). |
-| Validation contract (#1163) | ✅ `check-test-contract.py validation` on `.agents/tasks/*.md` | — | **keep** template | A task's `## Validation` rows (command, expected) exist before code and `--run` executes them. |
+| Validation contract (#1163, #1154) | ✅ `check-test-contract.py validation --warn` on `.agents/tasks/*.md`, in `just lint` of every stack | — | **keep** template | A missing or empty `## Validation` block is reported, not blocking; drop `--warn` to block, `PROJECT_INIT_VALIDATION_CHECK=0` turns it off. Lint never runs the rows; `--run` does. |
 | Import layers (#1163) | ✅ in `just lint` (Python; empty `.agents/layers.toml` = off) | — | **keep** template | `check-layers.py` fails a cross-layer import and names the fix. |
-| Comment policy (#1163) | ✅ ruff `ERA`, no forced `D`; `check-comments.py` in `just lint` | — | **keep** template | More than 3 added comment lines in a row fails unless `comment-ok: <why>`; configurable in `.agents/comments.toml`. |
+| Comment policy (#1163) | ✅ ruff `ERA` (Python), no forced `D`; `check-comments.py` in `just lint` of every stack | — | **keep** template | More than 3 added comment lines in a row fails unless `comment-ok: <why>`; configurable in `.agents/comments.toml`. Rust `///`, a Go block on a declaration and scaffold-owned dirs (`.agents/`, `.claude/`, `gates/`, `vendor/`) are not judged. |
 | Readiness level (#1163) | ✅ `project-init doctor --readiness` / `--fleet` | — | **keep** template | L0 to L4; branch protection is read from GitHub, "not checked" when unreadable. |
 | Naming standard ratchet | ✅ in `just lint` (`just naming`; Go CI runs the script as its own step) | ✅ in `just lint` (`just naming`) | **promote** (repo adopts) | `gates/naming-check.sh` judges names with harbor's vendored `lint-name.sh` (`vendor/naming/`, no harbor checkout in CI) against a committed `gates/naming.baseline`: a new finding fails, a fixed one must be deleted from the baseline, and no vendored package or harbor means `UNCHECKED`, exit 3. A scaffold baselines the template's own findings; `upgrade --accept-new naming-gate` seeds the repo's current ones (harbor#967). The repo runs the shipped gate in place (`NAMING_ROOT=. sh templates/base/gates/naming-check.sh`) with its own `naming-exemptions.tsv` and `gates/naming.baseline`. |
 | uv/bun toolchain ratchet (yard#1154) | ✅ in `just lint` (`just toolchain`) | ✅ in `just lint` (`just toolchain`; the Go CI job runs the script as its own step) | **promote** (repo adopts) | `gates/toolchain-check.sh` applies in a scaffold (`.agents/config.yaml`) wherever a `package.json` (bun) or `pyproject.toml`/`requirements*.txt` (uv) exists, lockfile or not; elsewhere where `uv.lock` or `bun.lock`/`bun.lockb` exists. It flags bare `pip install`, `python -m venv`, `pipx`, `npm`/`yarn`/`pnpm` install, ci, run, pack, publish, `npx`, and a `package-lock.json`, `yarn.lock` or `pnpm-lock.yaml` beside a bun-owned `package.json` (in a scaffold: any `package.json`), in Dockerfiles, workflows, justfile, Makefile, `*.sh` and `package.json`; `uv pip` and `bunx` pass. A baseline (`gates/toolchain.baseline`, `--seed`) holds today's findings: a new one fails, a fixed one must be deleted. The matcher is a separate script (`gates/toolchain-match.sh`, `--uv`/`--bun`, stdin ok) so a write-time rule can call it. A scaffold and `upgrade --accept-new naming-gate` seed the baseline. The repo runs the shipped gate in place (`TOOLCHAIN_ROOT=.`). |

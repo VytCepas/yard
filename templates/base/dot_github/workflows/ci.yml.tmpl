@@ -489,6 +489,11 @@ jobs:
       - name: Toolchain gate
         run: sh gates/toolchain-check.sh
 
+      - name: Task validation blocks and comment length
+        run: |
+          python3 .agents/scripts/check-test-contract.py validation --warn
+          python3 .agents/scripts/check-comments.py
+
       # Tests run via the justfile recipe agents and humans use (PI-139);
       # lint stays on the action above, which installs and caches the binary.
       - name: Install just

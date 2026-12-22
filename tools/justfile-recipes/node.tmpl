@@ -33,6 +33,8 @@ lint:
     just toolchain
     just docs-check
     just gate-checks
+    sh -c 'if [ -f .agents/scripts/check-test-contract.py ]; then bash .agents/hooks/python-resolve.sh .agents/scripts/check-test-contract.py validation --warn; else echo "check-test-contract.py not installed here (project-init upgrade --apply --accept-new all)"; fi'
+    sh -c 'if [ -f .agents/scripts/check-comments.py ]; then bash .agents/hooks/python-resolve.sh .agents/scripts/check-comments.py; else echo "check-comments.py not installed here (project-init upgrade --apply --accept-new all)"; fi'
 
 # static type check (strict mode per tsconfig.base.json)
 # no-op on a fresh scaffold with no .ts sources yet — tsc errors with TS18003
