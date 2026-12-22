@@ -118,8 +118,10 @@ class TestPush:
         assert repo.lines("gate-calls") == []
         assert repo.on_remote()
 
-    def test_a_hook_refusal_runs_the_hook_once(self, repo: _Repo):
-        repo.hook("echo 'lint failed' >&2; exit 1")
+    @pytest.mark.parametrize("words", ["", "; echo 'Connection refused: error: 500' >&2"])
+    def test_a_hook_refusal_runs_the_hook_once(self, repo: _Repo, words: str):
+        """Network words in the hook's own output are not git's transport failure."""
+        repo.hook(f"echo 'lint failed' >&2{words}; exit 1")
         repo.commit("a.txt")
         out = repo.push()
         assert out.returncode == 1
@@ -159,7 +161,7 @@ case "$*" in
 *mergeStateStatus*) echo CLEAN ;;
 *"--json state "*) echo OPEN ;;
 *"--json url"*) echo https://github.com/o/r/pull/7 ;;
-"api graphql"*) echo "${THREADS:-0}" ;;
+"api graphql"*) echo "$THREADS" ;;
 esac
 exit 0
 """
@@ -185,7 +187,7 @@ class TestWatchMerge:
         base = REPO_ROOT / "templates/base/dot_agents"
         (agents / "scripts/gh-host.sh").write_text((base / "scripts/gh-host.sh").read_text())
         _sh(agents / "hooks/python-resolve.sh", f'exec {sys.executable} "$@"\n')
-        (agents / "config.yaml").write_text("project_key: PI\n")
+        (agents / "config.yaml").write_text("enforcement: advisory\nis_enforcement_lowered: true\n")
         if config is not None:
             (agents / "ship.config").write_text(config)
         cfg = tmp / "claude"
@@ -230,11 +232,25 @@ class TestWatchMerge:
         assert "Waiting for a review" in out.stdout
         assert "pr merge" not in calls
 
-    @pytest.mark.parametrize("kw", [{"DECISION": "CHANGES_REQUESTED"}, {"THREADS": "2"}])
+    @pytest.mark.parametrize(
+        "kw", [{"DECISION": "CHANGES_REQUESTED"}, {"THREADS": "2"}, {"THREADS": ""}]
+    )
     def test_open_feedback_is_answered_before_the_handover(self, tmp_path: Path, kw: dict):
         out, _ = self._watch(tmp_path, "--merge", github=kw)
         assert out.returncode == 2, out.stdout + out.stderr
+        assert ("open review feedback" in out.stdout) == (kw != {"THREADS": ""})
+        assert ("could not read the review threads" in out.stderr) == (kw == {"THREADS": ""})
         assert "gate-merge.sh" not in out.stdout
+
+    @pytest.mark.parametrize(("harbor", "merged"), [(True, False), (False, True)])
+    def test_no_admin_merge_round_the_gate(self, tmp_path: Path, harbor: bool, merged: bool):
+        """Lowered enforcement still admin-merges, but only where no gate owns the merge."""
+        github = {"EXTRA_CHECK": "", "DECISION": "REVIEW_REQUIRED"}
+        out, calls = self._watch(
+            tmp_path, "--merge", "--review-cycle", "2", harbor=harbor, github=github
+        )
+        assert out.returncode == (0 if merged else 1), out.stdout + out.stderr
+        assert ("pr merge 7 --squash --delete-branch --admin" in calls) == merged
 
     @pytest.mark.parametrize("kw", [{"harbor": False}, {"config": None}])
     def test_without_harbor_or_an_opt_in_it_merges_itself(self, tmp_path: Path, kw: dict):

@@ -375,7 +375,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         re.compile(r"\bgit\s+push\b"),
         "branch.pushed",
-        "Use .agents/scripts/push-branch.sh instead of raw `git push` so transient GitHub failures are retried and the remote SHA is verified.",
+        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through Harbor's gate-push where that is installed, and elsewhere retries network failures and verifies the remote SHA.",
     ),
 ]
 
@@ -630,12 +630,14 @@ def _detect_pr_number() -> int | None:
         return None
 
 
-# Transport failures: the only ones another try can fix. A hook or a server rule
-# that refused refuses again, and each try re-runs the whole pre-push hook (#1172).
+# Transport failures, in git's own words: the only ones another try can fix. A hook or
+# a server rule that refused refuses again, and each try re-runs the whole pre-push
+# hook. Anchored, so network words in the hook's output do not count (#1172).
 _TRANSIENT_PUSH_RE = re.compile(
-    r"RPC failed|hung up unexpectedly|early EOF|Could not resolve host"
-    r"|Connection (?:reset|refused|timed out)|Operation timed out|(?:HTTP|error:) 5\d\d",
-    re.IGNORECASE,
+    r"^(?:error: RPC failed|(?:fatal|send-pack): (?:the remote end hung up|early EOF|unexpected disconnect)"
+    r"|fatal: unable to access .*(?:error: 5\d\d|resolve host|connect to|timed out|reset|SSL)"
+    r"|remote: Internal Server Error|ssh: |kex_exchange_identification: )",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -644,7 +646,8 @@ def _gate_push(branch: str) -> str | None:
 
     It pushes the checked-out branch, and only a pre-push hook that calls it can
     skip the checks it already ran. A branch with no change yet (the seed commit
-    start-issue.sh pushes) has nothing for its review check to cover.
+    start-issue.sh pushes) has nothing for its review check to cover; one that
+    cannot be compared goes to the gate.
     """
     tool = shutil.which("gate-push")
     if tool is None or branch != _current_branch():

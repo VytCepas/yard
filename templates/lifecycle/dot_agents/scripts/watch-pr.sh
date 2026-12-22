@@ -22,7 +22,7 @@
 #   overriding the protection setup-github.sh provisioned (2026-07 review).
 # Every admin-merge path above is refused under hard enforcement — the default
 # for every profile (ADR-031). They work only where .agents/config.yaml records
-# an explicit `--enforcement advisory`.
+# an explicit `--enforcement advisory`, and never where Harbor's gate owns the merge.
 #
 # Full lifecycle for agents:
 #   1. .agents/scripts/watch-pr.sh <n> --merge
@@ -749,7 +749,11 @@ REVIEW_DECISION=$(_get_review_decision)
 # other reviewer is waited for (#1172). Without that status the waits below apply.
 if [ "$MODE" = "--merge" ] && _harbor_gate >/dev/null && [ "$(_check_bucket agent-review)" = "pass" ]; then
   UNRESOLVED=$(_unresolved_threads)
-  if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ] || [ "${UNRESOLVED:-0}" -gt 0 ]; then
+  if [ -z "$UNRESOLVED" ]; then
+    echo "ERROR: could not read the review threads of PR #$PR_NUMBER — re-run once GitHub answers." >&2
+    exit 2
+  fi
+  if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ] || [ "$UNRESOLVED" -gt 0 ]; then
     echo "PR #$PR_NUMBER has open review feedback:"
     _print_review_comments
     echo "Address it, resolve the threads, push, then re-run:"

@@ -35,7 +35,7 @@ class TestHardRefusesAdminMerge:
 
     def test_advisory_admin_merge_path_intact(self):
         # Admin-merge remains only for an explicitly recorded advisory posture.
-        assert "--squash --delete-branch --admin" in _MONITOR.read_text()
+        assert '"$MERGE_FLAG" --delete-branch --admin' in _MONITOR.read_text()
 
 
 class TestHardLayerRuleset:
