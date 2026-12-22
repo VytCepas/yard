@@ -9,8 +9,9 @@ Subcommands:
                         hookSpecificOutput with permissionDecision: deny if
                         disallowed (the documented Claude Code schema).
   nodes                 list every DAG node and its prerequisites.
-  push [<branch>] [N]   push current (or named) branch with retry + remote-SHA
-                        verification (handles transient GitHub 5xx).
+  push [<branch>] [N]   push current (or named) branch: through Harbor's
+                        gate-push where it is installed, else git with a retry
+                        on transport failures + remote-SHA verification.
   promote [<pr>]        mark current (or numbered) draft PR ready for review.
   finish [<pr>] [--review-cycle N]
                         push, promote, then exec watch-pr.sh --merge.
@@ -38,9 +39,11 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 GRAPH: dict[str, list[str]] = {
@@ -627,11 +630,52 @@ def _detect_pr_number() -> int | None:
         return None
 
 
-def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> int:
-    """Push the current (or named) branch with retry + remote-SHA verification.
+# Transport failures: the only ones another try can fix. A hook or a server rule
+# that refused refuses again, and each try re-runs the whole pre-push hook (#1172).
+_TRANSIENT_PUSH_RE = re.compile(
+    r"RPC failed|hung up unexpectedly|early EOF|Could not resolve host"
+    r"|Connection (?:reset|refused|timed out)|Operation timed out|(?:HTTP|error:) 5\d\d",
+    re.IGNORECASE,
+)
 
-    Handles transient GitHub 5xx where `git push` exits non-zero but the
-    commit actually landed on the remote. *force* adds --force-with-lease
+
+def _gate_push(branch: str) -> str | None:
+    """Harbor's `gate-push`, when this push is its to make; None means plain git (#1172).
+
+    It pushes the checked-out branch, and only a pre-push hook that calls it can
+    skip the checks it already ran. A branch with no change yet (the seed commit
+    start-issue.sh pushes) has nothing for its review check to cover.
+    """
+    tool = shutil.which("gate-push")
+    if tool is None or branch != _current_branch():
+        return None
+    _, hook = _git(["rev-parse", "--git-path", "hooks/pre-push"])
+    try:
+        if "gate-push" not in Path(hook.strip()).read_text(encoding="utf-8", errors="replace"):
+            return None
+    except OSError:
+        return None
+    unchanged, _ = _git(["diff", "--quiet", f"origin/main...{branch}"])
+    return None if unchanged == 0 else tool
+
+
+def _push_once(push_cmd: list[str]) -> tuple[int, str]:
+    """Run one push, passing its stderr through; return its code and last lines."""
+    tail: deque[str] = deque(maxlen=5)
+    with subprocess.Popen(  # noqa: S603 — fixed git argv + validated branch name, never a shell string
+        push_cmd, stderr=subprocess.PIPE, text=True, errors="replace"
+    ) as proc:
+        for line in proc.stderr or ():
+            sys.stderr.write(line)
+            tail.append(line)
+    return proc.returncode, "".join(tail)
+
+
+def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> int:
+    """Push the current (or named) branch: gate-push where it applies, else plain git.
+
+    Plain git handles transient GitHub 5xx where `git push` exits non-zero but
+    the commit actually landed on the remote. *force* adds --force-with-lease
     for the rebase-after-squash-merge case; main/master are refused.
     """
     if branch is None:
@@ -648,6 +692,10 @@ def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> in
             "push: refusing to push main/master directly — open a feature branch + PR\n"
         )
         return 1
+
+    gate_push = None if force else _gate_push(branch)
+    if gate_push:
+        return subprocess.run([gate_push, "-u", "origin"]).returncode  # noqa: S603 — resolved tool path, fixed argv
 
     code, sha_out = _git(["rev-parse", branch])
     if code != 0:
@@ -669,8 +717,8 @@ def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> in
         push_cmd = ["git", "push", "-u", "origin", branch]
         if force:
             push_cmd.append("--force-with-lease")
-        proc = subprocess.run(push_cmd)  # noqa: S603 — fixed git argv + validated branch name, never a shell string
-        if proc.returncode == 0:
+        code, tail = _push_once(push_cmd)
+        if code == 0:
             sys.stdout.write(f"push: pushed {branch} ({expected_sha})\n")
             return 0
         if remote_has_sha():
@@ -680,6 +728,9 @@ def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> in
             )
             _git(["branch", f"--set-upstream-to=origin/{branch}", branch])
             return 0
+        if not _TRANSIENT_PUSH_RE.search(tail):
+            sys.stderr.write("push: refused, not a network failure: fix the cause above\n")
+            return 1
         if attempt < max_retries:
             time.sleep(3)
     sys.stderr.write(f"push: failed after {max_retries} retries\n")

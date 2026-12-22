@@ -11,6 +11,6 @@ Helper scripts invoked by the user, by hooks, or by agents via the Bash tool. Pr
 - **`create-pr-without-issue.sh`** — Create or reuse a no-issue branch, push it, and open a draft PR
 - **`push-branch.sh`** — Push current branch with retry and remote-SHA verification (handles transient 5xx errors)
 - **`promote-review.sh`** — Mark a draft PR ready for review
-- **`watch-pr.sh`** — Poll PR checks and optionally squash-merge with `--merge`
+- **`watch-pr.sh`** — Poll PR checks and optionally merge with `--merge` (or hand the merge to Harbor's gate where it is installed)
 - **`finish-pr.sh`** — Composite: push, mark ready, monitor checks/review, and merge
 - **`setup-github.sh`** — One-time GitHub repository governance setup (board fields, review settings, branch protection and the owner-binding ruleset — applied by default, ADR-031){{/if lifecycle}}

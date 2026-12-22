@@ -156,7 +156,7 @@ fi
 # that would mix gh's error text into ISSUE_TITLE and defeat the empty-check)
 # so an auth/network failure is reported as itself, not as "issue not found"
 # (Copilot review).
-GH_ERR=$(mktemp)
+GH_ERR=$(mktemp "${TMPDIR:-/tmp}/start-issue.XXXXXX")
 ISSUE_TITLE=$(gh issue view "$ISSUE_NUMBER" --json title -q '.title' 2>"$GH_ERR" || true)
 if [ -z "$ISSUE_TITLE" ]; then
   echo "ERROR: could not fetch issue #$ISSUE_NUMBER — it may not exist, or gh failed:" >&2
@@ -270,7 +270,7 @@ _create_pr() {
     --body "$PR_BODY"
 }
 
-PR_ERR=$(mktemp)
+PR_ERR=$(mktemp "${TMPDIR:-/tmp}/start-issue.XXXXXX")
 if ! PR_URL=$(_create_pr 2>"$PR_ERR"); then
   if grep -qi "No commits between" "$PR_ERR"; then
     # Whatever the local refs said, GitHub judged the branch empty — the seed

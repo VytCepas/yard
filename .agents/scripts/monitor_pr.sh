@@ -6,7 +6,10 @@
 # Usage:
 #   .agents/scripts/monitor_pr.sh <pr-number> [--merge] [--review-cycle N] [--no-review] [--admin]
 #
-# --merge: squash-merge and delete branch automatically when all checks pass.
+# --merge: merge and delete the branch when all checks pass, by the `method`
+#   .agents/ship.config declares (squash when it declares none).
+#   Where Harbor is installed and the repo has a ship.config, Harbor's gate owns
+#   the merge: this script prints its exact command and exits 3 (#1172).
 # --review-cycle N: current review fix cycle count (0-based, default 0).
 #   When N >= MAX_REVIEW_CYCLES and review/decision is still failing or pending,
 #   it reaches for an --admin merge — refused under hard enforcement (below).
@@ -222,8 +225,46 @@ sys.exit(len(bad))
 " "$IGNORE_CHECKS"
 }
 
-# PI-939: read the derived review/decision commit status, or "" if absent.
-_review_decision_state() {
+# Harbor's merge gate, when it owns this repo's merges: installed on this machine,
+# and the repo opted in with .agents/ship.config. Prints its path (#1172).
+_harbor_gate() {
+  local bin
+  [ -f "$SCRIPT_DIR/../ship.config" ] || return 1
+  bin=$(CDPATH='' cd -P -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/bin" 2>/dev/null && pwd -P) || return 1
+  [ -f "$bin/gate-merge.sh" ] || return 1
+  printf '%s\n' "$bin/gate-merge.sh"
+}
+
+# The gate wants to be run as the whole command, so it is handed over, never called
+# from inside this script. Exit 3 = ready, not merged yet.
+_hand_to_harbor() {
+  local gate nwo
+  gate=$(_harbor_gate) || return 0
+  nwo=$(gh repo view --json nameWithOwner -q '.nameWithOwner' 2>/dev/null) || nwo="<owner/repo>"
+  echo "PR #$PR_NUMBER is ready, not merged. Harbor's gate merges it; run exactly this, on its own:"
+  echo "  $gate $nwo $PR_NUMBER"
+  exit 3
+}
+
+# The merge flag for the `method` ship.config declares.
+_merge_flag() {
+  local declared=""
+  [ ! -f "$SCRIPT_DIR/../ship.config" ] ||
+    declared=$(awk '$1 == "method" { print $2; exit }' "$SCRIPT_DIR/../ship.config")
+  case "$declared" in
+  "" | squash) echo --squash ;;
+  merge | merge-commit) echo --merge ;;
+  rebase) echo --rebase ;;
+  *)
+    echo "ERROR: .agents/ship.config method '$declared' is not squash, merge-commit or rebase." >&2
+    return 1
+    ;;
+  esac
+}
+MERGE_FLAG=$(_merge_flag) || exit 2
+
+# The bucket of one named check on the PR, or "" if absent.
+_check_bucket() {
   gh pr checks "$PR_NUMBER" --json name,bucket 2>/dev/null | "$PY" -c "
 import json, sys
 try:
@@ -231,10 +272,15 @@ try:
 except Exception:
     sys.exit(0)
 for c in data:
-    if c.get('name') == 'review/decision':
+    if c.get('name') == sys.argv[1]:
         print(c.get('bucket') or '')
         break
-" 2>/dev/null || true
+" "$1" 2>/dev/null || true
+}
+
+# PI-939: read the derived review/decision commit status, or "" if absent.
+_review_decision_state() {
+  _check_bucket review/decision
 }
 
 # PI-939: re-trigger review-status.yml with a plain PR comment.
@@ -378,7 +424,7 @@ _merge_with_retry() {
   # word splitting of the delay list is intended
   # shellcheck disable=SC2086
   for delay in $delays; do
-    if _run_gh pr merge "$PR_NUMBER" --squash --delete-branch; then
+    if _run_gh pr merge "$PR_NUMBER" "$MERGE_FLAG" --delete-branch; then
       return 0
     fi
     if _pr_is_merged; then
@@ -388,13 +434,17 @@ _merge_with_retry() {
     echo "  merge not accepted yet — retrying in ${delay}s"
     sleep "$delay"
   done
-  if _run_gh pr merge "$PR_NUMBER" --squash --delete-branch || _pr_is_merged; then
+  if _run_gh pr merge "$PR_NUMBER" "$MERGE_FLAG" --delete-branch || _pr_is_merged; then
     return 0
   fi
   return 1
 }
 
 _admin_merge() {
+  if _harbor_gate >/dev/null; then
+    echo "ERROR: no admin merge here — Harbor's gate owns this repo's merges, and it has no override." >&2
+    return 1
+  fi
   # Hard enforcement must bind, whatever the profile (ADR-031, superseding
   # ADR-013 §5): admin-merge bypasses the server-side rules, so it is refused —
   # use auto-merge / the merge queue under the required checks instead. Only an
@@ -406,7 +456,7 @@ _admin_merge() {
     echo "  one human approves from a second identity, e.g. an App-authored PR)." >&2
     return 1
   fi
-  if _run_gh pr merge "$PR_NUMBER" --squash --delete-branch --admin || _pr_is_merged; then
+  if _run_gh pr merge "$PR_NUMBER" "$MERGE_FLAG" --delete-branch --admin || _pr_is_merged; then
     echo "Merged PR #$PR_NUMBER (admin)"
     _cleanup_local_branch
   else
@@ -669,6 +719,7 @@ fi
 # flag guaranteed to fail there.
 if [ "$NO_REVIEW" -eq 1 ] && [ "$MODE" = "--merge" ]; then
   echo "PR #$PR_NUMBER: CI passed. --no-review specified — skipping review gate."
+  _hand_to_harbor
   MERGE_STATE=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q '.mergeStateStatus' 2>/dev/null || echo "UNKNOWN")
   if [ "$MERGE_STATE" = "CLEAN" ] || [ "$MERGE_STATE" = "UNSTABLE" ]; then
     if _merge_with_retry; then
@@ -692,6 +743,21 @@ fi
 REVIEW_TIMEOUT=360
 REVIEW_ELAPSED=0
 REVIEW_DECISION=$(_get_review_decision)
+
+# Harbor's gate judges the `agent-review` status at the exact head itself, so where it
+# owns the merge a passed one is the review: open feedback is answered first, and no
+# other reviewer is waited for (#1172). Without that status the waits below apply.
+if [ "$MODE" = "--merge" ] && _harbor_gate >/dev/null && [ "$(_check_bucket agent-review)" = "pass" ]; then
+  UNRESOLVED=$(_unresolved_threads)
+  if [ "$REVIEW_DECISION" = "CHANGES_REQUESTED" ] || [ "${UNRESOLVED:-0}" -gt 0 ]; then
+    echo "PR #$PR_NUMBER has open review feedback:"
+    _print_review_comments
+    echo "Address it, resolve the threads, push, then re-run:"
+    echo "  .agents/scripts/monitor_pr.sh $PR_NUMBER --merge"
+    exit 2
+  fi
+  _hand_to_harbor
+fi
 
 # A `risk:<tier>` label or a `Risk: <tier>` body line picks that tier's cycles
 # (config.yaml `review_cycles_<tier>`) unless PI_REVIEW_CYCLES pins the count.
@@ -869,6 +935,7 @@ fi
 
 PR_URL=$(gh pr view "$PR_NUMBER" --json url -q '.url')
 echo "PR #$PR_NUMBER passed: $PR_URL"
+[ "$MODE" != "--merge" ] || _hand_to_harbor
 
 # The review gate above has passed. If the derived status has not caught up,
 # nudge it before attempting the merge — not after, when the failure mode is an
@@ -915,7 +982,7 @@ if [ "$MODE" = "--merge" ]; then
     fi
   else
     if ! _merge_with_retry; then
-      if ! _run_gh pr merge "$PR_NUMBER" --squash --delete-branch --auto; then
+      if ! _run_gh pr merge "$PR_NUMBER" "$MERGE_FLAG" --delete-branch --auto; then
         echo "ERROR: could not merge or enable auto-merge for PR #$PR_NUMBER" >&2
         exit 1
       fi

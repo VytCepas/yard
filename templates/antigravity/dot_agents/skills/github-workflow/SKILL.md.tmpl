@@ -41,7 +41,9 @@ You (the agent) work on **feature/PR branches only — never push or commit to t
    ```bash
    .agents/scripts/push-branch.sh
    ```
-   Never use bare `git push` — `push-branch.sh` retries transient GitHub errors.
+   Never use bare `git push`. Where Harbor is installed this runs its `gate-push`, which
+   wants a review record first and says how to make one; elsewhere it retries transient
+   GitHub errors.
 
 3. **Finish — push, mark ready, and merge:**
    ```bash
@@ -59,8 +61,10 @@ You (the agent) work on **feature/PR branches only — never push or commit to t
 
 ## Review cycle protocol
 
-`watch-pr.sh --merge` exits **1** for CI or merge failures and **2** when
-`review/decision` fails while review cycles remain. Treat any non-zero exit as
+`watch-pr.sh --merge` exits **1** for CI or merge failures, **2** when
+`review/decision` fails while review cycles remain, and **3** when the PR is ready
+and Harbor's gate owns the merge: run the one command it prints, on its own.
+Treat any non-zero exit as
 unfinished work: inspect the printed failure, fix or retry, then rerun the
 workflow. Do not report a PR as merged unless the script exits 0 after printing
 the merged or auto-merge-enabled status.

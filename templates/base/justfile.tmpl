@@ -89,7 +89,7 @@ test-mutation:
 # writable by another user, as /home/runner is on GitHub-hosted runners.
 [doc("dependency vulnerability scan against known CVEs/advisories (PI-568).")]
 audit:
-    sh -c 'if [ -f pyproject.toml ] || [ -f uv.lock ]; then f="$(mktemp)" && uv export --all-extras --all-groups --no-emit-workspace --no-hashes -q > "$f" && uvx pip-audit --disable-pip --no-deps -r "$f" --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; rc=$?; rm -f "$f"; exit "$rc"; elif [ -f requirements.txt ]; then uvx pip-audit -r requirements.txt --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; else echo "No Python dependency manifest yet — nothing to audit."; fi'
+    sh -c 'if [ -f pyproject.toml ] || [ -f uv.lock ]; then f="$(mktemp "${TMPDIR:-/tmp}/audit.XXXXXX")" && uv export --all-extras --all-groups --no-emit-workspace --no-hashes -q > "$f" && uvx pip-audit --disable-pip --no-deps -r "$f" --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; rc=$?; rm -f "$f"; exit "$rc"; elif [ -f requirements.txt ]; then uvx pip-audit -r requirements.txt --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; else echo "No Python dependency manifest yet — nothing to audit."; fi'
 
 # generate a CycloneDX SBOM of the runtime dependency tree (#574). release.yml
 # attaches this to GitHub Releases; run locally on demand. --no-dev so it

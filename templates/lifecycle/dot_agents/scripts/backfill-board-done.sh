@@ -103,7 +103,7 @@ META_QUERY='
   }'
 
 META=$(gh api graphql -f query="$META_QUERY" -f owner="$OWNER" -F number="$PROJECT_NUMBER" 2>/dev/null || true)
-META_FILE=$(mktemp)
+META_FILE=$(mktemp "${TMPDIR:-/tmp}/backfill-board-done.XXXXXX")
 trap 'rm -f "$META_FILE"' EXIT
 printf '%s' "$META" >"$META_FILE"
 
@@ -189,7 +189,7 @@ update_card() {
 CURSOR=""
 MOVED=0
 SCANNED=0
-PAGE_FILE=$(mktemp)
+PAGE_FILE=$(mktemp "${TMPDIR:-/tmp}/backfill-board-done.XXXXXX")
 trap 'rm -f "$META_FILE" "$PAGE_FILE"' EXIT
 
 while :; do
