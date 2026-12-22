@@ -507,6 +507,8 @@ _ADDED_SINCE_BASELINE |= {
     ".github/pull_request_template.md",
     ".agents/docs/guides/reuse-and-docs.md",
 }
+# yard#1168: the environments guide says its two scripts ship with a container deploy only.
+_ADDED_SINCE_BASELINE |= {".agents/docs/guides/environments.md"}
 # The naming-standard rename (1.2.3) keeps shims at some old names until 2026-12-01;
 # the renamed paths themselves are re-keyed in the fixtures.
 _ADDED_SINCE_BASELINE |= SHIMMED_OLD_PATHS

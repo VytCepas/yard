@@ -707,10 +707,8 @@ def _message_regions(simple: _Simple) -> list[tuple[int, int]]:
     `bash -c -m "…"` and `sh -c -m "…"` both RAN the "message" it blanked.
     """
     words = simple.words
-    at = 0
-    while at < len(words) and _ASSIGN_PREFIX.match(words[at].text):
-        at += 1
-    if at >= len(words) or _head(words[at]) not in _MESSAGE_VERBS:
+    at = _peel(words, bare_path_ok=True)
+    if at is None or _head(words[at]) not in _MESSAGE_VERBS:
         return []
     tokens = [word.text if word.plain or word.text.startswith("-") else "" for word in words]
     if not _takes_message(tokens, at):
@@ -755,17 +753,17 @@ def _prose_spans(command: str) -> list[tuple[int, int]]:
     for simple in simples:
         if not simple.words or _flows_onward(simple):
             continue
-        head = _head(simple.words[0])
+        at = _peel(simple.words)
+        head = "" if at is None else _head(simple.words[at])
+        args = [] if at is None else simple.words[at + 1 :]
         grep_args = _git_grep_args(simple)
         if head in _PROSE_HEADS or head in _PROSE_PATTERN_TOOLS:
-            if head == "printf" and any(
-                _dequote(word.text).startswith("-v") for word in simple.words[1:]
-            ):
+            if head == "printf" and any(_dequote(word.text).startswith("-v") for word in args):
                 # `printf -v c "…"; $c` RAN in bash: the text became a command
                 # through the variable, and no verb was left anywhere to see.
                 # Dequoted, because `printf '-v' c "…"` assigns too (#1043).
                 continue
-            regions = [region for word in simple.words[1:] for region in word.quoted]
+            regions = [region for word in args for region in word.quoted]
         elif grep_args is not None:
             # #1039: `git grep <pattern>` searches its argument like `grep`, so a
             # quoted pattern naming a destructive verb is prose, not the verb —
@@ -926,29 +924,46 @@ _EXEC_WRAPPERS: dict[str, frozenset[str]] = {
 _SEARCH_PATH_ASSIGN = re.compile(r"(?:PATH|path)(?:\[[^\]]*\])?\+?=")
 
 
-def _git_grep_args(simple: _Simple) -> int | None:
-    """Index of the first argument `git grep` itself takes in *simple*, or None.
+def _peel(words: list[_Word], *, bare_path_ok: bool = False) -> int | None:
+    """Index of the word that names what runs, or None when it is not certain.
 
-    Past `VAR=…` prefixes, `_EXEC_WRAPPERS` and git's global options. Only the
-    words from here on are prose: `git -c core.fsmonitor='…' grep` and a
-    GIT_CONFIG_* prefix RAN their value, and with a PATH prefix a planted
-    ./git ran the pattern (#1043).
+    Past `VAR=…` prefixes and `_EXEC_WRAPPERS` with their modelled options; a
+    PATH assignment picks which binary runs, so it refuses (#1043, #1049).
+    *bare_path_ok* passes one that no wrapper is mixed with: a commit message
+    behind `PATH=…` was never asked about.
     """
-    words = simple.words
     i = 0
+    path_set = wrapped = False
     while i < len(words):
         if _ASSIGN_PREFIX.match(words[i].text):
             if _SEARCH_PATH_ASSIGN.match(words[i].text):
-                return None
+                if wrapped or not bare_path_ok:
+                    return None
+                path_set = True
             i += 1
             continue
         options = _EXEC_WRAPPERS.get(_head(words[i]))
         if options is None:
             break
+        if path_set:
+            return None
+        wrapped = True
         i += 1
         while i < len(words) and words[i].plain and words[i].text in options:
             i += 1
-    if i >= len(words) or _head(words[i]) != "git":
+    return i if i < len(words) else None
+
+
+def _git_grep_args(simple: _Simple) -> int | None:
+    """Index of the first argument `git grep` itself takes in *simple*, or None.
+
+    Past `_peel` and git's global options. Only the words from here on are
+    prose: `git -c core.fsmonitor='…' grep` and a GIT_CONFIG_* prefix RAN their
+    value, and with a PATH prefix a planted ./git ran the pattern (#1043).
+    """
+    words = simple.words
+    i = _peel(words)
+    if i is None or _head(words[i]) != "git":
         return None
     i += 1
     while i < len(words):
@@ -1906,8 +1921,11 @@ def _port_root() -> Path | None:
     return root
 
 
-def _find_config(start: Path) -> Path | None:
+def _find_config(start: Path, opted_out: list[Path] | None = None) -> Path | None:
     """Walk up from *start* to the project's .agents/config.yaml, if any.
+
+    A config that opts out returns None and is appended to *opted_out*, so the
+    caller can say its allowlist is ignored (yard#1168).
 
     A SYMLINKED marker is refused and the walk continues (PI-903; the marker
     contract). ``is_file()`` follows symlinks, so this used to
@@ -1979,7 +1997,11 @@ def _find_config(start: Path) -> Path | None:
         if agents.is_symlink() or config.is_symlink():
             continue
         if config.is_file():
-            return None if _declares_ambient(config) else config
+            if not _declares_ambient(config):
+                return config
+            if opted_out is not None:
+                opted_out.append(config)
+            return None
     return None
 
 
@@ -2040,7 +2062,8 @@ def _allow_patterns(root: Path) -> tuple[list[re.Pattern[str]], list[str]]:
     *root* is the Bash tool's cwd, which may be a subdirectory after `cd` —
     the config is located by walking up the tree.
     """
-    config = _find_config(root)
+    opted_out: list[Path] = []
+    config = _find_config(root, opted_out) or next(iter(opted_out), None)
     problems: list[str] = []
     if config is None:
         return [], problems
@@ -2072,6 +2095,10 @@ def _allow_patterns(root: Path) -> tuple[list[re.Pattern[str]], list[str]]:
     except OSError as exc:
         problems.append(f"could not read {config}: {exc.strerror or exc}")
         return [], problems
+
+    if opted_out:  # never applied, and said so where a list was written
+        note = "`scope: user` opts this repo out, so its safety.allow is ignored"
+        return [], [note] if any(patterns) else []
 
     # Compiled ONE AT A TIME. The old `[re.compile(p) for p in ...]` inside the
     # try meant a single malformed pattern discarded every other rule in the

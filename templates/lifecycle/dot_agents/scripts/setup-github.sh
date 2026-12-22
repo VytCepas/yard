@@ -331,7 +331,10 @@ if [ -z "${PROJECT_NUMBER:-}" ]; then
   PROJECT_NUMBER=$(grep -E '^[[:space:]]*github_project_number:' "$SCRIPT_DIR/../config.yaml" 2>/dev/null |
     head -n1 | sed 's/#.*$//' | grep -oE '[0-9]+' | head -n1 || true)
 fi
-PROJECT_NUMBER="${PROJECT_NUMBER:-1}"
+if [ -z "$PROJECT_NUMBER" ]; then
+  echo "NOTE: no github_project_number in .agents/config.yaml and PROJECT_NUMBER is unset; using board #1." >&2
+  PROJECT_NUMBER=1
+fi
 
 # Use PROJECT_TOKEN if set, otherwise fall through to default gh auth
 if [ -n "${PROJECT_TOKEN:-}" ]; then

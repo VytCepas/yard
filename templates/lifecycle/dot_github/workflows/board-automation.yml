@@ -61,13 +61,14 @@ jobs:
         run: |
           set -euo pipefail
           num=1
+          source="default: .agents/config.yaml names no github_project_number"
           if [ -f .agents/config.yaml ]; then
             parsed=$(grep -E '^[[:space:]]*github_project_number:' .agents/config.yaml \
               | head -n1 | sed 's/#.*$//' | grep -oE '[0-9]+' | head -n1 || true)
-            [ -n "$parsed" ] && num="$parsed"
+            if [ -n "$parsed" ]; then num="$parsed"; source=".agents/config.yaml"; fi
           fi
           echo "PROJECT_NUMBER=$num" >> "$GITHUB_ENV"
-          echo "Using GitHub Project #$num (from .agents/config.yaml)"
+          echo "Using GitHub Project #$num ($source)"
 
       - name: Determine issue and status
         id: context

@@ -1,4 +1,4 @@
-{{#if want_docs}}---
+{{#if want_docs}}{{#if first_decision_free}}---
 kind: decision-record
 {{#if project_owner}}owner: {{project_owner}}
 {{/if project_owner}}status: accepted
@@ -35,4 +35,4 @@ is a different record in another repo. Supersession is a pair: when a record nam
 
 - A record is found by its id from any repo, and a reader can tell what replaced it.
 - Changing a decision is a new record that supersedes the old one, never an edit that erases it.
-{{/if want_docs}}
+{{/if first_decision_free}}{{/if want_docs}}
