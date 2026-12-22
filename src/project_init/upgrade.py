@@ -65,7 +65,13 @@ if TYPE_CHECKING:
     from rich.console import Console
     from rich.text import Text
 
-from project_init.renames import SHIMMED_OLD_PATHS, TEMPLATE_RENAMES, rename_mentions, renamed
+from project_init.renames import (
+    SHIMMED_OLD_PATHS,
+    TEMPLATE_RENAMES,
+    rename_mentions,
+    rename_path_mentions,
+    renamed,
+)
 from project_init.scaffold import (
     _ALWAYS_OVERWRITE,
     _GOVERNANCE_USER_FILES,
@@ -76,13 +82,16 @@ from project_init.scaffold import (
     _generate_claude_projection,
     _matches_preserve_glob,
     _new_sibling,
+    _strip_yaml_comment,
     hash_bytes,
     load_preset,
     marketplace_source_vars,
     memory_tier,
     normalize_memory_stack,
     overlay_layers,
+    owner_handle,
     parse_version,
+    payload_digest,
     read_preserve_globs,
     scaffold,
     slugify,
@@ -98,6 +107,7 @@ _VERSION_LINE_RE = re.compile(r"^(\s*project_init_version:\s*).*$", re.MULTILINE
 _PLUGIN_VERSION_LINE_RE = re.compile(
     r"^(\s*project_init_plugin_version:[ \t]*)[^\s#]*", re.MULTILINE
 )
+_DIGEST_LINE_RE = re.compile(r"^(\s*project_init_digest:[ \t]*)[^\s#]*", re.MULTILINE)
 # Same value-only shape for the visible `enforcement:` line (ADR-031).
 _ENFORCEMENT_LINE_RE = re.compile(r"^(\s*enforcement:[ \t]*)[^\s#]*", re.MULTILINE)
 _ENFORCEMENT_LOWERED_LINE_RE = re.compile(r"^[ \t]*is_enforcement_lowered:.*\n?", re.MULTILINE)
@@ -290,11 +300,6 @@ def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
     for old, new in rows:
         n = _move_renamed(target, old, new)
         console.print(f"[green]renamed[/green] {old} → {new} ({n} file(s))")
-    for wf in stale_rename_references(target):
-        console.print(
-            f"[yellow]{wf} still names a renamed script; edit it to the new name before"
-            " merging, or CI fails on the old path.[/yellow]"
-        )
     base = read_base(target)
     if base:
         write_base(target, _rekey_renamed(base))
@@ -343,6 +348,7 @@ _MIGRATION_DEFAULTS = {
     "project_init_host": "github.com",
     "project_init_plugin_version": "0.1.0",
     "project_init_version_prev": "",
+    "project_init_digest": "",
 }
 
 _LANGUAGE_FLAGS = ("python", "node", "go", "rust")
@@ -656,7 +662,19 @@ def _three_way_merge(base: str, ours: str, theirs: str) -> tuple[str, bool]:
 
 
 _JUSTFILE_NAMES = frozenset({"justfile", ".justfile"})
-_RECIPE_HEAD = re.compile(r"^@?([A-Za-z_][A-Za-z0-9_-]*)(?:\s[^:=\n]*)?:(?!=)")
+# A recipe head: the name, then any parameters (`a`, `a="x:y"`, `+a`, `*a`, `$a`), then a
+# colon that is not `:=`. Parameters may hold `=` and `:` (yard#1162 #7 review).
+_RECIPE_HEAD = re.compile(r"^@?([A-Za-z_][A-Za-z0-9_-]*)(?:\s[^\n]*?)?:(?!=)")
+_ASSIGNMENT = re.compile(r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_-]*\s*:=")
+_NOT_RECIPE = ("set ", "alias ", "export ", "import ", "mod ")
+
+
+def _recipe_name(line: str) -> str | None:
+    """The recipe a top-level justfile *line* opens, or None for any other line."""
+    if line[:1] in (" ", "\t", "#", "[") or line.startswith(_NOT_RECIPE) or _ASSIGNMENT.match(line):
+        return None
+    m = _RECIPE_HEAD.match(line)
+    return m.group(1) if m else None
 
 
 def _merge_problem(rel: Path, merged: str) -> str | None:
@@ -674,12 +692,203 @@ def _merge_problem(rel: Path, merged: str) -> str | None:
     elif name in _JUSTFILE_NAMES or name.endswith(".just"):
         seen: set[str] = set()
         for line in merged.splitlines():
-            m = _RECIPE_HEAD.match(line)
-            if m and not line.startswith(("set ", "alias ", "export ", "import ", "mod ")):
-                if m.group(1) in seen:
-                    return f"recipe `{m.group(1)}` is defined twice"
-                seen.add(m.group(1))
+            if recipe := _recipe_name(line):
+                if recipe in seen:
+                    return f"recipe `{recipe}` is defined twice"
+                seen.add(recipe)
     return None
+
+
+_TOML_TABLE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+_TOML_KEY = re.compile(r"^\s*([A-Za-z0-9_.\"'-]+)\s*=")
+
+
+def _toml_sections(text: str) -> list[tuple[str | None, list[str]]]:
+    """Split TOML *text* into (table name or None for the preamble, its lines incl. header)."""
+    sections: list[tuple[str | None, list[str]]] = [(None, [])]
+    for line in text.splitlines():
+        m = _TOML_TABLE.match(line)
+        if m:
+            sections.append((m.group(1).strip(), [line]))
+        else:
+            sections[-1][1].append(line)
+    return sections
+
+
+def _dedupe_keys(table: list[str], own: set[str]) -> list[str]:
+    """*table*'s lines with each key once: the project's own line where both sides set it."""
+    keep: list[str | None] = list(table)
+    seen: dict[str, int] = {}
+    for i, line in enumerate(table):
+        m = _TOML_KEY.match(line)
+        if not m:
+            continue
+        j = seen.setdefault(m.group(1), i)
+        if j == i:
+            continue
+        if line in own and table[j] not in own:
+            keep[j], seen[m.group(1)] = None, i
+        else:
+            keep[i] = None
+    return [ln for ln in keep if ln is not None]
+
+
+def _fold_toml_tables(merged: str, ours: str) -> str:
+    """Fold a table both sides added into its first occurrence (yard#1162 #1).
+
+    A repo whose bunfig.toml already had ``[install]`` got the template's ``[install]``
+    appended by the line merge, and TOML rejects a table defined twice. A key both
+    define keeps the project's own line.
+    """
+    own = set(ours.splitlines())
+    first: dict[str, list[str]] = {}
+    out: list[list[str]] = []
+    for name, lines in _toml_sections(merged):
+        if name is None or name not in first:
+            if name is not None:
+                first[name] = lines
+            out.append(lines)
+            continue
+        body = lines[1:]
+        while body and not body[-1].strip():
+            body.pop()
+        table = first[name]
+        tail = len(table)
+        while tail > 1 and not table[tail - 1].strip():
+            tail -= 1
+        table[tail:tail] = body
+        table[:] = _dedupe_keys(table, own)
+    return "\n".join(line for block in out for line in block) + "\n"
+
+
+def _recipe_blocks(text: str) -> list[tuple[str | None, list[str]]]:
+    """Split a justfile into (recipe name or None, lines); a recipe's attributes and comments lead it."""
+    blocks: list[tuple[str | None, list[str]]] = [(None, [])]
+    lead: list[str] = []
+    for line in text.splitlines():
+        if name := _recipe_name(line):
+            blocks.append((name, [*lead, line]))
+            lead = []
+        elif line.startswith(("#", "[")) or not line.strip():
+            lead.append(line)
+        elif line.startswith((" ", "\t")) and blocks[-1][0] is not None and not lead:
+            blocks[-1][1].append(line)
+        else:
+            blocks[-1][1].extend([*lead, line])
+            lead = []
+    blocks[-1][1].extend(lead)
+    return blocks
+
+
+def _drop_duplicate_recipes(merged: str, ours: str) -> str:
+    """Keep the project's own recipe where the template adds one of the same name (yard#1162 #7)."""
+    own = {name: "\n".join(lines).strip() for name, lines in _recipe_blocks(ours) if name}
+    blocks = _recipe_blocks(merged)
+    counts: dict[str, int] = {}
+    for name, _ in blocks:
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    out = []
+    for name, lines in blocks:
+        if name and counts[name] > 1 and name in own and "\n".join(lines).strip() != own[name]:
+            counts[name] -= 1
+            continue
+        out.append(lines)
+    return "\n".join(line for block in out for line in block) + "\n"
+
+
+def _warn_if_dead_negation(lines: list[str], negation: str, path: str) -> None:
+    """Say so when a directory above *path* is excluded: git never looks inside it."""
+    parts = path.split("/")
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith(("#", "!")):
+            continue
+        if any(
+            _gitignore_matches(line, "/".join(parts[:n]), is_dir=True) for n in range(1, len(parts))
+        ):
+            sys.stderr.write(
+                f"warning: .gitignore keeps `{negation.strip()}`, but `{line.strip()}` excludes"
+                " a directory above it, so git still ignores the file. Exclude that directory's"
+                " contents instead of the directory itself.\n"
+            )
+            return
+
+
+def _gitignore_matches(pattern: str, path: str, *, is_dir: bool = False) -> bool:
+    """Whether a non-negated .gitignore *pattern* ignores *path* or a directory above it."""
+    pat = pattern.strip()
+    dir_only = pat.endswith("/")
+    pat = pat.rstrip("/")
+    anchored = "/" in pat
+    rx = (
+        re.escape(pat.lstrip("/"))
+        .replace(r"\*\*", ".*")
+        .replace(r"\*", "[^/]*")
+        .replace(r"\?", "[^/]")
+    )
+    parts = path.split("/")
+    for n in range(1, len(parts) + 1):
+        if dir_only and n == len(parts) and not is_dir:
+            break  # a `dir/` pattern names directories only
+        candidates = ["/".join(parts[:n])] if anchored else [parts[n - 1]]
+        if any(re.fullmatch(rx, c) for c in candidates):
+            return True
+    return False
+
+
+def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
+    """Restore a ``!path`` the render dropped while *path* still exists (yard#1162 #6).
+
+    The template stopped un-ignoring ``.vscode/mcp.json`` when it stopped shipping MCP
+    servers; a project that keeps its own file would have it ignored again, silently.
+    The line goes after the last pattern that ignores the path, since the last match
+    wins; with none it goes at the end.
+    """
+    lines = merged.splitlines()
+    have = set(lines)
+    restored = False
+    for line in ours.splitlines():
+        path = line.strip()[1:].strip("/") if line.strip().startswith("!") else ""
+        if not path or line in have or not (target / path).exists():
+            continue
+        hits = [
+            i
+            for i, ln in enumerate(lines)
+            if ln.strip()
+            and not ln.lstrip().startswith(("#", "!"))
+            and _gitignore_matches(ln, path)
+        ]
+        lines.insert(hits[-1] + 1 if hits else len(lines), line)
+        have.add(line)
+        restored = True
+        _warn_if_dead_negation(lines, line, path)
+    return "\n".join(lines) + "\n" if restored else merged
+
+
+def _kept_negations(rel: Path, current: bytes, new_bytes: bytes, target: Path) -> str | None:
+    """The render of an unedited .gitignore with its live ``!path`` lines kept, or None."""
+    if rel.name != ".gitignore":
+        return None
+    ours, theirs = _decode(current), _decode(new_bytes)
+    if ours is None or theirs is None:
+        return None
+    kept = _keep_live_negations(theirs, ours, target)
+    return None if kept == theirs else kept
+
+
+def _repair_merge(rel: Path, merged: str, ours: str, target: Path) -> str:
+    """A text-clean merge with the structure its tool needs; unchanged when nothing applies."""
+    if rel.name.endswith(".toml"):
+        try:
+            tomllib.loads(merged)
+        except tomllib.TOMLDecodeError:
+            return _fold_toml_tables(merged, ours)
+    elif rel.name in _JUSTFILE_NAMES or rel.name.endswith(".just"):
+        if _merge_problem(rel, merged):
+            return _drop_duplicate_recipes(merged, ours)
+    elif rel.name == ".gitignore":
+        return _keep_live_negations(merged, ours, target)
+    return merged
 
 
 def _is_preserved(rel: Path, preserve_globs: list[str] | None = None) -> bool:
@@ -1156,6 +1365,62 @@ def _migrate_agents(variables: dict[str, str]) -> dict[str, str]:
     return out
 
 
+_TOOLING_KEYS = ("lint_command", "format_command", "test_command", "run_command")
+_TOOLING_HEADER_RE = re.compile(r"^tooling:[ \t]*(?:#.*)?$")
+_TOOLING_FIELD_RE = re.compile(r"^[ \t]+(\w+):(?:[ \t]+(.*))?$")
+
+
+def _yaml_scalar(raw: str) -> str | None:
+    """One flow scalar as YAML reads it: plain, 'single' or "double" quoted, then a comment.
+
+    None for a form this reader does not judge (a block scalar, an unclosed quote), so
+    the caller keeps what it had rather than guess. Stdlib only: project-init carries
+    no YAML dependency at run time.
+    """
+    value = _strip_yaml_comment(raw)
+    if value in ("", "~", "null", "Null", "NULL"):
+        return ""  # YAML null: no command, not the word "null"
+    if value[:1] in ("|", ">", "&", "*", "!", "[", "{"):
+        return None
+    if value[:1] == "'":
+        if len(value) < 2 or not value.endswith("'"):  # noqa: PLR2004 — two quotes
+            return None
+        return value[1:-1].replace("''", "'")
+    if value[:1] == '"':
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            return None
+        return decoded if isinstance(decoded, str) else None
+    return value
+
+
+def _visible_tooling(text: str) -> dict[str, str]:
+    """The owner's ``tooling:`` commands from config.yaml's visible section (yard#1162 #27).
+
+    The record keeps the commands from scaffold time, so a repo whose owner later wrote
+    ``lint_command: 'just lint'`` still rendered a CI job with no lint or test step. A key
+    the owner wrote wins, ``""`` included: the visible line is the owner's decision and
+    the record only a copy of an older one. An absent key keeps the record's value.
+    """
+    found: dict[str, str] = {}
+    inside = False
+    for line in text.partition(_RECORD_MARKER)[0].splitlines():
+        if _TOOLING_HEADER_RE.match(line):
+            inside = True
+            continue
+        if not inside or not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[:1].isspace():
+            break  # the next top-level key ends the block
+        m = _TOOLING_FIELD_RE.match(line)
+        if m and m.group(1) in _TOOLING_KEYS:
+            value = _yaml_scalar(m.group(2) or "")
+            if value is not None:
+                found[m.group(1)] = value
+    return found
+
+
 def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, str], bool]:
     """Return (preset_name, variables, manifest, migrated) for *target*."""
     config_path = scaffold_record_path(target)
@@ -1181,6 +1446,7 @@ def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, s
     if parsed is not None:
         preset_name, variables, manifest = parsed
         variables = _migrate_agents(_backfill_variables(variables))
+        variables.update(_visible_tooling(text))
         migrated = False
     else:
         # No record marker: either a genuine pre-record scaffold (expected) or a
@@ -1231,6 +1497,8 @@ def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, s
     from project_init.variables import rag_gate_variables
 
     variables.update(rag_gate_variables(variables.get("memory_stack", ""), target))
+    # yard#1105: a record written before the fix holds a bare login; the upgrade re-records it.
+    variables["project_owner"] = owner_handle(variables.get("project_owner", ""))
 
     return preset_name, variables, manifest, migrated
 
@@ -1322,8 +1590,13 @@ def _render_staging(
     return scaffold(staging, preset, variables, strict=True, detect_root=detect_root)
 
 
-def _classify_conflict(
-    report: DriftReport, rel: Path, base: dict[str, str], current: bytes, new_bytes: bytes
+def _classify_conflict(  # noqa: PLR0913 — the drift engine's per-file state
+    report: DriftReport,
+    rel: Path,
+    base: dict[str, str],
+    current: bytes,
+    new_bytes: bytes,
+    target: Path,
 ) -> None:
     """A user-edited file that upstream also changed: 3-way merge or conflict (#240).
 
@@ -1349,6 +1622,8 @@ def _classify_conflict(
     # which shows every local line as deleted even when the merge keeps it.
     report.diffs[rel] = _unified_diff(rel, base_text.encode("utf-8"), new_bytes, "base")
     merged, clean = _three_way_merge(base_text, ours, theirs)
+    if clean:
+        merged = _repair_merge(rel, merged, ours, target)
     if clean and (problem := _merge_problem(rel, merged)):
         # A broken file must not land in place: park it as a conflict for a human (yard#1154).
         clean = False
@@ -1365,6 +1640,19 @@ def _differs_from_base(rel: Path, base: dict[str, str], current: bytes) -> bool:
     """
     base_text = base.get(rel.as_posix())
     return base_text is not None and _decode(current) != base_text
+
+
+def _record_unedited(
+    report: DriftReport, rel: Path, current: bytes, new_bytes: bytes, target: Path
+) -> None:
+    """An unedited managed file takes the render, keeping only a live ``!path`` (yard#1162 #6)."""
+    kept = _kept_negations(rel, current, new_bytes, target)
+    if kept is not None:
+        report.merge_results[rel] = kept
+        report.merged.append(rel)
+    else:
+        report.changed.append(rel)
+    report.diffs[rel] = _unified_diff(rel, current, new_bytes)
 
 
 def compute_drift(
@@ -1407,10 +1695,9 @@ def compute_drift(
             and _hash_bytes(current) == recorded
             and not _differs_from_base(rel, base, current)
         ):
-            report.changed.append(rel)
-            report.diffs[rel] = _unified_diff(rel, current, new_bytes)
+            _record_unedited(report, rel, current, new_bytes, target)
         else:
-            _classify_conflict(report, rel, base, current, new_bytes)
+            _classify_conflict(report, rel, base, current, new_bytes, target)
 
     for rel_str in sorted(manifest):
         rel = Path(rel_str)
@@ -1722,14 +2009,20 @@ def _refresh_plugin_version_line(text: str, variables: dict[str, str]) -> str:
     rewritten nor allowed to shadow the real one. Only the value changes: the
     trailing comment survives.
     """
-    value = variables.get("project_init_plugin_version")
-    if not value:
-        return text
     head, sep, tail = text.partition(_RECORD_MARKER)
     block = _PROJECT_BLOCK_RE.search(head)
     if not block:
         return text
-    body = _PLUGIN_VERSION_LINE_RE.sub(lambda m: f"{m.group(1)}{value}", block.group(1), count=1)
+    body = block.group(1)
+    # The payload digest (yard#995) is tool-managed the same way.
+    # Quoted: a hex digest of digits only would read back as a YAML number.
+    for key, line_re, fmt in (
+        ("project_init_plugin_version", _PLUGIN_VERSION_LINE_RE, "{}"),
+        ("project_init_digest", _DIGEST_LINE_RE, '"{}"'),
+    ):
+        if value := variables.get(key):
+            new = fmt.format(value)
+            body = line_re.sub(lambda m, v=new: f"{m.group(1)}{v}", body, count=1)
     head = head[: block.start(1)] + body + head[block.end(1) :]
     return head + sep + tail
 
@@ -2722,10 +3015,35 @@ def _migrate_moved_paths(
     if legacy_layout:
         _migrate_legacy_tree(target)
     renames = _migrate_renamed_paths(target)
-    if legacy_layout or renames:
+    rewritten = _rewrite_renamed_workflow_paths(target)
+    if legacy_layout or renames or rewritten:
         report, migrated = remeasure(), report.migrated
         report.migrated = migrated
     return report, renames
+
+
+def _rewrite_renamed_workflow_paths(target: Path) -> list[str]:
+    """Point each workflow at the renamed hooks and scripts it still names (yard#1162 #3).
+
+    A hand-edited workflow keeps the old path while the rename moves the file, so the
+    tree the upgrade leaves fails CI. The rewrite runs before the drift is re-measured,
+    so a managed workflow then merges cleanly against its render. A bare old file name
+    the path rule cannot place is still reported.
+    """
+    wf_dir = target / ".github" / "workflows"
+    rewritten: list[str] = []
+    for path in sorted(wf_dir.glob("*.y*ml")) if wf_dir.is_dir() else []:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if (moved := rename_path_mentions(text)) != text:
+            path.write_text(moved, encoding="utf-8", newline="\n")
+            rewritten.append(path.relative_to(target).as_posix())
+            print(f"rewrote renamed script paths in {rewritten[-1]}")
+    for wf in stale_rename_references(target):
+        sys.stderr.write(
+            f"note: {wf} still names a renamed script by its bare file name; edit it to the"
+            " new name before merging, or CI fails on the old path.\n"
+        )
+    return rewritten
 
 
 def _print_planned_renames(renames: list[tuple[str, str]]) -> None:
@@ -2734,6 +3052,30 @@ def _print_planned_renames(renames: list[tuple[str, str]]) -> None:
         print(f"{len(renames)} path(s) renamed to the naming standard (applied on --apply):")
         for old, new in renames:
             print(f"  {old} -> {new}")
+
+
+def _stamp_versions(variables: dict[str, str]) -> dict[str, str]:
+    """The record's version fields set to what this run delivers."""
+    from project_init import __plugin_version__, __version__
+
+    variables = dict(variables)
+    # Record the version span before bumping (#248/#250): version_prev is the
+    # version we are upgrading FROM.
+    variables["project_init_version_prev"] = variables.get("project_init_version", "")
+    variables["project_init_version"] = __version__
+    # Backfill fields added after older projects were scaffolded so the strict
+    # re-render never crashes (configs predating #247/#248).
+    variables.setdefault("profile", "individual")
+    # The plugin payload tracks the running scaffolder (ADR-010): bump it
+    # unconditionally, like project_init_version above. A setdefault is dead
+    # here — _backfill_variables has already seeded the migration default
+    # ("0.1.0"), which would stamp a stale plugin version into the visible
+    # project fields on --apply (2026-07 review).
+    variables["project_init_plugin_version"] = __plugin_version__
+    # What this run delivers (yard#995): the version above does not move between releases.
+    variables["project_init_digest"] = payload_digest()
+
+    return variables
 
 
 def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
@@ -2784,23 +3126,7 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
         )
         variables = {**variables, "no_plugin": "true", "plugin_mode": ""}
 
-    from project_init import __plugin_version__, __version__
-
-    variables = dict(variables)
-    # Record the version span before bumping (#248/#250): version_prev is the
-    # version we are upgrading FROM.
-    variables["project_init_version_prev"] = variables.get("project_init_version", "")
-    variables["project_init_version"] = __version__
-    # Backfill fields added after older projects were scaffolded so the strict
-    # re-render never crashes (configs predating #247/#248).
-    variables.setdefault("profile", "individual")
-    variables = _raise_enforcement(variables, enforcement)
-    # The plugin payload tracks the running scaffolder (ADR-010): bump it
-    # unconditionally, like project_init_version above. A setdefault is dead
-    # here — _backfill_variables has already seeded the migration default
-    # ("0.1.0"), which would stamp a stale plugin version into the visible
-    # project fields on --apply (2026-07 review).
-    variables["project_init_plugin_version"] = __plugin_version__
+    variables = _raise_enforcement(_stamp_versions(variables), enforcement)
 
     staging_root = Path(tempfile.mkdtemp(prefix="project-init-upgrade-"))
     staging = staging_root / "render"

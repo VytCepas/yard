@@ -3,6 +3,7 @@ LICENSE picker, and the setup-github.sh --protect gate."""
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,99 @@ class TestGovernanceFiles:
         target = _scaffold(tmp_path / "p", project_owner="@acme/platform")
         content = (target / ".github" / "CODEOWNERS").read_text()
         assert "*       @acme/platform" in content
+
+    @pytest.mark.parametrize(
+        ("owner", "rendered"),
+        [("acme", "@acme"), ("@acme", "@acme"), ("ops@example.com", "ops@example.com")],
+    )
+    def test_codeowners_owner_is_a_valid_handle(self, owner: str, rendered: str):
+        # yard#1105: GitHub ignores a bare login, so the gate-weakening rows bound nobody.
+        # Rendered from the template text through scaffold's own variable chokepoint.
+        from project_init.scaffold import _render, normalized_variables
+
+        tmpl = (_REPO_ROOT / "templates/base/dot_github/CODEOWNERS.tmpl").read_text()
+        text = _render(tmpl, normalized_variables(make_variables(project_owner=owner)))
+        owners = {
+            ln.split()[-1] for ln in text.splitlines() if ln.strip() and not ln.startswith("#")
+        }
+        assert owners == {rendered}
+
+    def test_upgrade_reads_a_bare_owner_record_as_a_handle(self, tmp_path: Path):
+        import json
+
+        from project_init.scaffold import _RECORD_MARKER
+        from project_init.upgrade import read_scaffold_record
+
+        config = tmp_path / ".agents" / "config.yaml"
+        config.parent.mkdir(parents=True)
+        variables = json.dumps(make_variables(project_owner="acme"))
+        config.write_text(
+            f"project:\n  name: p\n\n{_RECORD_MARKER}\nscaffold:\n  preset: obsidian-only\n"
+            f"  variables: {variables}\n  manifest: {{}}\n"
+        )
+        assert read_scaffold_record(tmp_path)[1]["project_owner"] == "@acme"
+
+    def test_scaffold_renders_a_bare_owner_as_a_handle(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        # The real scaffold() path over a templates tree holding only CODEOWNERS, so it
+        # writes no .env.example (which this suite's sandbox cannot create).
+        import project_init.scaffold as sc
+
+        layer = tmp_path / "templates" / "base" / "dot_github"
+        layer.mkdir(parents=True)
+        shutil.copy(_REPO_ROOT / "templates/base/dot_github/CODEOWNERS.tmpl", layer)
+        # CAPABILITIES.md is generated on every scaffold from the settings template.
+        (tmp_path / "templates/base/dot_agents").mkdir()
+        shutil.copy(
+            _REPO_ROOT / "templates/base/dot_agents/settings.json.tmpl",
+            tmp_path / "templates/base/dot_agents/settings.json.tmpl",
+        )
+        monkeypatch.setattr(sc, "_TEMPLATES_DIR", tmp_path / "templates")
+        target = tmp_path / "p"
+        scaffold(target, {"layers": ["base"]}, make_variables(project_owner="acme"))
+        text = (target / ".github" / "CODEOWNERS").read_text()
+        owners = {
+            ln.split()[-1] for ln in text.splitlines() if ln.strip() and not ln.startswith("#")
+        }
+        assert owners == {"@acme"}
+
+    def test_cli_variables_record_a_bare_owner_as_a_handle(self):
+        from project_init.__main__ import ScaffoldInputs, _build_variables
+
+        inputs = ScaffoldInputs(
+            project_name="p",
+            project_description="d",
+            language="python",
+            owner="acme",
+            license_choice="none",
+            devcontainer=False,
+            mise=False,
+            vscode=False,
+            agents=["claude"],
+            no_plugin=False,
+            profile="individual",
+            memory="none",
+            lifecycle="github",
+            want_docs=True,
+            renovate=True,
+        )
+        variables = _build_variables(load_preset("core"), inputs)
+        assert (variables["project_owner"], variables["license_holder"]) == ("@acme", "acme")
+
+    @pytest.mark.parametrize(
+        ("owner", "handle"),
+        [
+            ("alice bob", "@alice @bob"),
+            ("@org/t  ops@x.io", "@org/t ops@x.io"),
+            ("alice,bob", "@alice @bob"),
+            ("alice, @bob", "@alice @bob"),
+        ],
+    )
+    def test_several_owners_each_get_a_handle(self, owner: str, handle: str):
+        from project_init.scaffold import owner_handle
+
+        assert owner_handle(owner) == handle
 
     def test_codeowners_without_owner_keeps_examples_only(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p")

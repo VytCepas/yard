@@ -122,6 +122,12 @@ fuzz:
 naming:
     sh -c 'if [ -f gates/naming-check.sh ]; then sh gates/naming-check.sh; else echo "naming gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# the agent-readiness level L0-L4 of this repo (tests, lint, reproducible env, Stop gate, required
+# CI gate), read by project-init's own doctor. Exit 3 when project-init is not installed: unchecked.
+[doc("agent-readiness level L0-L4 (project-init doctor --readiness)")]
+readiness:
+    sh -c 'if command -v project-init >/dev/null 2>&1; then project-init doctor --readiness .; else echo "readiness: UNCHECKED, project-init is not installed (install it from the source in .agents/config.yaml, pinned to a release tag)" >&2; exit 3; fi'
+
 # the uv/bun toolchain rule: bare pip, python -m venv, pipx, npm, npx, yarn and pnpm are findings where uv.lock or
 # bun.lock owns the language. A ratchet like `naming`: a new finding fails, a fixed one is deleted from
 # gates/toolchain.baseline. Not applicable (exit 0) with neither lockfile. Guarded like `naming`.
@@ -275,6 +281,12 @@ scan:
 naming:
     sh -c 'if [ -f gates/naming-check.sh ]; then sh gates/naming-check.sh; else echo "naming gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
+# the agent-readiness level L0-L4 of this repo (tests, lint, reproducible env, Stop gate, required
+# CI gate), read by project-init's own doctor. Exit 3 when project-init is not installed: unchecked.
+[doc("agent-readiness level L0-L4 (project-init doctor --readiness)")]
+readiness:
+    sh -c 'if command -v project-init >/dev/null 2>&1; then project-init doctor --readiness .; else echo "readiness: UNCHECKED, project-init is not installed (install it from the source in .agents/config.yaml, pinned to a release tag)" >&2; exit 3; fi'
+
 # the uv/bun toolchain rule: bare pip, python -m venv, pipx, npm, npx, yarn and pnpm are findings where uv.lock or
 # bun.lock owns the language. A ratchet like `naming`: a new finding fails, a fixed one is deleted from
 # gates/toolchain.baseline. Not applicable (exit 0) with neither lockfile. Guarded like `naming`.
@@ -427,6 +439,12 @@ scan:
 [doc("naming standard ratchet (gates/naming-check.sh)")]
 naming:
     sh -c 'if [ -f gates/naming-check.sh ]; then sh gates/naming-check.sh; else echo "naming gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# the agent-readiness level L0-L4 of this repo (tests, lint, reproducible env, Stop gate, required
+# CI gate), read by project-init's own doctor. Exit 3 when project-init is not installed: unchecked.
+[doc("agent-readiness level L0-L4 (project-init doctor --readiness)")]
+readiness:
+    sh -c 'if command -v project-init >/dev/null 2>&1; then project-init doctor --readiness .; else echo "readiness: UNCHECKED, project-init is not installed (install it from the source in .agents/config.yaml, pinned to a release tag)" >&2; exit 3; fi'
 
 # the uv/bun toolchain rule: bare pip, python -m venv, pipx, npm, npx, yarn and pnpm are findings where uv.lock or
 # bun.lock owns the language. A ratchet like `naming`: a new finding fails, a fixed one is deleted from
@@ -587,6 +605,12 @@ scan:
 [doc("naming standard ratchet (gates/naming-check.sh)")]
 naming:
     sh -c 'if [ -f gates/naming-check.sh ]; then sh gates/naming-check.sh; else echo "naming gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+
+# the agent-readiness level L0-L4 of this repo (tests, lint, reproducible env, Stop gate, required
+# CI gate), read by project-init's own doctor. Exit 3 when project-init is not installed: unchecked.
+[doc("agent-readiness level L0-L4 (project-init doctor --readiness)")]
+readiness:
+    sh -c 'if command -v project-init >/dev/null 2>&1; then project-init doctor --readiness .; else echo "readiness: UNCHECKED, project-init is not installed (install it from the source in .agents/config.yaml, pinned to a release tag)" >&2; exit 3; fi'
 
 # the uv/bun toolchain rule: bare pip, python -m venv, pipx, npm, npx, yarn and pnpm are findings where uv.lock or
 # bun.lock owns the language. A ratchet like `naming`: a new finding fails, a fixed one is deleted from

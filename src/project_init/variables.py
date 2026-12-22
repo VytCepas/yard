@@ -25,6 +25,8 @@ from project_init.scaffold import (
     memory_tier,
     normalize_memory_stack,
     overlay_layers,
+    owner_handle,
+    payload_digest,
     slugify,
 )
 
@@ -645,7 +647,7 @@ def _build_variables(
     project_name = inputs.project_name
     project_description = inputs.project_description
     language = inputs.language
-    owner = inputs.owner
+    owner = owner_handle(inputs.owner)
     license_choice = inputs.license_choice
     devcontainer = inputs.devcontainer
     mise = inputs.mise
@@ -723,6 +725,7 @@ def _build_variables(
         "project_description": project_description,
         "created_date": date.today().isoformat(),
         "project_init_version": __version__,
+        "project_init_digest": payload_digest(),
         "project_init_contract_version": CONTRACT_VERSION,
         "project_init_url": __repo_url__,
         # Host-aware plugin-marketplace source (ADR-013, #248) — replaces the

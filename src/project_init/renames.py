@@ -10,6 +10,7 @@ decision records under ``.agents/docs/adr/``, Terraform's lock file under ``infr
 File rows come before the directory that holds them, so a renamed file inside a renamed
 directory lands at its final name. ``memory/`` and ``vault/`` are absent on purpose:
 the upgrade never touches them, so a project keeps its seeded memory notes as they are.
+The one exception is memory's own rules file, which the always-refreshed README links.
 """
 
 from __future__ import annotations
@@ -88,6 +89,8 @@ TEMPLATE_RENAMES: tuple[tuple[str, str], ...] = (
     (".agents/docs/adr/adr-002-mcp-choices.md", ".agents/docs/adr/mcp-choices.md"),
     (".agents/docs/adr", ".agents/docs/decisions"),
     (".agents/skills/INDEX.md", ".agents/skills/index.md"),
+    # The one template-owned rules file in memory/: the refreshed README links schema.md (yard#1162 #4).
+    (".agents/memory/SCHEMA.md", ".agents/memory/schema.md"),
     *((f".agents/skills/{o}", f".agents/skills/{n}") for o, n in _SKILLS),
     *((f".junie/skills/{o}", f".junie/skills/{n}") for o, n in _SKILLS),
     (f"{_GOVERNANCE}/AI_USAGE_POLICY.md", f"{_GOVERNANCE}/ai-usage-policy.md"),
@@ -153,3 +156,26 @@ def rename_mentions(text: str) -> str:
     """
     new = dict(_FILE_LEAVES)
     return _MENTION.sub(lambda m: new[m.group(1)], text)
+
+
+_FILE_PATHS = tuple(
+    (o, n)
+    for o, n in TEMPLATE_RENAMES
+    if o.startswith((".agents/hooks/", ".agents/scripts/")) and "." in o.rsplit("/", 1)[1]
+)
+_PATH_MENTION = re.compile(
+    r"(?<![A-Za-z0-9_./-])("
+    + "|".join(re.escape(o) for o, _n in sorted(_FILE_PATHS, key=lambda p: -len(p[0])))
+    + r")(?![A-Za-z0-9_])"
+)
+
+
+def rename_path_mentions(text: str) -> str:
+    """Spell every renamed hook or script *path* in *text* with its new path (yard#1162 #3).
+
+    Only the full ``.agents/hooks/<old>`` or ``.agents/scripts/<old>`` form: that file no
+    longer exists after the rename, so the old spelling can only be a dead reference,
+    while a bare ``create_issue.sh`` may name a script of the project's own.
+    """
+    new = dict(_FILE_PATHS)
+    return _PATH_MENTION.sub(lambda m: new[m.group(1)], text)

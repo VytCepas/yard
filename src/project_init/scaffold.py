@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import fnmatch
 import hashlib
@@ -48,9 +49,57 @@ def _templates_digest(root: Path) -> str:
         # having them would otherwise read as drift.
         if path.suffix == ".pyc" or "__pycache__" in path.parts:
             continue
-        h.update(str(path.relative_to(root)).encode())
+        h.update(path.relative_to(root).as_posix().encode())
         h.update(path.read_bytes())
     return h.hexdigest()
+
+
+def payload_digest() -> str:
+    """What this install delivers, as a short content digest (yard#995).
+
+    Recorded in every scaffold as ``project_init_digest``. ``project_init_version``
+    stays 1.2.2 across every unreleased change, so two repos rendered from
+    different sources looked identical. A scaffold is decided by the templates AND
+    the code that renders them, so both are hashed (see :func:`_delivering_modules`).
+    Same value for any install (wheel, local path, git, editable).
+    """
+    h = hashlib.sha256(_templates_digest(_TEMPLATES_DIR).encode())
+    for path in _delivering_modules():
+        h.update(path.name.encode())
+        h.update(path.read_bytes())
+    return h.hexdigest()[:12]
+
+
+#: The engines a scaffold runs through: render, record, upgrade, add/remove.
+_DELIVERY_ROOTS = ("scaffold", "variables", "upgrade", "concerns")
+
+
+def _delivering_modules() -> list[Path]:
+    """The package modules a scaffold can execute: the import closure of the delivery engines.
+
+    Walked at digest time over ``project_init`` imports, top-level and lazy alike, so a
+    module the engines start importing is covered with no list to keep. The CLI, the
+    wizard and doctor stay out: they decide nothing a scaffold holds.
+    """
+    seen: set[str] = set()
+    todo = ["__init__", *_DELIVERY_ROOTS]
+    while todo:
+        name = todo.pop()
+        path = _PACKAGE_DIR / f"{name}.py"
+        if name in seen or not path.is_file():
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                if node.module == "project_init":
+                    todo += [a.name for a in node.names]
+                elif node.module.startswith("project_init."):
+                    todo.append(node.module.split(".")[1])
+            elif isinstance(node, ast.Import):
+                todo += [
+                    a.name.split(".")[1] for a in node.names if a.name.startswith("project_init.")
+                ]
+    return sorted(_PACKAGE_DIR / f"{n}.py" for n in seen)
 
 
 def _is_project_init_checkout(root: Path) -> bool:
@@ -981,6 +1030,21 @@ def _coerce_preset_var(value: object) -> str:
 _PRESET_CONTROL_KEYS = frozenset({"memory_stack", "lifecycle", "governance", "observability"})
 
 
+def owner_handle(owner: str) -> str:
+    """*owner* as CODEOWNERS accepts it: each bare GitHub login gains its "@" (yard#1105).
+
+    "@user", "@org/team" and an email already hold an "@" and are kept as given.
+    Several owners, split by whitespace or commas, come out space-separated:
+    CODEOWNERS rejects a comma.
+    """
+    return " ".join(t if "@" in t else f"@{t}" for t in owner.replace(",", " ").split())
+
+
+def normalized_variables(variables: dict[str, str]) -> dict[str, str]:
+    """The render context with each value in the form its templates need (yard#1105)."""
+    return {**variables, "project_owner": owner_handle(variables.get("project_owner", ""))}
+
+
 def _apply_preset_vars(variables: dict[str, str], preset: dict[str, Any]) -> dict[str, str]:
     """Merge preset ``[vars]`` (#252) into the render variables.
 
@@ -1055,7 +1119,15 @@ def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     can_make_code_map = bool(has_just and variables.get("python"))
     agents = [a.strip() for a in variables.get("agents", "").split(",")]
     dirs = ", ".join(f"`{_SURFACE_DIRS[a]}`" for a in agents if a in _SURFACE_DIRS)
+    # A project with no language template runs its own recorded commands in CI (yard#1162 #27).
+    own = not any(variables.get(lang) for lang in ("python", "node", "go", "rust"))
+    lint = variables.get("lint_command", "") if own else ""
+    test = variables.get("test_command", "") if own else ""
     return {
+        "ci_own_commands": "true" if lint or test else "",
+        "ci_lint_command": lint,
+        "ci_test_command": test,
+        "ci_needs_just": "true" if any(c.split()[:1] == ["just"] for c in (lint, test)) else "",
         "has_just": "true" if has_just else "",
         "no_just": "" if has_just else "true",
         "has_code_map": "true" if has_code_map else "",
@@ -1117,7 +1189,7 @@ def scaffold(  # noqa: PLR0913 — orthogonal engine knobs, all keyword-only
     manifest = {} if first_scaffold else _recorded_manifest(target)
 
     layers: list[str] = preset["layers"]
-    variables = _apply_preset_vars(variables, preset)
+    variables = normalized_variables(_apply_preset_vars(variables, preset))
     variables = {**variables, **_presence_flags(detect_root or target, variables)}
     created: list[Path] = []
     staged: list[Path] = []
@@ -1669,6 +1741,9 @@ def _generate_claude_projection(
         # nested dir that happens to share a name is unaffected.
         if Path(dirpath).resolve() == agents_resolved:
             skip |= {n for n in names if n in _PROJECTION_EXCLUDE}
+            # A register kept beside the config (e.g. ship-protected.tsv) is repo data
+            # Claude never reads; its copy was an undeclared register (yard#1162 #2).
+            skip |= {n for n in names if n.endswith(".tsv")}
         # #843: in plugin mode the enabled plugins already provide these skills
         # to Claude — projecting the on-disk twins double-registers every one.
         if plugin_mode and Path(dirpath).resolve() == agents_resolved / "skills":

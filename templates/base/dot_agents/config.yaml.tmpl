@@ -33,6 +33,7 @@ project:
   project_init_version: {{project_init_version}}
   project_init_contract_version: {{project_init_contract_version}}  # descriptor-contract schema a root orchestrator reads (#498, ADR-025); absent ⇒ v0
   project_init_plugin_version: {{project_init_plugin_version}}  # plugin payload version (ADR-010)
+  project_init_digest: "{{project_init_digest}}"  # what the templates delivered, by content: moves with every change, released or not (yard#995)
   profile: {{profile}}     # individual | standalone | org — distribution profile (ADR-013)
   enforcement: {{enforcement}}      # hard (every profile, ADR-031) | advisory — only via an explicit --enforcement advisory
 {{#if is_enforcement_lowered}}  is_enforcement_lowered: true   # set by --enforcement advisory; a posture checker reports it (yard contracts/posture.tsv, row config.enforcement)
