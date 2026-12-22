@@ -21,7 +21,8 @@ _OUT = Path(tempfile.mkdtemp(prefix="arch-comments-"))
 
 def _render(name: str) -> Path:
     out = _OUT / name
-    out.write_text(strip_conditional_wrapper((SCRIPTS / f"{name}.tmpl").read_text()))
+    text = strip_conditional_wrapper((SCRIPTS / f"{name}.tmpl").read_text())
+    out.write_text(text.replace("{{base_branch}}", "main"))
     return out
 
 
@@ -168,6 +169,45 @@ class TestComments:
         r = _run(COMMENTS, repo)
         assert r.returncode == 1, r.stdout + r.stderr
         assert "a.py:2" in r.stdout
+
+
+class TestShallowClone:
+    """A repo that keeps its depth-1 checkout after an upgrade: the base is fetched once."""
+
+    @pytest.fixture
+    def clone(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        monkeypatch.setenv("CI", "1")
+        monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+        work, bare, clone = tmp_path / "work", tmp_path / "origin.git", tmp_path / "clone"
+        work.mkdir()
+        _git(work, "init", "-q", "-b", "main")
+        _write(work, "a.py", "x = 1\n")
+        _git(work, "add", ".")
+        _git(work, "commit", "-qm", "init")
+        _git(work, "checkout", "-qb", "feature")
+        _write(work, "a.py", "x = 1\n# one\n# two\n# three\n# four\n")
+        _git(work, "commit", "-qam", "comment")
+        _git(tmp_path, "clone", "-q", "--bare", str(work), str(bare))
+        _git(tmp_path, "clone", "-q", "--depth", "1", "-b", "feature", bare.as_uri(), str(clone))
+        return clone
+
+    def test_the_base_is_fetched_and_the_branch_is_judged(self, clone: Path) -> None:
+        r = _run(COMMENTS, clone)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "a.py:2: 4 added comment lines" in r.stdout
+
+    def test_an_unreachable_origin_says_nothing_was_judged(self, clone: Path) -> None:
+        _git(clone, "remote", "set-url", "origin", (clone.parent / "gone.git").as_uri())
+        r = _run(COMMENTS, clone)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "nothing was judged" in r.stderr
+
+    def test_outside_ci_nothing_is_fetched(
+        self, clone: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CI")
+        assert _run(COMMENTS, clone).returncode == 0
+        assert not (clone / ".git" / "refs" / "remotes" / "origin" / "main").exists()
 
 
 class TestRuffPolicy:

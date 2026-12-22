@@ -7,7 +7,7 @@ Policy: a comment is one to three lines of *why* (a constraint, a surprise, a
 ticket), never a restatement of the code and never a justification for a
 workaround. Docstrings are not forced; write one where a caller needs it.
 This reads the diff against REF (default: the merge-base with the pull request's
-base, else the default branch) and fails when it adds a run of more than N consecutive
+base, else the default branch; with ``CI`` set a missing base is fetched once) and fails when it adds a run of more than N consecutive
 comment lines (default 3, or ``max_block_lines`` in ``.agents/comments.toml``).
 A block that must be long carries ``comment-ok: <why>`` on one of its lines.
 Doc comments are not comments here (Rust ``///``, a Go block on a declaration),
@@ -55,6 +55,25 @@ def _base(explicit: str | None) -> str | None:
         if mb.returncode == 0:
             return mb.stdout.strip()
     return None
+
+
+def _fetch_base() -> None:
+    """One try for a shallow CI checkout: a repo may keep its old depth-1 workflow."""
+    name = os.environ.get("GITHUB_BASE_REF") or "{{base_branch}}"
+    argv = ["git", "fetch", "--no-tags"]
+    if _git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        argv.append("--unshallow")
+    argv += ["origin", f"+refs/heads/{name}:refs/remotes/origin/{name}"]
+    try:
+        subprocess.run(  # noqa: S603 — argument list, no shell
+            argv,
+            capture_output=True,
+            check=False,
+            timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except subprocess.TimeoutExpired:
+        print("check-comments: fetching the base timed out", file=sys.stderr)
 
 
 def _untracked_as_diff() -> str:
@@ -135,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
         if cfg.exists():
             limit = int(tomllib.loads(cfg.read_text()).get("max_block_lines", 3))
     base = _base(args.base)
+    if base is None and os.environ.get("CI"):
+        _fetch_base()
+        base = _base(args.base)
     if base is not None and base.startswith("-"):
         parser.error("--base must be a ref, not an option")
     if base is None:
