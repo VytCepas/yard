@@ -981,6 +981,26 @@ CONTROLS_1043 = [
 ]
 
 
+# #1049: every prose head peels the same prefixes and wrappers `git grep` does.
+WRAPPED_PROSE_1049 = [
+    "LC_ALL=C grep -rn 'terraform destroy' docs/",
+    "command grep -rn 'terraform destroy' docs/",
+    'env echo "terraform destroy"',
+    'command git commit -m "docs: never run terraform destroy"',
+]
+
+# The peel's refusals hold in front of every head: each of these still asks.
+WRAPPED_PROSE_STILL_FLAGGED_1049 = [
+    f"{prefix} {prose}"
+    for prefix in ("PATH=.", "env PATH=.", "env -S'sh -c x'")
+    for prose in (
+        'echo "terraform destroy"',
+        "grep -rn 'terraform destroy' docs/",
+        'git commit -m "docs: never run terraform destroy"',
+    )
+]
+
+
 class TestQuoteSplitPI1043:
     """#1043 — quote-split names, and git grep behind a wrapper."""
 
@@ -1012,6 +1032,16 @@ class TestQuoteSplitPI1043:
     @pytest.mark.parametrize("command", CONTROLS_1043)
     def test_controls_stay_allowed(self, tmp_path: Path, command: str):
         assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
+
+    @pytest.mark.parametrize("command", WRAPPED_PROSE_1049)
+    def test_wrapped_prose_is_prose(self, tmp_path: Path, command: str):
+        assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
+
+    @pytest.mark.parametrize("command", WRAPPED_PROSE_STILL_FLAGGED_1049)
+    def test_refused_peel_still_asks(self, tmp_path: Path, command: str):
+        verdict = _run_hook(_payload(command, "default", tmp_path), tmp_path)
+        assert verdict is not None, f"FAIL-OPEN: {command!r}"
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ── #1061: a comment `_lex()` recognises must not have its quote-split phrase
