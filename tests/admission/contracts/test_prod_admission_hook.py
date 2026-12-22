@@ -1257,6 +1257,23 @@ class TestContextMarkerValue:
         agents.joinpath("config.yaml").write_text("scope: project\n" + _PERMISSIVE)
         assert not _flagged(tmp_path)
 
+    def test_an_opted_out_allowlist_is_named_not_silently_dropped(self, tmp_path: Path):
+        """yard#1168 #22."""
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text(
+            'scope: user\nsafety:\n  allow: ["terraform destroy"]\n'
+        )
+        verdict = _run_hook(_payload("terraform destroy", "default", tmp_path), tmp_path)
+        assert verdict is not None
+        reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "opts this repo out, so its safety.allow is ignored" in reason
+
+    def test_an_opted_out_repo_with_no_allowlist_adds_no_note(self, tmp_path: Path):
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents/config.yaml").write_text("scope: user\nsafety:\n  allow: []\n")
+        verdict = _run_hook(_payload("terraform destroy", "default", tmp_path), tmp_path)
+        assert "NOTE:" not in verdict["hookSpecificOutput"]["permissionDecisionReason"]
+
     def test_either_key_opting_out_decides_ambient(self, tmp_path: Path):
         """M40: `context: repo` beside `scope: user` is an opt-out; for a guard that is the safe direction."""
         agents = tmp_path / ".agents"

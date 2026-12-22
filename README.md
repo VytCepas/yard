@@ -302,7 +302,7 @@ project-init upgrade /path/to/my-project --apply -i   # decide per file: update 
 With `-i`/`--interactive`, `--apply` walks each changed/merged/conflicting file
 and prompts to update it, skip it, or show its diff — skipped files stay drifted
 and are re-offered next upgrade. New-file additions still use the
-`--accept-new`/`--decline-new` group consent.
+`--accept-new <id>`/`--decline-new <id>` group consent (`all` takes every group).
 
 **Upgrade as a PR.** Every scaffold ships a `example:.github/workflows/project-init-upgrade.yml`
 workflow (manual `workflow_dispatch`, opt into a cadence by uncommenting the

@@ -529,11 +529,12 @@ def write_base(target: Path, base: dict[str, str]) -> None:
         return  # not a scaffolded project — nothing to anchor the base to
     path = target / _BASE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(base, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",  # LF on all hosts (PI-362)
-    )
+    text = json.dumps(base, sort_keys=True, indent=2) + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")  # LF on all hosts (PI-362)
+    # `.claude/` holds a projected copy; --adopt-base does not re-project (yard#1168).
+    copy = target / _LEGACY_BASE_REL
+    if copy.is_file() and not copy.is_symlink():
+        copy.write_text(text, encoding="utf-8", newline="\n")
 
 
 def _decode(data: bytes) -> str | None:
@@ -2485,8 +2486,8 @@ def _print_addition_summary(
     suffix = f" — {span}" if span else ""
     console.print(f"\n[bold]{header}{suffix}[/bold] (#250):")
     console.print(
-        "[dim]Recommendations only — adopt with --accept-new, skip with "
-        "--decline-new; never auto-applied.[/dim]"
+        "[dim]Recommendations only — adopt with --accept-new <id>, skip with "
+        "--decline-new <id> (or all); never auto-applied.[/dim]"
     )
     for gid in sorted(groups):
         if gid in gate["declined_now"]:

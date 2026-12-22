@@ -61,8 +61,9 @@ A gate that anyone can quietly loosen is not a gate. Three mechanisms hold it:
 - **CODEOWNERS** (when an owner is set) covers `gates/`, `.github/hooks/`, `.agents/scripts/`, `.agents/hooks/`,
   the CI workflows, `justfile`, `naming-exemptions.tsv` and CODEOWNERS
   itself, so editing a gate needs the owner's review.
-- **`gates/baseline-growth.sh`** (in `just gate-checks`, so in `just lint`)
-  fails when any `gates/*baseline*` file gains a line against the base branch.
+- **`gates/baseline-growth.sh`** (the scaffolded justfile runs it in
+  `just gate-checks`, so in `just lint`; a hand-written justfile has to call the
+  `gates/*.sh` scripts itself) fails when any `gates/*baseline*` file gains a line against the base branch.
   A baseline only shrinks; fix the finding. A deliberate, reviewed growth adds
   a comment `# baseline-growth-ok: <why, ticket>` to that baseline file in the
   same change; the owner sees it in review.

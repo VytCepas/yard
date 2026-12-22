@@ -1913,8 +1913,11 @@ def _port_root() -> Path | None:
     return root
 
 
-def _find_config(start: Path) -> Path | None:
+def _find_config(start: Path, opted_out: list[Path] | None = None) -> Path | None:
     """Walk up from *start* to the project's .agents/config.yaml, if any.
+
+    A config that opts out returns None and is appended to *opted_out*, so the
+    caller can say its allowlist is ignored (yard#1168).
 
     A SYMLINKED marker is refused and the walk continues (PI-903; the marker
     contract). ``is_file()`` follows symlinks, so this used to
@@ -1986,7 +1989,11 @@ def _find_config(start: Path) -> Path | None:
         if agents.is_symlink() or config.is_symlink():
             continue
         if config.is_file():
-            return None if _declares_ambient(config) else config
+            if not _declares_ambient(config):
+                return config
+            if opted_out is not None:
+                opted_out.append(config)
+            return None
     return None
 
 
@@ -2047,7 +2054,8 @@ def _allow_patterns(root: Path) -> tuple[list[re.Pattern[str]], list[str]]:
     *root* is the Bash tool's cwd, which may be a subdirectory after `cd` —
     the config is located by walking up the tree.
     """
-    config = _find_config(root)
+    opted_out: list[Path] = []
+    config = _find_config(root, opted_out) or next(iter(opted_out), None)
     problems: list[str] = []
     if config is None:
         return [], problems
@@ -2079,6 +2087,10 @@ def _allow_patterns(root: Path) -> tuple[list[re.Pattern[str]], list[str]]:
     except OSError as exc:
         problems.append(f"could not read {config}: {exc.strerror or exc}")
         return [], problems
+
+    if opted_out:  # never applied, and said so where a list was written
+        note = "`scope: user` opts this repo out, so its safety.allow is ignored"
+        return [], [note] if any(patterns) else []
 
     # Compiled ONE AT A TIME. The old `[re.compile(p) for p in ...]` inside the
     # try meant a single malformed pattern discarded every other rule in the

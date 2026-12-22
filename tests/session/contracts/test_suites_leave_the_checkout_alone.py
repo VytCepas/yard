@@ -65,7 +65,11 @@ def test_committing_suites_leave_their_worktree_unchanged(tmp_path: Path) -> Non
     tree = _linked_worktree(tmp_path)
     before = _snapshot(tree)
     git_dir = _git(tree, "rev-parse", "--absolute-git-dir").strip()
-    hook_env = {"GIT_DIR": git_dir, "GIT_WORK_TREE": str(tree), "GIT_INDEX_FILE": f"{git_dir}/index"}
+    hook_env = {
+        "GIT_DIR": git_dir,
+        "GIT_WORK_TREE": str(tree),
+        "GIT_INDEX_FILE": f"{git_dir}/index",
+    }
     inner = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider"]
         + list(_SUITES),
