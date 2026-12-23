@@ -58,6 +58,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -233,36 +234,212 @@ def _is_retired_shim(src: Path, new_name: str) -> bool:
     return code == [f'exec "$(dirname "$0")/{new_name}" "$@"']
 
 
-def _move_renamed(target: Path, old: str, new: str) -> int:
-    """Move *old* to *new* under *target*; a directory moves file by file. Never clobbers."""
+@dataclass
+class _Moves:
+    """What the renames did: the rows applied, each moved file's old and new path, the links that worked."""
+
+    rows: list[tuple[str, str]] = field(default_factory=list)
+    files: dict[str, str] = field(default_factory=dict)
+    links: set[tuple[str, str]] | None = None
+
+
+def _free_name(path: Path, suffix: str) -> Path:
+    """Return a sibling of *path* that nothing holds yet, not even a dangling link."""
+    candidate, n = path.with_name(path.name + suffix), 0
+    while os.path.lexists(candidate):
+        n += 1
+        candidate = path.with_name(f"{path.name}{suffix}.{n}")
+    return candidate
+
+
+def _move_file(src: Path, dest: Path) -> Path | None:
+    """Move one real file to *dest* and return where it landed; overwrite nothing (yard#1168).
+
+    An occupied *dest* parks the file as a ``.new`` sibling. Two names of one file are no
+    clash: the spare name goes. ``None`` means there was nothing left to move.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and dest.samefile(src):
+        one_dir = src.parent.samefile(dest.parent)
+        if dest.is_symlink():
+            dest.unlink()
+        elif one_dir and src.name == dest.name:
+            return None  # one entry, reached through a linked directory
+        elif one_dir and src.name.casefold() == dest.name.casefold():
+            # A case-only rename (PLAN.md -> plan.md) on a case-insensitive file
+            # system: the destination IS the source, so step through a free name.
+            src = src.rename(_free_name(src, ".renaming"))
+        else:
+            src.unlink()  # a hard link
+            return dest
+    elif dest.is_file() and _is_retired_shim(src, dest.name):
+        src.unlink()
+        return None
+    elif os.path.lexists(dest):
+        dest = _free_name(dest, ".new")
+    shutil.move(str(src), str(dest))
+    return dest
+
+
+def _move_link(link: Path, dest: Path, aim: Path) -> bool:
+    """Move a symlink if it still reaches *aim* from *dest*; drop it if *dest* is the file it names."""
+    if os.path.lexists(dest):
+        redundant = not dest.is_symlink() and link.exists() and dest.samefile(link)
+        if redundant:
+            link.unlink()
+        return redundant
+    if not aim.exists() or os.path.realpath(dest.parent / os.readlink(link)) != str(aim):
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    link.rename(dest)
+    return True
+
+
+def _move_links(
+    links: dict[Path, Path], home: Path, root: Path, landed: dict[str, Path]
+) -> list[Path]:
+    """Move each of *links* (to its new path) once its target is in place; return the ones that stay.
+
+    *home* and *root* are the real old and new directories, *landed* the files already moved.
+    """
+    aims: dict[Path, Path] = {}
+    for link in links:
+        was = Path(os.path.realpath(link))
+        inside = root / was.relative_to(home) if was.is_relative_to(home) else was
+        aims[link] = landed.get(str(was), inside)
+    waiting = list(links)
+    # A link to a link can only follow it, so repeat while one moves.
+    while left := [ln for ln in waiting if not _move_link(ln, links[ln], aims[ln])]:
+        if len(left) == len(waiting):
+            break
+        waiting = left
+    return left
+
+
+def _one_directory(src: Path, dest: Path) -> bool:
+    """True when nothing is left to move because *src* and *dest* are one directory; drop a spare link."""
+    if not (src.is_dir() and dest.is_dir() and src.samefile(dest)):
+        return False
+    if src.is_symlink() and not dest.is_symlink():
+        src.unlink()
+    elif dest.is_symlink() and not src.is_symlink():
+        dest.unlink()
+        return False
+    return True
+
+
+def _print_not_moved(target: Path, src: Path, dest: Path, end: Path | None) -> None:
+    """Say where a file that did not land at *dest* is: parked at *end*, or still at *src*."""
+    was, kept = src.relative_to(target), dest.relative_to(target)
+    if end is not None:
+        parked = end.relative_to(target)
+        print(f"kept both: {was} is now {parked}, because {kept} already existed.")
+        print(f"  Merge what you need into {kept}, then delete {parked}.")
+    elif src.exists():
+        print(f"left in place: {was} ({kept.parent} is a link to its directory)")
+
+
+def _drop_empty(paths: list[Path]) -> None:
+    """Remove each of *paths* that is a directory with nothing in it, the deepest first."""
+    for d in sorted(paths, reverse=True):
+        if d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+
+
+def _move_renamed(target: Path, old: str, new: str) -> dict[str, str]:
+    """Move *old* to *new* under *target*, a directory file by file; return ``{old: new}`` per file.
+
+    Never clobbers. A file parked beside an occupied name is printed and left out of the
+    result, so no gate's baseline can hide it.
+    """
     src_root, dest_root = target / old, target / new
-    files = (
-        sorted(p for p in src_root.rglob("*") if p.is_file()) if src_root.is_dir() else [src_root]
-    )
-    for src in files:
-        dest = dest_root / src.relative_to(src_root) if src_root.is_dir() else dest_root
-        try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.exists() and dest.samefile(src):
-                # A case-only rename (PLAN.md -> plan.md) on a case-insensitive file
-                # system: the destination IS the source, so step through a free name.
-                src = src.rename(src.with_name(f"{src.name}.renaming"))
-            elif dest.exists() and _is_retired_shim(src, dest.name):
-                src.unlink()
+    if _one_directory(src_root, dest_root):
+        return {}
+    walk = src_root.is_dir() and not src_root.is_symlink()
+    entries = sorted(src_root.rglob("*")) if walk else [src_root]
+    new_path = {p: dest_root / p.relative_to(src_root) if walk else dest_root for p in entries}
+    links = {p: dest for p, dest in new_path.items() if p.is_symlink()}
+    home = Path(os.path.realpath(src_root if walk else src_root.parent))
+    root = Path(os.path.realpath(dest_root if walk else dest_root.parent))
+    moved: dict[str, str] = {}
+    landed: dict[str, Path] = {}
+    src = src_root
+    try:
+        for src, dest in new_path.items():
+            if src in links or src.is_dir():
                 continue
-            elif dest.exists():
-                dest = _new_sibling(dest, src.read_bytes())
-            shutil.move(str(src), str(dest))
-        except OSError as exc:
-            msg = f"cannot move {src.relative_to(target)} to {dest}: {exc}"
-            raise UpgradeError(msg) from exc
-    if src_root.is_dir():
-        for d in sorted((p for p in src_root.rglob("*") if p.is_dir()), reverse=True):
-            if not any(d.iterdir()):
-                d.rmdir()
-        if not any(src_root.iterdir()):
-            src_root.rmdir()
-    return len(files)
+            was = os.path.realpath(src)
+            end = _move_file(src, dest)
+            if end is not None:
+                landed[was] = Path(os.path.realpath(end))
+            if end == dest:
+                moved[src.relative_to(target).as_posix()] = dest.relative_to(target).as_posix()
+            else:
+                _print_not_moved(target, src, dest, end)
+        for link in _move_links(links, home, root, landed):
+            state = "cannot move with its target" if link.exists() else "its target is not there"
+            print(f"left in place: {link.relative_to(target)} -> {os.readlink(link)} ({state})")
+        _drop_empty([src_root, *(p for p in entries if p not in links)] if walk else [])
+    except OSError as exc:
+        msg = f"cannot move {src.relative_to(target)} to {new}: {exc}"
+        raise UpgradeError(msg) from exc
+    return moved
+
+
+_MD_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)", re.MULTILINE)
+_DEAD_LINKS_SHOWN = 50
+
+
+def _links(page: Path) -> set[str]:
+    """Return the link targets in a Markdown *page*, each without its ``#fragment``."""
+    found = _MD_LINK.findall(page.read_text(encoding="utf-8", errors="replace"))
+    return {(inline or ref).split("#", 1)[0] for inline, ref in found} - {""}
+
+
+def _resolves(page: Path, link: str) -> bool:
+    return not link.startswith("/") and os.path.exists(page.parent / unquote(link))
+
+
+def _live_links(target: Path) -> set[tuple[str, str]] | None:
+    """Every ``(page, link)`` in tracked Markdown whose relative link works now; ``None`` without git."""
+    cmd = ["git", "ls-files", "-z", "--", "*.md"]
+    try:
+        proc = subprocess.run(cmd, cwd=target, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    pages = [rel for rel in proc.stdout.split("\0") if rel and (target / rel).is_file()]
+    return {(p, ln) for p in pages for ln in _links(target / p) if _resolves(target / p, ln)}
+
+
+def _print_dead_links(target: Path, moves: _Moves) -> None:
+    """Name each relative Markdown link that worked before the renames and is dead now (yard#1168).
+
+    The text is the owner's, so nothing is rewritten. Call after the drift is applied: the
+    template's own pages are refreshed by then.
+    """
+    if not moves.rows:
+        return
+    if moves.links is None:
+        print("links not checked: git lists no files here, so look for links to the renamed paths")
+        return
+    worked: dict[str, set[str]] = {}
+    for page, link in moves.links:
+        worked.setdefault(moves.files.get(page, page), set()).add(link)
+    dead = sorted(
+        (page, link)
+        for page, links in worked.items()
+        if (target / page).is_file()
+        for link in links & _links(target / page)
+        if not _resolves(target / page, link)
+    )
+    if dead:
+        print(f"{len(dead)} link(s) worked before the renames and are dead now; fix them by hand:")
+        for page, link in dead[:_DEAD_LINKS_SHOWN]:
+            print(f"  {page} -> {link}")
+        if len(dead) > _DEAD_LINKS_SHOWN:
+            print(f"  ... and {len(dead) - _DEAD_LINKS_SHOWN} more")
 
 
 def stale_rename_references(target: Path) -> list[str]:
@@ -282,7 +459,7 @@ def stale_rename_references(target: Path) -> list[str]:
     return out
 
 
-def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
+def _migrate_renamed_paths(target: Path) -> _Moves:
     """Move every renamed template path the project still has to its new name (naming standard, 1.2.3).
 
     The same move-then-re-measure as :func:`_migrate_legacy_tree`: after the move the
@@ -291,15 +468,20 @@ def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
     with it. The merge base is re-keyed on disk too, so it does not keep dead names.
     Call only on an apply, past the consent gate.
     """
-    rows = planned_renames(target)
-    if not rows:
-        return rows
+    moves = _Moves(planned_renames(target))
+    if not moves.rows:
+        return moves
     from rich.console import Console
 
     console = Console()
-    for old, new in rows:
-        n = _move_renamed(target, old, new)
-        console.print(f"[green]renamed[/green] {old} → {new} ({n} file(s))")
+    moves.links = _live_links(target)
+    for old, new in moves.rows:
+        done = _move_renamed(target, old, new)
+        # A file renamed inside a directory that then moves keeps its first name as the key.
+        first = {now: was for was, now in moves.files.items()}
+        moves.files |= {first.get(was, was): now for was, now in done.items()}
+        if done:
+            console.print(f"[green]renamed[/green] {old} → {new} ({len(done)} file(s))")
     base = read_base(target)
     if base:
         write_base(target, _rekey_renamed(base))
@@ -310,7 +492,7 @@ def _migrate_renamed_paths(target: Path) -> list[tuple[str, str]]:
         text = config.read_text(encoding="utf-8")
         if (moved := rename_mentions(text)) != text:
             config.write_text(moved, encoding="utf-8", newline="\n")
-    return rows
+    return moves
 
 
 def scaffold_record_path(target: Path) -> Path:
@@ -2940,7 +3122,7 @@ def _forget_manifest(target: Path, paths: list[str]) -> int:
     return 0
 
 
-def _carry_baselines(target: Path, renames: list[tuple[str, str]]) -> None:
+def _carry_baselines(target: Path, moves: _Moves) -> None:
     """Move the naming and doc baselines' lines across the paths this upgrade renamed (1.2.3).
 
     Without it the repo's own naming gate turns red on the upgrade that fixed the names:
@@ -2951,7 +3133,7 @@ def _carry_baselines(target: Path, renames: list[tuple[str, str]]) -> None:
     from project_init import naming_gate
 
     for script, rel in naming_gate.CARRIED_GATES:
-        ok, msg = naming_gate.carry_renames(target, renames, script, rel)
+        ok, msg = naming_gate.carry_renames(target, moves.files.values(), script, rel)
         if ok:
             sys.stdout.write(f"{msg}\n")
         elif msg != "no such gate":
@@ -2998,7 +3180,7 @@ def _migrate_moved_paths(
     legacy_layout: bool,  # noqa: FBT001 — mirrors run_upgrade's own flag
     report: DriftReport,
     remeasure: Callable[[], DriftReport],
-) -> tuple[DriftReport, list[tuple[str, str]]]:
+) -> tuple[DriftReport, _Moves]:
     """Move a project's files to where the render now puts them, then re-measure drift.
 
     Runs past the consent gate and before apply_drift (PI-813, PI-816), and both edges
@@ -3017,12 +3199,12 @@ def _migrate_moved_paths(
     """
     if legacy_layout:
         _migrate_legacy_tree(target)
-    renames = _migrate_renamed_paths(target)
+    moves = _migrate_renamed_paths(target)
     rewritten = _rewrite_renamed_workflow_paths(target)
-    if legacy_layout or renames or rewritten:
+    if legacy_layout or moves.rows or rewritten:
         report, migrated = remeasure(), report.migrated
         report.migrated = migrated
-    return report, renames
+    return report, moves
 
 
 def _rewrite_renamed_workflow_paths(target: Path) -> list[str]:
@@ -3167,7 +3349,7 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
         # Run apply even with zero file drift: the config version line and the
         # scaffold record must still refresh to the current tool version.
         if apply:
-            report, renames = _migrate_moved_paths(
+            report, moves = _migrate_moved_paths(
                 target,
                 legacy_layout,
                 report,
@@ -3192,7 +3374,8 @@ def run_upgrade(  # noqa: PLR0913 — CLI entry point; options map 1:1 to flags
                 plugin_mode=bool(variables.get("plugin_mode")),
             )
             _write_declined(target, gate["declined_map"])
-            _carry_baselines(target, renames)
+            _carry_baselines(target, moves)
+            _print_dead_links(target, moves)
         _print_report(report, applied=apply, renames=renames)
         if groups:
             span = _describe_version_span(

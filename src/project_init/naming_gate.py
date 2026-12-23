@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 BASELINE_REL = Path("gates/naming.baseline")
 SCRIPT_REL = Path("gates/naming-check.sh")
@@ -67,17 +71,15 @@ def _gate_sections(out: str) -> dict[str, list[str]]:
     return sections
 
 
-def _under(subject: str, roots: list[str]) -> bool:
-    """True when *subject*, or the ``.agents/`` twin of its ``.claude/`` mirror, is in *roots*."""
-    paths = {subject}
-    if subject.startswith(".claude/"):
-        paths.add(".agents/" + subject.removeprefix(".claude/"))
-    return any(p == r or p.startswith(r + "/") for p in paths for r in roots)
+def _canonical(subject: str) -> str:
+    """Return *subject*, or the ``.agents/`` file its ``.claude/`` mirror copies."""
+    mirror = subject.startswith(".claude/")
+    return ".agents/" + subject.removeprefix(".claude/") if mirror else subject
 
 
 def carry_renames(
     target: Path,
-    renames: list[tuple[str, str]],
+    moved: Iterable[str],
     script: Path = SCRIPT_REL,
     baseline_rel: Path = BASELINE_REL,
 ) -> tuple[bool, str]:
@@ -87,8 +89,9 @@ def carry_renames(
     no longer exist (STALE, red) and the moved files are judged afresh at their new
     names (NEW, red). Every STALE line is dropped: it is a finding that no longer occurs,
     whether a rename or the upgrade's newer vendored judge resolved it, and the gate only
-    ever asks for it to go. A NEW finding is added only under a new path; every other NEW
-    stays the owner's to fix. Returns ``(ok, message)``.
+    ever asks for it to go. A NEW finding is added only for a path in *moved*, the exact new
+    path of a file this upgrade moved; every other NEW, in the same directory too, stays the
+    owner's to fix. Returns ``(ok, message)``.
     """
     baseline = target / baseline_rel
     if not baseline.is_file() or not (target / script).is_file():
@@ -100,9 +103,9 @@ def carry_renames(
     if proc.returncode not in (0, 1):
         return False, _last_line(proc)
     found = _gate_sections(proc.stdout)
-    news = [n for _, n in renames]
+    news = set(moved)
     drop = set(found["STALE"])
-    add = [ln for ln in found["NEW"] if _under(ln.split("\t", 1)[-1], news)]
+    add = [ln for ln in found["NEW"] if _canonical(ln.split("\t", 1)[-1]) in news]
     if not drop and not add:
         return True, f"{baseline_rel}: nothing to carry"
     kept = [ln for ln in baseline.read_text(encoding="utf-8").splitlines() if ln not in drop]

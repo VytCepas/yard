@@ -1127,7 +1127,12 @@ def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     # before it moves the older homes into docs/decisions/, so they count too.
     taken = any(
         p.name != "0001-record-decisions.md"
-        for home in ("docs/decisions", ".agents/docs/decisions", ".agents/docs/adr")
+        for home in (
+            "docs/decisions",
+            ".agents/docs/decisions",
+            ".agents/docs/adr",
+            ".claude/docs/adr",
+        )
         for p in root.glob(f"{home}/0001-*.md")
     )
     return {
