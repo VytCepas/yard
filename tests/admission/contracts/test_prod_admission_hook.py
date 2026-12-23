@@ -1052,6 +1052,11 @@ PREFIXED_TEXT_RUNS_1058 = [
     'command git commit -qe -m "terraform destroy"',
     "command git commit '-e' -m \"terraform destroy\"",
     'export GIT_EDITOR=sh; command git commit -e -m "terraform destroy"',
+    # `-e` anywhere in a cluster, and in every quoting git sees through.
+    *(
+        f'env GIT_EDITOR=sh git commit {flag} -m "terraform destroy"'
+        for flag in ("-ea", "-eq", "-ev", "-es", "-aev", "-eS", "-euno", "$'-e'")
+    ),
     *(
         f'{prefix} echo "terraform destroy"{rest}'
         for prefix in ("builtin", "command", "env", "A=1")
@@ -1062,6 +1067,12 @@ PREFIXED_TEXT_RUNS_1058 = [
     'command echo "terraform destroy" || true; sh -c "$_"',
     'command echo "terraform destroy"; true | sh -c "$_"',
     'command echo "terraform destroy"; true & sh -c "$_"',
+    # A command behind a failed test never ran, so `$_` is still the text.
+    'command echo "terraform destroy"; [[ -f go ]] && mkdir d; sh -c "$_"',
+    # A last word that expands to nothing leaves the text as the last argument.
+    'command echo "terraform destroy" $EMPTY; sh -c "$_"',
+    'command echo "terraform destroy" ${EMPTY} $(true); sh -c "$_"',
+    'command echo "terraform destroy" "$@"; sh -c "$_"',
 ]
 
 # What the three cases above must not take with them.
@@ -1081,6 +1092,8 @@ PREFIXED_TEXT_STAYS_PROSE_1058 = [
     "A=1 echo \"never run terraform destroy\"; perl -ne 'print $_' notes.md",
     'A=1 echo "never run terraform destroy"; echo "$_x" \\$_',
     'A=1 echo "never run terraform destroy:" docs; cd "$_"',
+    'A=1 echo "never run terraform destroy:" "$dir"; cd "$_"',
+    'A=1 echo "never run terraform destroy" && mkdir d; cd "$_"',
     "command printf $'%s\\n' \"never run terraform destroy\"",
 ]
 

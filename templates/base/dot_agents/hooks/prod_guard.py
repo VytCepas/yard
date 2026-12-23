@@ -729,8 +729,9 @@ def _message_regions(simple: _Simple) -> list[tuple[int, int]]:
     return regions
 
 
-#: `git commit -e`, alone, clustered (`-qe`) or as `--edit` and its abbreviations.
-_COMMIT_EDIT = re.compile(r"-[aeinopqsvz]*e|--e(?:d(?:it?)?)?")
+#: `git commit -e`, alone, anywhere in a cluster (`-qe`, `-ea`) or as `--edit` and its
+#: abbreviations. The letters before `e` are the ones that take no value.
+_COMMIT_EDIT = re.compile(r"-[ainopqsvz]*e.*|--e(?:d(?:it?)?)?", re.DOTALL)
 
 
 def _commit_opens_editor(simple: _Simple) -> bool:
@@ -747,7 +748,7 @@ def _commit_opens_editor(simple: _Simple) -> bool:
         if message:  # the text itself, whatever it looks like
             message = False
             continue
-        text = _dequote(word.text)
+        text = _dequoted(word.text)
         if text == "--":
             return False
         if _COMMIT_EDIT.fullmatch(text):
@@ -781,11 +782,27 @@ _LAST_ARGUMENT = re.compile(r"\$(?:_(?![A-Za-z0-9_])|\{_\})")
 _KEEPS_LAST_ARGUMENT = frozenset({"", "[[", "!", "time"})
 
 
+def _may_vanish(word: _Word) -> bool:
+    """True when *word* can expand to no word at all: `$EMPTY`, `$(true)`, `"$@"`."""
+    if word.quoted:
+        return "@" in word.text
+    return bool(re.search(r"[$`*?\[]", word.text))
+
+
+def _before_last_argument(args: list[_Word]) -> list[_Word]:
+    """*args* without every word that can be the last one once they are expanded."""
+    kept = list(args)
+    while kept and _may_vanish(kept.pop()):
+        pass
+    return kept
+
+
 def _last_argument_read(simples: list[_Simple], k: int, command: str) -> bool:
     """True when a statement after *k* reads `$_` while it still holds *k*'s last word.
 
     `command echo "…"; sh -c "$_"` RAN the text. The next foreground command
-    replaces `$_`, so `mkdir d && cd "$_"` reads something else (#1058).
+    replaces `$_`, so `mkdir d && cd "$_"` reads something else (#1058). After `&&`
+    it counts only next to *k* itself: behind `[[ … ]]` it may never have run.
     """
     for i in range(k + 1, len(simples)):
         later = simples[i]
@@ -795,7 +812,7 @@ def _last_argument_read(simples: list[_Simple], k: int, command: str) -> bool:
             if _LAST_ARGUMENT.search(live):
                 return True
         if (
-            simples[i - 1].then in (";", "\n", "&&")
+            (simples[i - 1].then in (";", "\n") or (simples[i - 1].then == "&&" and i == k + 1))
             and later.then not in ("|", "|&", "&")
             and _command_name(later) not in _KEEPS_LAST_ARGUMENT
         ):
@@ -847,7 +864,7 @@ def _prose_spans(command: str) -> list[tuple[int, int]]:
             if at and head == "printf" and args and _dequoted(args[0].text).startswith("-v"):
                 continue
             if at and head == "echo" and _last_argument_read(simples, k, command):
-                args = args[:-1]
+                args = _before_last_argument(args)
             regions = [region for word in args for region in word.quoted]
             if head in _PROSE_PATTERN_TOOLS:
                 regions += _escaped_space_regions(args, command)
