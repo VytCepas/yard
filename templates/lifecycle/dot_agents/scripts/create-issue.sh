@@ -322,7 +322,7 @@ esac
 
 TITLE="$DESCRIPTION"
 
-BODY_PATH=$(mktemp)
+BODY_PATH=$(mktemp "${TMPDIR:-/tmp}/create-issue.XXXXXX")
 trap 'rm -f "$BODY_PATH"' EXIT
 
 write_list() {
@@ -511,7 +511,7 @@ sync_project_fields() {
 
   # Write project data to a temp file to avoid single-quote issues in shell args
   local pdata_file
-  pdata_file=$(mktemp)
+  pdata_file=$(mktemp "${TMPDIR:-/tmp}/create-issue.XXXXXX")
   printf '%s' "$project_data" >"$pdata_file"
 
   project_id=$(

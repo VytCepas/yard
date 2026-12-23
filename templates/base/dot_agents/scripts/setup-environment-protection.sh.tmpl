@@ -91,7 +91,7 @@ resolve_reviewer() {
   fi
 }
 
-BODY=$(mktemp)
+BODY=$(mktemp "${TMPDIR:-/tmp}/setup-environment-protection.XXXXXX")
 trap 'rm -f "$BODY"' EXIT
 
 SKIP_PROD=0

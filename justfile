@@ -104,7 +104,7 @@ docs:
 # writable by another user, as /home/runner is on GitHub-hosted runners.
 [doc("scan dependencies for known CVEs (#637)")]
 audit:
-    sh -c 'f="$(mktemp)" && uv export --all-extras --all-groups --no-emit-workspace --no-hashes -q > "$f" && uvx pip-audit --disable-pip --no-deps -r "$f" --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; rc=$?; rm -f "$f"; exit "$rc"'
+    sh -c 'f="$(mktemp "${TMPDIR:-/tmp}/audit.XXXXXX")" && uv export --all-extras --all-groups --no-emit-workspace --no-hashes -q > "$f" && uvx pip-audit --disable-pip --no-deps -r "$f" --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/pip-audit"; rc=$?; rm -f "$f"; exit "$rc"'
 
 # dependency license compliance scan (#579) — fail on copyleft (GPL/AGPL; also
 # LGPL, since --partial-match is substring-based). Advisory in CI (not in

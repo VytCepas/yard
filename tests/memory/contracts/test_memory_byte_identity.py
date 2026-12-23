@@ -246,6 +246,13 @@ record front matter and without an `ADR-NNN` title. The three keys were re-keyed
 hashes and those of the files that name the directory (docs/README.md, using-memory.md,
 copilot-instructions.md and the add-decision-record skill) were re-pinned, by a re-pin that
 refused to write if any other key had drifted.
+
+Exception (#1172): one git path per step. `push-wiki.sh` makes its temp directory
+under `TMPDIR`; the scripts README and, in the no-plugin combos, the
+`github-workflow` SKILL.md say where a push and a merge go on a machine that has its
+own gates. Deliberate content change, not move-drift. Only those keys were re-pinned,
+in all four fixtures, after CI named them as the sole drifted keys and the old hashes
+were reproduced from main's templates.
 """
 
 from __future__ import annotations
