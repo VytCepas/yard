@@ -24,12 +24,18 @@ _HOOK = (
 )
 
 
-def _git_repo(path: Path, branch: str) -> Path:
-    """Create a git repo at ``path`` with one commit on ``branch``."""
+def _git_repo(path: Path, branch: str, *, scripts: bool = True) -> Path:
+    """Create a git repo at ``path`` with one commit on ``branch``.
+
+    ``scripts`` puts the lifecycle script the guard's message names into it.
+    """
     path.mkdir(parents=True, exist_ok=True)
     env = ["-c", "user.email=t@t", "-c", "user.name=t"]
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     (path / ".keep").write_text("", encoding="utf-8")
+    if scripts:
+        (path / ".agents" / "scripts").mkdir(parents=True)
+        (path / ".agents" / "scripts" / "create-issue.sh").write_text("", encoding="utf-8")
     subprocess.run(["git", "-C", str(path), *env, "add", "."], check=True)
     subprocess.run(["git", "-C", str(path), *env, "commit", "-q", "-m", "init"], check=True)
     subprocess.run(["git", "-C", str(path), "branch", "-m", branch], check=True)
@@ -67,6 +73,11 @@ class TestVerdicts:
         repo = _git_repo(tmp_path / "r", "master")
         verdict = _run_hook(_payload(repo / "x.py", "bypassPermissions"))
         assert "master" in verdict["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_edit_on_main_passes_when_the_script_is_missing(self, tmp_path: Path):
+        """PI-1023: no verdict that routes to a script the repository does not have."""
+        repo = _git_repo(tmp_path / "r", "main", scripts=False)
+        assert _run_hook(_payload(repo / "src" / "x.py", "bypassPermissions")) is None
 
     def test_edit_on_issue_branch_passes(self, tmp_path: Path):
         repo = _git_repo(tmp_path / "r", "feat/PI-1-thing")

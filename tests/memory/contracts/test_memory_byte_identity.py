@@ -376,10 +376,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/scripts/check-comments.py",
     ".agents/scripts/check-layers.py",
     ".agents/templates/task.md",
-    # Board-visibility fix: one-time backfill that reconciles the Projects board
-    # with closed-issue state (new lifecycle script; board-automation.yml already
-    # excluded above).
-    ".agents/scripts/backfill-board-done.sh",
     # PI-696: PostToolUse tool-output compressor (settings.json/AGENTS.md
     # wiring already excluded above)
     ".agents/hooks/tool_output_compressor.py",

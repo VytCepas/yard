@@ -45,6 +45,19 @@ def _target_dir(file_path: Path, cwd: Path) -> Path:
     return directory
 
 
+def _has_issue_script(directory: Path) -> bool:
+    """Whether the repository holding ``directory`` has the script the verdict names.
+
+    Without it there is nothing to route to, so the edit passes, as dag_workflow.py
+    does for its own redirects (PI-1023).
+    """
+    return any(
+        (parent / ".agents" / "scripts" / "create-issue.sh").is_file()
+        for parent in (directory, *directory.parents)
+        if (parent / ".git").exists()
+    )
+
+
 def _current_branch(directory: Path) -> str | None:
     """Return the git branch checked out in ``directory``, or None.
 
@@ -70,8 +83,9 @@ def _current_branch(directory: Path) -> str | None:
 
 def evaluate(file_path: Path, cwd: Path, permission_mode: str) -> dict | None:
     """Return the hook verdict for editing ``file_path``, or None to allow."""
-    branch = _current_branch(_target_dir(file_path, cwd))
-    if branch is None or branch not in _DEFAULT_BRANCHES:
+    directory = _target_dir(file_path, cwd)
+    branch = _current_branch(directory)
+    if branch is None or branch not in _DEFAULT_BRANCHES or not _has_issue_script(directory):
         return None
     decision = "deny" if permission_mode in _AUTONOMOUS_MODES else "ask"
     reason = (

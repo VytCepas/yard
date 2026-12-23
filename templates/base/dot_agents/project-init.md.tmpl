@@ -24,17 +24,6 @@ Hooks run automatically ({{#if no_plugin}}wired in `.agents/settings.json`, thro
 
 **Rules** (`.agents/rules/`): per-filetype conventions. Claude Code reads the copy in `.claude/rules/` and loads a rule when the session reads a matching file.
 
-## Coding standards
-
-- No comments unless the WHY is non-obvious.
-- No premature abstractions (three similar lines before extracting), no error handling for impossible scenarios, no backwards-compatibility shims.
-- Prefer editing existing files over creating new ones.
-
-## Test-first for design
-
-When a task shapes an interface or a fix, drive it with `/plan`: acceptance tests first (red), commit them, implement until green, lint.
-{{#if python}}Test conventions: one assertion per test, `test_<unit>_<scenario>`, `uv run pytest`. Real DB/API instances, no mocks.
-{{/if}}
 {{#if lifecycle}}## GitHub lifecycle
 
 Issues are the work items; the board moves cards itself (`board-automation.yml`). Run the scripts: the LLM's job is commit messages and CI fixes. Single trunk: feature PRs squash-merge into `main`; no direct commits to `main` (the pre-push hook enforces it).
