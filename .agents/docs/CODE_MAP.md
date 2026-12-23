@@ -157,7 +157,8 @@ Scaffolded paths renamed to the naming standard (naming standard, 1.2.3), for th
 
 - `def renamed` — Return *rel*'s path after the rename, or ``None`` when no row moves it.
 - `def rename_mentions` — Spell every renamed script or hook file name in *text* with its new name.
-- `def rename_path_mentions` — Spell every renamed hook or script *path* in *text* with its new path (yard#1162 #3).
+- `class ScriptCall` — One old script or hook file name found in a line of an owner's file.
+- `def rewrite_script_calls` — Apply *decide* (``rewrite``, ``report`` or ``leave``) to every old script name in *text*.
 
 ### `project_init/scaffold.py`
 
@@ -213,7 +214,7 @@ Per-surface agent-config generation (ADR-017, PI-366).
 
 - `def is_legacy_layout` — True when *target*'s record still lives at the pre-PI-606 ``.claude/`` path.
 - `def planned_renames` — The ``(old, new)`` rows whose old path still exists in *target*, in apply order.
-- `def stale_rename_references` — Workflow files that still name a script or hook by its old name (yard#1154).
+- `def update_script_callers` — Point the owner's justfile, workflows and hooks at renamed scripts (yard#1162 #3, yard#1169).
 - `def scaffold_record_path` — Locate *target*'s scaffold record, tolerating the pre-PI-606 location.
 - `class UpgradeError` — Raised when the project cannot be upgraded (missing/invalid config).
 - `class DriftReport` — Outcome of comparing a fresh render against the scaffolded project.

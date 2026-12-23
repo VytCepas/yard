@@ -16,6 +16,8 @@ The one exception is memory's own rules file, which the always-refreshed README 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 #: The scaffolder version that renamed these paths.
@@ -160,24 +162,67 @@ def rename_mentions(text: str) -> str:
     return _MENTION.sub(lambda m: new[m.group(1)], text)
 
 
-_FILE_PATHS = tuple(
-    (o, n)
-    for o, n in TEMPLATE_RENAMES
-    if o.startswith((".agents/hooks/", ".agents/scripts/")) and "." in o.rsplit("/", 1)[1]
+#: Old script or hook file name -> (its directory under ``.agents/``, new file name).
+_SCRIPT_FILES = {
+    **{o: ("hooks", n) for o, n in _HOOKS},
+    **{o: ("scripts", n) for o, n in _SCRIPTS},
+}
+_CALL = re.compile(
+    r"(?<![A-Za-z0-9_.-])("
+    + "|".join(re.escape(o) for o in sorted(_SCRIPT_FILES, key=len, reverse=True))
+    + r")(?![A-Za-z0-9_-]|\.[A-Za-z0-9])"
 )
-_PATH_MENTION = re.compile(
-    r"(?<![A-Za-z0-9_./-])("
-    + "|".join(re.escape(o) for o, _n in sorted(_FILE_PATHS, key=lambda p: -len(p[0])))
-    + r")(?![A-Za-z0-9_])"
+# What may stand before `.agents/` for the path to mean this project's own tree.
+_PROJECT_ROOT = (
+    r"(?:(?<![A-Za-z0-9_./}$-])|(?<![A-Za-z0-9_./}-])\./"
+    r'|(?<![A-Za-z0-9_])(?:CLAUDE_PROJECT_DIR|GITHUB_WORKSPACE|REPO_ROOT|ROOT|repo_root|root)\}?\\?"?/'
+    r"|(?:github\.workspace|justfile_directory\(\))\s*\}\}/)"
 )
+_PROJECT_DIR = re.compile(_PROJECT_ROOT + r"\.(?:agents|claude)/(hooks|scripts)/$")
 
 
-def rename_path_mentions(text: str) -> str:
-    """Spell every renamed hook or script *path* in *text* with its new path (yard#1162 #3).
+@dataclass(frozen=True)
+class ScriptCall:
+    """One old script or hook file name found in a line of an owner's file."""
 
-    Only the full ``.agents/hooks/<old>`` or ``.agents/scripts/<old>`` form: that file no
-    longer exists after the rename, so the old spelling can only be a dead reference,
-    while a bare ``create_issue.sh`` may name a script of the project's own.
+    kind: str
+    old: str
+    new: str
+    token: str  #: the name with whatever path is written before it
+    in_project_dir: bool  #: written as this project's ``.agents/`` (or ``.claude/``) path
+
+    @property
+    def bare(self) -> bool:
+        """True when nothing is written before the name."""
+        return self.token == self.old
+
+
+def rewrite_script_calls(
+    text: str, decide: Callable[[ScriptCall], str]
+) -> tuple[str, list[tuple[int, ScriptCall]]]:
+    """Apply *decide* (``rewrite``, ``report`` or ``leave``) to every old script name in *text*.
+
+    Returns the text, in which only the names answered with ``rewrite`` changed, and
+    ``(line number, call)`` for each one answered with ``report``.
     """
-    new = dict(_FILE_PATHS)
-    return _PATH_MENTION.sub(lambda m: new[m.group(1)], text)
+    reported: list[tuple[int, ScriptCall]] = []
+    lines = text.split("\n")
+    for number, line in enumerate(lines, 1):
+
+        def _one(match: re.Match[str], line: str = line, number: int = number) -> str:
+            old = match.group(1)
+            kind, new = _SCRIPT_FILES[old]
+            before = line[: match.start()]
+            found = _PROJECT_DIR.search(before)
+            path = re.search(r"""[^\s"'`=(]*$""", before)
+            assert path is not None
+            call = ScriptCall(
+                kind, old, new, path.group(0) + old, bool(found and found.group(1) == kind)
+            )
+            answer = decide(call)
+            if answer == "report":
+                reported.append((number, call))
+            return new if answer == "rewrite" else old
+
+        lines[number - 1] = _CALL.sub(_one, line)
+    return "\n".join(lines), reported

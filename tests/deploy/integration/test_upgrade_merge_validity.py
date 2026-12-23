@@ -17,7 +17,7 @@ from project_init.upgrade import (
     DriftReport,
     _classify_conflict,
     _move_renamed,
-    stale_rename_references,
+    update_script_callers,
 )
 
 
@@ -152,7 +152,11 @@ def test_a_workflow_naming_a_renamed_script_is_reported(tmp_path: Path) -> None:
     wf.mkdir(parents=True)
     (wf / "ci.yml").write_text("run: sh .agents/scripts/push_branch.sh\n")
     (wf / "ok.yml").write_text("run: sh .agents/scripts/push-branch.sh\n")
-    assert stale_rename_references(tmp_path) == [".github/workflows/ci.yml"]
+    scripts = tmp_path / ".agents" / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "push-branch.sh").write_text("#!/bin/sh\n")
+    stale = update_script_callers(tmp_path, set(), write=False)
+    assert stale == [".github/workflows/ci.yml:1: push_branch.sh"]
 
 
 def test_a_user_file_that_merely_mentions_the_new_name_is_kept(tmp_path: Path) -> None:
@@ -181,7 +185,7 @@ def test_a_register_beside_the_config_is_not_mirrored_into_claude(tmp_path: Path
 
 def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
     """yard#1162 #3: the rename moved the script, so the workflow's old path was dead and CI red."""
-    from project_init.upgrade import _migrate_moved_paths
+    from project_init.upgrade import _migrate_moved_paths, update_script_callers
 
     wf = tmp_path / ".github" / "workflows"
     wf.mkdir(parents=True)
@@ -190,9 +194,16 @@ def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
         "run: sh .agents/hooks/_py.sh x\n"
         "run: sh tools/create_issue.sh\n"
     )
+    for rel in (".agents/scripts/generate-code-map.py", ".agents/hooks/python-resolve.sh"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("#\n")
     remeasured: list[bool] = []
     _migrate_moved_paths(
-        tmp_path, False, DriftReport(), lambda: remeasured.append(True) or DriftReport()
+        tmp_path,
+        False,
+        DriftReport(),
+        lambda: remeasured.append(True) or DriftReport(),
+        lambda: update_script_callers(tmp_path, set(), write=True),
     )
     assert (wf / "ci.yml").read_text() == (
         "run: uv run python .agents/scripts/generate-code-map.py --check\n"

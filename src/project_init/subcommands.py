@@ -117,7 +117,11 @@ def _upgrade_main(argv: list[str]) -> int:
         action="append",
         default=[],
         metavar="ID",
-        help="Accept an addition group on --apply (repeatable; 'all' accepts every new group, #249)",
+        help=(
+            "Accept an addition group on --apply (repeatable; 'all' accepts every new group, "
+            "#249). A recorded file you deleted stays deleted unless named here by path, or as "
+            "'deleted'"
+        ),
     )
     p.add_argument(
         "--decline-new",
