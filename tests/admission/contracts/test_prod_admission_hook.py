@@ -1011,6 +1011,94 @@ WRAPPED_PROSE_STILL_FLAGGED_1049 = (
 )
 
 
+# #1058: a search pattern with an escaped space is the quoted pattern.
+ESCAPED_SEARCH_1058 = [
+    r"rg terraform\ destroy docs/",
+    r"git grep terraform\ destroy",
+    r"grep -rn kubectl\ delete\ namespace docs/",
+    r"grep -rn -e terraform\ destroy docs/",
+    r"git grep --regexp=terraform\ destroy docs/",
+    r"LC_ALL=C grep -rn terraform\ destroy docs/",
+    r"command git grep terraform\ destroy",
+    r"rg terraform\ 'destroy' docs/",
+]
+
+# The escaped space is prose in a search's own arguments only.
+ESCAPED_STILL_FLAGGED_1058 = [
+    r"rg terraform\ destroy; terraform destroy",
+    r"rg -h terraform\ destroy run.sh | sh",
+    r"rg terraform\ destroy docs/ > run.sh",
+    r"rg --pre=terraform\ destroy needle",
+    r"git grep -Oterraform\ destroy needle",
+    r"git -c core.fsmonitor=terraform\ destroy grep needle",
+    r"PATH=. rg terraform\ destroy docs/",
+    r"sh -c terraform\ destroy",
+    # Two words, as before: no escaped space makes them one pattern.
+    "rg terraform destroy",
+    "rg terraform\\\n destroy",
+]
+
+# Asked before #1171, silent after it, and each ran its text with an inert payload.
+PREFIXED_TEXT_RUNS_1058 = [
+    *(
+        f"""{prefix} printf {flag} c "terraform destroy"; bash -c "$c\""""
+        for prefix in ("builtin", "command", "env", "A=1")
+        for flag in ("$'-v'", "$'\\x2dv'", "-$'v'")
+    ),
+    'env GIT_EDITOR=sh git commit -e -m "terraform destroy"',
+    'command git -c core.editor=sh commit -e -m "terraform destroy"',
+    'command git commit -m "terraform destroy" --edit',
+    'command git commit --ed -m "terraform destroy"',
+    'command git commit -qe -m "terraform destroy"',
+    "command git commit '-e' -m \"terraform destroy\"",
+    'export GIT_EDITOR=sh; command git commit -e -m "terraform destroy"',
+    *(
+        f'{prefix} echo "terraform destroy"{rest}'
+        for prefix in ("builtin", "command", "env", "A=1")
+        for rest in ('; sh -c "$_"', " && sh -c $_", '\nsh <<<"$_"', "; sh -c ${_}")
+    ),
+    # Statements that leave `$_` alone: a test, a skipped command, a pipe or a job.
+    'command echo "terraform destroy"; [[ -n x ]]; sh -c "$_"',
+    'command echo "terraform destroy" || true; sh -c "$_"',
+    'command echo "terraform destroy"; true | sh -c "$_"',
+    'command echo "terraform destroy"; true & sh -c "$_"',
+]
+
+# What the three cases above must not take with them.
+PREFIXED_TEXT_STAYS_PROSE_1058 = [
+    # No prefix: silent before #1171 as well, and left so by decision.
+    'printf $\'-v\' c "terraform destroy"; bash -c "$c"',
+    'GIT_EDITOR=sh git commit -e -m "terraform destroy"',
+    'git -c core.editor=sh commit -e -m "terraform destroy"',
+    'echo "terraform destroy"; sh -c "$_"',
+    # With `-m` and no `-e`, git opened no editor.
+    'env GIT_EDITOR=true git commit -m "docs: never run terraform destroy"',
+    'command git -c core.editor=vim commit -m "docs: never run terraform destroy"',
+    'command git commit -m "-e" -m "docs: never run terraform destroy"',
+    'command git commit -am "docs: never run terraform destroy" -- -e',
+    # `$_` is another command's argument, is not expanded, or is not this text.
+    'A=1 echo "never run terraform destroy"; mkdir d && cd "$_"',
+    "A=1 echo \"never run terraform destroy\"; perl -ne 'print $_' notes.md",
+    'A=1 echo "never run terraform destroy"; echo "$_x" \\$_',
+    'A=1 echo "never run terraform destroy:" docs; cd "$_"',
+    "command printf $'%s\\n' \"never run terraform destroy\"",
+]
+
+
+class TestSearchAndPrefixedTextPI1058:
+    """#1058 — an escaped space in a search, and prefixed text that a command runs."""
+
+    @pytest.mark.parametrize("command", ESCAPED_SEARCH_1058 + PREFIXED_TEXT_STAYS_PROSE_1058)
+    def test_text_that_never_runs_is_allowed(self, tmp_path: Path, command: str):
+        assert _run_hook(_payload(command, "bypassPermissions", tmp_path), tmp_path) is None
+
+    @pytest.mark.parametrize("command", ESCAPED_STILL_FLAGGED_1058 + PREFIXED_TEXT_RUNS_1058)
+    def test_text_that_runs_asks(self, tmp_path: Path, command: str):
+        verdict = _run_hook(_payload(command, "default", tmp_path), tmp_path)
+        assert verdict is not None, f"FAIL-OPEN: {command!r}"
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
 class TestQuoteSplitPI1043:
     """#1043 — quote-split names, and git grep behind a wrapper."""
 
