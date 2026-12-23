@@ -46,6 +46,8 @@ record block — while hand-edited fields are preserved.
 from __future__ import annotations
 
 import difflib
+import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -131,6 +133,38 @@ def is_legacy_layout(target: Path) -> bool:
     canonical file it already duplicates.
     """
     return (target / _LEGACY_CONFIG_REL).is_file() and not (target / _CONFIG_REL).is_file()
+
+
+def _from_legacy(recorded: dict[str, str]) -> dict[str, str]:
+    """A record of the old layout also under the ``.agents/`` paths its files move to (yard#1169)."""
+    out = dict(recorded)
+    for rel, value in recorded.items():
+        if rel.startswith(".claude/"):
+            out.setdefault(".agents/" + rel.removeprefix(".claude/"), value)
+    return out
+
+
+def _current_base(target: Path) -> dict[str, str]:
+    """The merge base under the paths the files have after the migration and renames."""
+    base = read_base(target)
+    if is_legacy_layout(target):
+        base = _from_legacy(base)
+    return _rekey_renamed(base)
+
+
+def _rekey_legacy_record(target: Path) -> None:
+    """Record the migrated files under ``.agents/`` too, or a deleted one is offered as new."""
+    base = read_base(target)
+    if base:
+        write_base(target, _from_legacy(base))
+    config = target / _CONFIG_REL
+    if not config.is_file():
+        return
+    text = config.read_text(encoding="utf-8")
+    parsed = _parse_record_block(text)
+    if parsed and parsed[2]:
+        updated = _replace_manifest_line(text, _from_legacy(parsed[2]))
+        config.write_text(updated, encoding="utf-8", newline="\n")
 
 
 def _migrate_legacy_tree(target: Path) -> None:
@@ -443,7 +477,7 @@ def _print_dead_links(target: Path, moves: _Moves) -> None:
             print(f"  ... and {len(dead) - _DEAD_LINKS_SHOWN} more")
 
 
-#: Files whose lines run scripts and may be the owner's: a rename has to reach them (yard#1169).
+#: Files the upgrade may edit: their lines run scripts and may be the owner's (yard#1169).
 _CALLER_FILES = (
     "justfile",
     "Justfile",
@@ -453,71 +487,134 @@ _CALLER_FILES = (
     ".codex/hooks.json",
     ".devcontainer/post-create.sh",
 )
-_CALLER_GLOBS = (".github/workflows/*.y*ml", ".github/hooks/*")
+_CALLER_GLOBS = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/hooks/*")
+#: Files that are only read, so a stale mention in them is named.
+_MENTION_NAMES = frozenset(
+    {"Makefile", "makefile", "GNUmakefile", "package.json", ".pre-commit-config.yaml", "CODEOWNERS"}
+)
+_MENTION_SUFFIXES = frozenset({".sh", ".bash", ".py", ".just", ".mk"})
+_MENTION_DIRS = frozenset({"scripts", "bin", "tools", "hooks"})
+_SCAN_LIMIT = 1_000_000  # bytes; nothing hand-written is larger
 
 
-def _caller_files(target: Path) -> list[Path]:
-    found = [target / rel for rel in _CALLER_FILES if _exists_as_spelled(target, rel)]
-    found += [p for g in _CALLER_GLOBS for p in sorted(target.glob(g)) if not _is_sibling(p)]
-    return [p for p in found if p.is_file()]
+def _is_caller(name: str) -> bool:
+    return name in _CALLER_FILES or any(
+        PurePosixPath(name).parent == PurePosixPath(g).parent and fnmatch.fnmatch(name, g)
+        for g in _CALLER_GLOBS
+    )
 
 
-def _own_file_names(target: Path) -> set[str]:
-    """Every file name in the project outside the trees the scaffolder's scripts live in."""
-    shipped = {target / ".agents" / "hooks", target / ".agents" / "scripts"}
-    names: set[str] = set()
+def _may_mention(name: str) -> bool:
+    path = PurePosixPath(name)
+    return (
+        _is_caller(name)
+        or path.name in _MENTION_NAMES
+        or path.suffix in _MENTION_SUFFIXES
+        or (not path.suffix and path.parent.name in _MENTION_DIRS)
+        or (name.startswith(".github/actions/") and path.stem == "action")
+    )
+
+
+def _call_style(name: str) -> str:
+    if name.startswith((".github/workflows/", ".github/actions/")):
+        return "workflow"
+    path = PurePosixPath(name)
+    return "justfile" if path.name.lower().endswith("justfile") or path.suffix == ".just" else ""
+
+
+def _scan_files(target: Path, moves: dict[str, str]) -> list[tuple[Path, str]]:
+    """``(file, name it has after the run)`` for each file that may call a script."""
+    found: list[tuple[Path, str]] = []
     for here, dirs, files in os.walk(target):
-        dirs[:] = [d for d in dirs if d not in {".git", ".claude", ".venv", "node_modules"}]
-        if Path(here) not in shipped:
-            names.update(files)
-    return names
+        dirs[:] = sorted(d for d in dirs if d not in {".git", ".venv", "node_modules"})
+        for file in sorted(files):
+            path = Path(here) / file
+            rel = path.relative_to(target).as_posix()
+            # `.claude/` is a generated mirror, except where it is the tree about to move.
+            if rel.startswith(".claude/") and rel not in moves:
+                continue
+            name = moves.get(rel, rel)
+            if _may_mention(name) and not _is_sibling(path) and path.is_file():
+                found.append((path, name))
+    return found
 
 
-def update_script_callers(
-    target: Path, had: set[str], *, write: bool, unedited: frozenset[str] = frozenset()
-) -> list[str]:
-    """Point the owner's justfile, workflows and hooks at renamed scripts (yard#1162 #3, yard#1169).
+@dataclass
+class _Callers:
+    """What a scan needs: what the project held, what is about to move, what is left alone."""
 
-    Only the old file name changes, and only once the old file is gone and the new one is
-    there: written as this project's ``.agents/`` path, or bare where *had* (the old
-    paths this project held) lists it and no file of the project's own has that name.
-    Returns ``path:line: old name`` for each reference left naming a script that is gone.
-    *unedited* files take the render, so they are not touched here.
-    """
-    names = _own_file_names(target)
+    target: Path
+    had: set[str]  #: the script paths the project held before this run
+    staging: Path
+    moves: dict[str, str] = field(default_factory=dict)  #: still to move, old path to new
+    merged: dict[Path, str] = field(default_factory=dict)  #: predicted text, on a dry run
+    skip: set[str] = field(default_factory=set)  #: files that will take the render
 
-    def _decide(call: ScriptCall) -> str:
-        home = target / ".agents" / call.kind
-        if os.path.lexists(home / call.old):
+    def _there(self, rel: str) -> bool:
+        """True when *rel* will exist once the pending moves are done."""
+        if rel in self.moves.values():
+            return True
+        return rel not in self.moves and os.path.lexists(self.target / rel)
+
+    def _decide(self, call: ScriptCall, *, edit: bool) -> str:
+        old = f".agents/{call.kind}/{call.old}"
+        if self._there(old):
             return "leave"
-        arrived = (home / call.new).is_file()
-        ours = f".agents/{call.kind}/{call.old}" in had
-        safe = call.in_project_dir or (call.bare and ours and call.old not in names)
-        if write and safe and arrived:
+        arrived = self._there(f".agents/{call.kind}/{call.new}")
+        if edit and call.own_path and arrived:
             return "rewrite"
-        if not call.bare and not call.in_project_dir and (target / call.token).is_file():
+        # A longer path that leads to a file of the project's own is not stale.
+        longer = call.token != call.old and call.token not in self.moves
+        if longer and (self.target / call.token).is_file():
             return "leave"
-        return "report" if arrived or ours else "leave"
+        return "report" if arrived or old in self.had else "leave"
 
-    stale: list[str] = []
-    for path in _caller_files(target):
-        rel = path.relative_to(target).as_posix()
-        if rel in unedited:
-            continue
-        # Bytes in and out: line endings and everything but the name stay as they were.
-        text = path.read_bytes().decode("utf-8", errors="surrogateescape")
-        linked = path.is_symlink() or not path.resolve().is_relative_to(target.resolve())
-        moved, reported = rewrite_script_calls(text, _decide)
-        if moved != text:
-            if linked:
-                reported = rewrite_script_calls(
-                    text, lambda c: "report" if _decide(c) != "leave" else "leave"
-                )[1]
-            elif write:
-                path.write_bytes(moved.encode("utf-8", errors="surrogateescape"))
-                print(f"rewrote renamed script names in {rel}")
-        stale += [f"{rel}:{line}: {call.old}" for line, call in reported]
-    return stale
+    def scan(self, mode: str) -> list[str]:
+        """Return ``path:line: old name`` for each stale mention, editing by *mode*.
+
+        ``write`` edits the owner's callers and ``preview`` says which it would, changing
+        only the old name in a full ``.agents/`` path. ``report`` edits nothing. A file
+        under ``preserve:``, a link and a file that is only read are never edited.
+        """
+        preserve = read_preserve_globs(self.target)
+        root = self.target.resolve()
+        stale: list[str] = []
+        for path, name in _scan_files(self.target, self.moves):
+            if name in self.skip:
+                continue
+            try:
+                if path.stat().st_size > _SCAN_LIMIT:
+                    continue
+                data = path.read_bytes()
+            except OSError:
+                continue
+            fresh = self.staging / name
+            if fresh.is_file() and data == fresh.read_bytes():
+                continue
+            # Bytes in and out: line endings and everything but the name stay as they were.
+            text = self.merged.get(Path(name), data.decode("utf-8", errors="surrogateescape"))
+            edit = (
+                mode != "report"
+                and _is_caller(name)
+                and not _is_preserved(Path(name), preserve)
+                and not path.is_symlink()
+                and path.resolve().is_relative_to(root)
+            )
+            style = _call_style(name)
+            moved, reported = rewrite_script_calls(
+                text, functools.partial(self._decide, edit=edit), style
+            )
+            if moved != text:
+                try:
+                    if mode == "write":
+                        path.write_bytes(moved.encode("utf-8", errors="surrogateescape"))
+                    verb = "rewrote" if mode == "write" else "would rewrite"
+                    print(f"{verb} renamed script names in {name}")
+                except OSError:
+                    keep = functools.partial(self._decide, edit=False)
+                    reported = rewrite_script_calls(text, keep, style)[1]
+            stale += [f"{name}:{line}: {call.old}" for line, call in reported]
+        return stale
 
 
 def _old_script_files(target: Path) -> set[str]:
@@ -529,29 +626,42 @@ def _old_script_files(target: Path) -> set[str]:
     }
 
 
-def _rewrite_owned_callers(
-    target: Path, staging: Path, rendered: list[Path], manifest: dict[str, str], had: set[str]
-) -> None:
-    """Rewrite the callers the owner changed; an unedited rendered file takes the render."""
-    base = read_base(target)
-    unedited = frozenset(
-        rel.as_posix()
-        for rel in rendered
-        if (target / rel).is_file()
-        and manifest.get(rel.as_posix()) == _hash_bytes((target / rel).read_bytes())
-        and not _differs_from_base(rel, base, (target / rel).read_bytes())
-        and (target / rel).read_bytes() != (staging / rel).read_bytes()
-    )
-    update_script_callers(target, had, write=True, unedited=unedited)
+def _unedited(
+    target: Path, staging: Path, rendered: list[Path], manifest: dict[str, str]
+) -> set[str]:
+    """Rendered files the owner has not touched: they take the render, so are not edited."""
+    base = _current_base(target)
+    out: set[str] = set()
+    for rel in rendered:
+        if not (target / rel).is_file():
+            continue
+        current = (target / rel).read_bytes()
+        recorded = manifest.get(rel.as_posix()) == _hash_bytes(current)
+        if recorded and not _differs_from_base(rel, base, current):
+            out.add(rel.as_posix())
+    return out
+
+
+def _report_callers(callers: _Callers, report: DriftReport, *, applied: bool) -> None:
+    """Name what still calls an old script; on a dry run, predict what the run would leave."""
+    if not applied:
+        # Files still to move, to be merged, or to be replaced by the render.
+        callers.moves = _pending_moves(callers.target)
+        callers.merged = {rel: report.merge_results[rel] for rel in report.merged}
+        callers.skip = {rel.as_posix() for rel in (*report.new, *report.changed)}
+    _print_stale_callers(callers.scan("report" if applied else "preview"))
 
 
 def _print_stale_callers(stale: list[str]) -> None:
-    if stale:
-        sys.stderr.write(
-            f"note: {len(stale)} reference(s) still name a script by its old name, and the upgrade"
-            " could not rewrite them safely; edit them by hand:\n"
-            + "".join(f"  {ref}\n" for ref in stale)
-        )
+    if not stale:
+        return
+    shown = "".join(f"  {ref}\n" for ref in stale[:_DEAD_LINKS_SHOWN])
+    if len(stale) > _DEAD_LINKS_SHOWN:
+        shown += f"  ... and {len(stale) - _DEAD_LINKS_SHOWN} more\n"
+    sys.stderr.write(
+        f"note: {len(stale)} mention(s) still name a script by its old name, and the upgrade"
+        f" does not rewrite them; edit them by hand:\n{shown}"
+    )
 
 
 def _migrate_renamed_paths(target: Path) -> _Moves:
@@ -1957,7 +2067,7 @@ def compute_drift(  # noqa: C901, PLR0913 — one branch per drift outcome
     recorded_paths: set[str] = set()
     if restore is not None:
         # A file still at its pre-rename path is about to move, not deleted.
-        recorded_paths = (set(manifest) | set(base)) - _awaiting_move(target)
+        recorded_paths = (set(manifest) | set(base)) - set(_pending_moves(target).values())
 
     for rel in sorted(rendered):
         if rel == _CONFIG_REL or _is_preserved(rel, preserve_globs):
@@ -2002,18 +2112,21 @@ def compute_drift(  # noqa: C901, PLR0913 — one branch per drift outcome
     return report
 
 
-def _awaiting_move(target: Path) -> set[str]:
-    """New paths of the files that still sit where an earlier layout or name put them."""
-    out: set[str] = set()
+def _pending_moves(target: Path) -> dict[str, str]:
+    """``{where it is: where it goes}`` for files an earlier layout or name still holds."""
+    moves: dict[str, str] = {}
     if is_legacy_layout(target):
-        legacy = target / ".claude"
-        out |= {f".agents/{p.relative_to(legacy).as_posix()}" for p in legacy.rglob("*")}
+        for path in (target / ".claude").rglob("*"):
+            rel = path.relative_to(target).as_posix()
+            now = ".agents/" + rel.removeprefix(".claude/")
+            moves[rel] = renamed(now) or now
     for old, _new in planned_renames(target):
         root = target / old
         for path in [root, *(root.rglob("*") if root.is_dir() else [])]:
-            if moved := renamed(path.relative_to(target).as_posix()):
-                out.add(moved)
-    return out
+            rel = path.relative_to(target).as_posix()
+            if moved := renamed(rel):
+                moves[rel] = moved
+    return moves
 
 
 def _copy_rendered(src: Path, dest: Path) -> None:
@@ -2504,6 +2617,9 @@ _ENFORCEMENT_PATHS = (
     "gates/",
     ".agents/settings.json",
     ".codex/hooks.json",
+    ".github/workflows/ci.yml",
+    ".gitleaks.toml",
+    ".github/CODEOWNERS",
 )
 
 
@@ -2780,6 +2896,18 @@ def _resolve_addition_consent(
         "undecided": undecided,
         "declined_map": {gid: groups[gid]["hash"] for gid in declined_now},
     }
+
+
+def _wrong_accepts(restore: frozenset[str], report: DriftReport, recorded: set[str]) -> str:
+    """An error for each ``--accept-new`` path that brings nothing back; ``""`` when all do."""
+    ids = {"all", "deleted", "misc", *(gid for _prefix, gid, _why in _ADDITION_GROUP_RULES)}
+    back = {rel.as_posix() for rel in report.new} & recorded
+    return "".join(
+        f"error: --accept-new {value}: not a deleted file the upgrade can restore, and not an"
+        " addition group. Run without --apply to list both.\n"
+        for value in sorted(restore - ids - back)
+        if "/" in value or "." in value or value in recorded
+    )
 
 
 def _print_addition_gate(groups: dict[str, dict[str, Any]], undecided: set[str]) -> None:
@@ -3347,8 +3475,8 @@ def _remeasure(
     manifest: dict[str, str],
     restore: frozenset[str],
 ) -> DriftReport:
-    """Drift against the tree as it stands now, with the merge base under renamed keys."""
-    base = _rekey_renamed(read_base(target))
+    """Drift against the tree as it stands now, with the merge base under current keys."""
+    base = _current_base(target)
     return compute_drift(target, staging, rendered, manifest, base, restore=restore)
 
 
@@ -3357,7 +3485,7 @@ def _migrate_moved_paths(
     legacy_layout: bool,  # noqa: FBT001 — mirrors run_upgrade's own flag
     report: DriftReport,
     remeasure: Callable[[], DriftReport],
-    rewrite_callers: Callable[[], None],
+    rewrite_callers: Callable[[], object],
 ) -> tuple[DriftReport, _Moves]:
     """Move a project's files to where the render now puts them, then re-measure drift.
 
@@ -3377,6 +3505,7 @@ def _migrate_moved_paths(
     """
     if legacy_layout:
         _migrate_legacy_tree(target)
+        _rekey_legacy_record(target)
     moves = _migrate_renamed_paths(target)
     rewrite_callers()
     report, migrated = remeasure(), report.migrated
@@ -3416,7 +3545,7 @@ def _stamp_versions(variables: dict[str, str]) -> dict[str, str]:
     return variables
 
 
-def run_upgrade(  # noqa: PLR0913, PLR0915 — CLI entry point; options map 1:1 to flags
+def run_upgrade(  # noqa: C901, PLR0913, PLR0915 — CLI entry point; options map 1:1 to flags
     target: Path,
     *,
     apply: bool,
@@ -3480,12 +3609,19 @@ def run_upgrade(  # noqa: PLR0913, PLR0915 — CLI entry point; options map 1:1 
         # Renamed template paths (naming standard, 1.2.3) are measured under their new names from
         # the start, so a rename is never mistaken for a brand-new file.
         # The script paths the project held before anything moves, for its callers.
-        had = set(manifest) | set(read_base(target)) | _old_script_files(target)
+        had = set(manifest) | set(read_base(target))
+        if legacy_layout:
+            manifest = _from_legacy(manifest)
+            had = set(_from_legacy(dict.fromkeys(had, "")))
+        had |= _old_script_files(target)
         manifest, renames = _rekey_renamed(manifest), planned_renames(target)
-        recorded = set(manifest) | set(_rekey_renamed(read_base(target)))
+        recorded = set(manifest) | set(_current_base(target))
         restore = frozenset(PurePosixPath(a).as_posix() for a in accept_new or [])
         report = _remeasure(target, staging, rendered, manifest, restore)
         report.migrated = migrated
+        if wrong := _wrong_accepts(restore, report, recorded):
+            sys.stderr.write(wrong)
+            return 1
         # Opt-in consent for new additions (#249): bucket genuinely-new files
         # into groups and require an accept/decline decision before --apply
         # touches them. A file in the recorded manifest that is merely missing is
@@ -3514,7 +3650,9 @@ def run_upgrade(  # noqa: PLR0913, PLR0915 — CLI entry point; options map 1:1 
                 legacy_layout,
                 report,
                 lambda: _remeasure(target, staging, rendered, manifest, restore),
-                lambda: _rewrite_owned_callers(target, staging, rendered, manifest, had),
+                lambda: _Callers(
+                    target, had, staging, skip=_unedited(target, staging, rendered, manifest)
+                ).scan("write"),
             )
             suppressed = {p for gid in gate["declined_now"] for p in groups[gid]["paths"]}
             report.new = [rel for rel in report.new if rel not in suppressed]
@@ -3538,8 +3676,7 @@ def run_upgrade(  # noqa: PLR0913, PLR0915 — CLI entry point; options map 1:1 
             _carry_baselines(target, moves)
             _print_dead_links(target, moves)
         _print_report(report, applied=apply, renames=renames)
-        if apply:
-            _print_stale_callers(update_script_callers(target, had, write=False))
+        _report_callers(_Callers(target, had, staging), report, applied=apply)
         if groups:
             span = _describe_version_span(
                 variables.get("project_init_version_prev"),

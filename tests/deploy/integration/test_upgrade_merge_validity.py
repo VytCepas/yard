@@ -15,9 +15,9 @@ import pytest
 
 from project_init.upgrade import (
     DriftReport,
+    _Callers,
     _classify_conflict,
     _move_renamed,
-    update_script_callers,
 )
 
 
@@ -155,7 +155,7 @@ def test_a_workflow_naming_a_renamed_script_is_reported(tmp_path: Path) -> None:
     scripts = tmp_path / ".agents" / "scripts"
     scripts.mkdir(parents=True)
     (scripts / "push-branch.sh").write_text("#!/bin/sh\n")
-    stale = update_script_callers(tmp_path, set(), write=False)
+    stale = _Callers(tmp_path, set(), tmp_path / "staging").scan("report")
     assert stale == [".github/workflows/ci.yml:1: push_branch.sh"]
 
 
@@ -185,7 +185,7 @@ def test_a_register_beside_the_config_is_not_mirrored_into_claude(tmp_path: Path
 
 def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
     """yard#1162 #3: the rename moved the script, so the workflow's old path was dead and CI red."""
-    from project_init.upgrade import _migrate_moved_paths, update_script_callers
+    from project_init.upgrade import _migrate_moved_paths
 
     wf = tmp_path / ".github" / "workflows"
     wf.mkdir(parents=True)
@@ -203,7 +203,7 @@ def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
         False,
         DriftReport(),
         lambda: remeasured.append(True) or DriftReport(),
-        lambda: update_script_callers(tmp_path, set(), write=True),
+        lambda: _Callers(tmp_path, set(), tmp_path / "staging").scan("write"),
     )
     assert (wf / "ci.yml").read_text() == (
         "run: uv run python .agents/scripts/generate-code-map.py --check\n"

@@ -172,13 +172,19 @@ _CALL = re.compile(
     + "|".join(re.escape(o) for o in sorted(_SCRIPT_FILES, key=len, reverse=True))
     + r")(?![A-Za-z0-9_-]|\.[A-Za-z0-9])"
 )
-# What may stand before `.agents/` for the path to mean this project's own tree.
-_PROJECT_ROOT = (
-    r"(?:(?<![A-Za-z0-9_./}$-])|(?<![A-Za-z0-9_./}-])\./"
-    r'|(?<![A-Za-z0-9_])(?:CLAUDE_PROJECT_DIR|GITHUB_WORKSPACE|REPO_ROOT|ROOT|repo_root|root)\}?\\?"?/'
-    r"|(?:github\.workspace|justfile_directory\(\))\s*\}\}/)"
+# The word a mention may sit in to be this project's own path: a flag or quote at most,
+# never a variable, a URL or another directory.
+_OWN_PATH = re.compile(r"""(?:[A-Za-z0-9_.-]*=)?["'`(\[@]*(?:\./)?\.agents/(hooks|scripts)/""")
+# A change of directory, other than to the repository root.
+_CHDIR = re.compile(
+    r"(?<![\w-])(?:cd|pushd|chdir)(?![\w.-])"
+    r"(?!\s*[\"']?\$(?:\(git rev-parse --show-toplevel\)|\{?(?:CLAUDE_PROJECT_DIR|GITHUB_WORKSPACE)\}?)"
+    r"[\"']?(?:[\s;&)]|$))"
 )
-_PROJECT_DIR = re.compile(_PROJECT_ROOT + r"\.(?:agents|claude)/(hooks|scripts)/$")
+_CHDIR_FLAG = re.compile(r"(?<!\S)(?:-C|--directory|--cwd)(?![\w-])")
+_STEP = re.compile(
+    r"\s*- (?:name|uses|run|id|if|env|shell|with|working-directory|continue-on-error|timeout-minutes):"
+)
 
 
 @dataclass(frozen=True)
@@ -189,40 +195,82 @@ class ScriptCall:
     old: str
     new: str
     token: str  #: the name with whatever path is written before it
-    in_project_dir: bool  #: written as this project's ``.agents/`` (or ``.claude/``) path
+    own_path: bool  #: the project's ``.agents/`` path, run from the repository root
 
-    @property
-    def bare(self) -> bool:
-        """True when nothing is written before the name."""
-        return self.token == self.old
+
+def _block_starts(lines: list[str], style: str) -> list[int]:
+    """Where a new working directory may begin: a workflow step, a justfile recipe."""
+    if style == "workflow":
+        return [0, *(i for i, line in enumerate(lines) if i and _STEP.match(line))]
+    if style == "justfile":
+        return [0] + [
+            i
+            for i, line in enumerate(lines)
+            if i and line[:1].strip() and (not lines[i - 1].strip() or lines[i - 1][:1].isspace())
+        ]
+    return [0]
+
+
+def _whole_file_elsewhere(text: str, style: str) -> bool:
+    if style == "justfile":
+        return re.search(r"(?m)^set\s+working-directory", text) is not None
+    return (
+        style == "workflow"
+        and "working-directory" in text
+        and re.search(r"(?m)^\s*defaults:", text) is not None
+    )
 
 
 def rewrite_script_calls(
-    text: str, decide: Callable[[ScriptCall], str]
+    text: str, decide: Callable[[ScriptCall], str], style: str = ""
 ) -> tuple[str, list[tuple[int, ScriptCall]]]:
     """Apply *decide* (``rewrite``, ``report`` or ``leave``) to every old script name in *text*.
 
+    *style* is ``workflow``, ``justfile`` or empty, and says how far a ``cd`` reaches.
     Returns the text, in which only the names answered with ``rewrite`` changed, and
     ``(line number, call)`` for each one answered with ``report``.
     """
     reported: list[tuple[int, ScriptCall]] = []
-    lines = text.split("\n")
-    for number, line in enumerate(lines, 1):
+    original = text.split("\n")
+    lines = list(original)
+    starts = _block_starts(original, style)
+    everywhere = _whole_file_elsewhere(text, style)
+    for index, line in enumerate(original):
+        if not _CALL.search(line):
+            continue
+        start = max(s for s in starts if s <= index)
+        end = min((s for s in starts if s > index), default=len(original))
+        other = (
+            everywhere
+            or any("working-directory" in row for row in original[start:end])
+            or _CHDIR_FLAG.search(line) is not None
+        )
 
-        def _one(match: re.Match[str], line: str = line, number: int = number) -> str:
+        def _one(
+            match: re.Match[str],
+            line: str = line,
+            number: int = index + 1,
+            above: tuple[str, ...] = tuple(original[start:index]),
+            other: bool = other,  # noqa: FBT001 — bound per line, never passed
+        ) -> str:
             old = match.group(1)
             kind, new = _SCRIPT_FILES[old]
             before = line[: match.start()]
-            found = _PROJECT_DIR.search(before)
+            word = re.search(r"\S*$", before)
             path = re.search(r"""[^\s"'`=(]*$""", before)
-            assert path is not None
-            call = ScriptCall(
-                kind, old, new, path.group(0) + old, bool(found and found.group(1) == kind)
+            assert word is not None and path is not None
+            found = _OWN_PATH.fullmatch(word.group(0))
+            own = (
+                found is not None
+                and found.group(1) == kind
+                and not other
+                and _CHDIR.search("\n".join([*above, before])) is None
             )
+            call = ScriptCall(kind, old, new, path.group(0) + old, own)
             answer = decide(call)
             if answer == "report":
                 reported.append((number, call))
             return new if answer == "rewrite" else old
 
-        lines[number - 1] = _CALL.sub(_one, line)
+        lines[index] = _CALL.sub(_one, line)
     return "\n".join(lines), reported

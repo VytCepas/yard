@@ -6,6 +6,7 @@ names on disk, in the record and in the merge base.
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -59,11 +60,15 @@ def _tree(target: Path) -> dict[str, bytes]:
     }
 
 
-def _workflow(target: Path, body: bytes) -> Path:
-    path = target / ".github/workflows/own.yml"
+def _put(target: Path, rel: str, body: bytes) -> Path:
+    path = target / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
     return path
+
+
+def _workflow(target: Path, body: bytes) -> Path:
+    return _put(target, ".github/workflows/own.yml", body)
 
 
 # --- callers of a renamed script ------------------------------------------
@@ -81,27 +86,35 @@ def test_a_kept_justfile_calls_the_new_names_and_keeps_every_other_byte(proj: Pa
     before = (proj / "justfile").read_bytes() + _OWN_RECIPE
     (proj / "justfile").write_bytes(before)
     _upgrade(proj)
+    # The path behind a variable is left alone; only the scaffold's own paths change.
     expected = before.replace(b"scripts/lint_context_budget.sh", b"scripts/lint-context-budget.sh")
-    expected = expected.replace(b"scripts/gen_code_map.py", b"scripts/generate-code-map.py")
+    expected = expected.replace(
+        b"python .agents/scripts/gen_code_map.py", b"python .agents/scripts/generate-code-map.py"
+    )
     assert (proj / "justfile").read_bytes() == expected
 
 
-def test_a_workflow_naming_a_script_by_its_bare_name_is_rewritten(proj: Path) -> None:
+def test_only_the_path_changes_in_a_workflow(proj: Path) -> None:
     _age(proj)
-    wf = _workflow(proj, b"# gen_code_map.py writes it\r\nrun: cd .agents/scripts && x  \r\nlast")
+    wf = _workflow(proj, b"run: sh .agents/scripts/gen_code_map.py\r\nx: 1  \r\nlast")
     _upgrade(proj)
-    assert (
-        wf.read_bytes()
-        == b"# generate-code-map.py writes it\r\nrun: cd .agents/scripts && x  \r\nlast"
-    )
+    assert wf.read_bytes() == b"run: sh .agents/scripts/generate-code-map.py\r\nx: 1  \r\nlast"
 
 
 @pytest.mark.parametrize(
     "line",
     [
+        b"run: python gen_code_map.py",
         b"run: python tools/gen_code_map.py",
-        b'run: python "$HOME"/.agents/scripts/gen_code_map.py',
         b"run: cd .agents/scripts && ./gen_code_map.py",
+        b'run: python "$HOME"/.agents/scripts/gen_code_map.py',
+        b'run: python "$HOME/bin/".agents/scripts/gen_code_map.py',
+        b'run: python "$CLAUDE_PROJECT_DIR"/.agents/scripts/gen_code_map.py',
+        b"see: https://example.com/tools/gen_code_map.py",
+        b"see: https://example.com/.agents/scripts/gen_code_map.py",
+        b"see: 'https://example.com/get?file=.agents/scripts/gen_code_map.py'",
+        b"run: cd other && python .agents/scripts/gen_code_map.py",
+        b"run: make --directory other .agents/scripts/gen_code_map.py",
     ],
 )
 def test_a_reference_that_cannot_be_rewritten_is_named_with_its_line(
@@ -115,16 +128,104 @@ def test_a_reference_that_cannot_be_rewritten_is_named_with_its_line(
     assert ".github/workflows/own.yml:2: gen_code_map.py" in capsys.readouterr().err
 
 
-def test_a_bare_name_the_project_has_its_own_file_for_is_left_and_named(
+_CALL = "python .agents/scripts/gen_code_map.py"
+
+
+@pytest.mark.parametrize(
+    ("rel", "body", "line"),
+    [
+        (
+            ".github/workflows/own.yml",
+            f"steps:\n  - run: {_CALL}\n    working-directory: sub\n",
+            2,
+        ),
+        (".github/workflows/own.yml", f"steps:\n  - run: |\n      cd sub\n      {_CALL}\n", 4),
+        ("justfile", f"set working-directory := 'sub'\nm:\n  {_CALL}\n", 3),
+        ("justfile", f"[working-directory: 'sub']\nm:\n  {_CALL}\n", 3),
+        (".github/hooks/own", f"#!/bin/sh\ncd sub\n{_CALL}\n", 3),
+    ],
+)
+def test_a_path_under_another_working_directory_is_named_not_rewritten(
+    proj: Path, capsys: pytest.CaptureFixture[str], rel: str, body: str, line: int
+) -> None:
+    _age(proj)
+    path = _put(proj, rel, body.encode())
+    _upgrade(proj)
+    assert path.read_text() == body
+    assert f"{rel}:{line}: gen_code_map.py" in capsys.readouterr().err
+
+
+def test_a_hook_that_changes_to_the_repo_root_is_still_rewritten(proj: Path) -> None:
+    _age(proj)
+    head = '#!/bin/sh\ncd "$(git rev-parse --show-toplevel)"\n'
+    hook = _put(proj, ".github/hooks/own", f"{head}{_CALL}\n".encode())
+    _upgrade(proj)
+    assert hook.read_text() == f"{head}python .agents/scripts/generate-code-map.py\n"
+
+
+@pytest.mark.parametrize(
+    ("glob", "rel"), [("justfile", "justfile"), (".github/*", ".github/CODEOWNERS")]
+)
+def test_a_preserved_file_is_never_edited_and_is_named(
+    proj: Path, capsys: pytest.CaptureFixture[str], glob: str, rel: str
+) -> None:
+    _age(proj)
+    body = b"mine:\n\tsh .agents/scripts/lint_context_budget.sh\n"
+    _put(proj, rel, body)
+    config = (proj / _CONFIG).read_text()
+    (proj / _CONFIG).write_text(f'preserve: ["{glob}"]\n' + config)
+    _upgrade(proj)
+    assert (proj / rel).read_bytes() == body
+    assert f"{rel}:2: lint_context_budget.sh" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "Makefile",
+        "ci.just",
+        ".github/actions/x/action.yml",
+        ".pre-commit-config.yaml",
+        "web/package.json",
+        "CODEOWNERS",
+        "scripts/own.sh",
+        "tools/own",
+        ".agents/scripts/own.sh",
+        ".agents/hooks/own.sh",
+    ],
+)
+def test_a_stale_mention_elsewhere_is_named_and_left(
+    proj: Path, capsys: pytest.CaptureFixture[str], rel: str
+) -> None:
+    _age(proj)
+    body = b"\nsh .agents/scripts/lint_context_budget.sh\n"
+    _put(proj, rel, body)
+    _upgrade(proj)
+    assert (proj / rel).read_bytes() == body
+    assert f"{rel}:2: lint_context_budget.sh" in capsys.readouterr().err
+
+
+def test_a_kept_shipped_script_naming_a_renamed_sibling_is_named(
     proj: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _age(proj)
-    (proj / "tools").mkdir()
-    (proj / "tools/gen_code_map.py").write_text("# mine\n")
-    wf = _workflow(proj, b"run: cd tools && python gen_code_map.py\n")
+    rel = ".agents/scripts/push-branch.sh"
+    body = b'#!/bin/sh\n. "$SCRIPT_DIR/gen_code_map.py"\n'
+    _put(proj, rel, body)
     _upgrade(proj)
-    assert wf.read_bytes() == b"run: cd tools && python gen_code_map.py\n"
-    assert ".github/workflows/own.yml:1: gen_code_map.py" in capsys.readouterr().err
+    assert (proj / rel).read_bytes() == body
+    assert f"{rel}:2: gen_code_map.py" in capsys.readouterr().err
+
+
+def test_the_report_of_stale_mentions_is_bounded(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _age(proj)
+    _put(proj, "Makefile", b"x .agents/scripts/gen_code_map.py\n" * 200)
+    _upgrade(proj)
+    err = capsys.readouterr().err
+    assert err.count("Makefile:") == 50
+    assert "and 150 more" in err
 
 
 def test_a_linked_caller_is_not_written_through(
@@ -157,12 +258,30 @@ def test_a_second_upgrade_changes_nothing_more(proj: Path) -> None:
     ).read_bytes() == b"#!/bin/sh\necho mine\n"
 
 
-def test_a_dry_run_writes_nothing(proj: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _findings(captured: pytest.CaptureResult[str]) -> tuple[set[str], set[str]]:
+    rewrites = re.findall(r"(?:would rewrite|rewrote) renamed script names in (\S+)", captured.out)
+    return set(rewrites), set(re.findall(r"^  (\S+:\d+: \S+)$", captured.err, re.MULTILINE))
+
+
+def test_a_dry_run_writes_nothing_and_lists_what_the_real_run_does(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     _age(proj)
+    with (proj / "justfile").open("ab") as fh:
+        fh.write(_OWN_RECIPE)
+    _workflow(proj, b"run: sh .agents/scripts/gen_code_map.py\nrun: gen_code_map.py\n")
+    _put(proj, "Makefile", b"x:\n\tsh .agents/scripts/lint_context_budget.sh\n")
+    capsys.readouterr()
     before = _tree(proj)
     assert run_upgrade(proj, apply=False) == 0
+    captured = capsys.readouterr()
     assert _tree(proj) == before
-    assert "deleted by you" not in capsys.readouterr().out
+    assert "deleted by you" not in captured.out
+    _upgrade(proj)
+    real = _findings(capsys.readouterr())
+    assert _findings(captured) == real
+    assert real[0] == {"justfile", ".github/workflows/own.yml"}
+    assert "Makefile:2: lint_context_budget.sh" in real[1]
 
 
 # --- files the owner deleted ------------------------------------------------
@@ -183,12 +302,27 @@ def test_a_deleted_file_stays_deleted_and_the_report_says_how_to_restore_it(
         assert _WF in read_recorded_manifest(proj)
 
 
-@pytest.mark.parametrize("accept", [_WF, "deleted"])
+@pytest.mark.parametrize("accept", [_WF, "./" + _WF, "deleted"])
 def test_accepting_a_deleted_file_restores_it(proj: Path, accept: str) -> None:
     original = (proj / _WF).read_bytes()
     (proj / _WF).unlink()
     _upgrade(proj, accept_new=[accept])
     assert (proj / _WF).read_bytes() == original
+
+
+@pytest.mark.parametrize("wrong", ["nope/typo.yml", "README.md", ".github/workflows"])
+@pytest.mark.parametrize("apply", [True, False])
+def test_a_wrong_accept_path_fails_and_says_so(
+    proj: Path,
+    capsys: pytest.CaptureFixture[str],
+    wrong: str,
+    apply: bool,  # noqa: FBT001
+) -> None:
+    (proj / _WF).unlink()
+    before = _tree(proj)
+    assert run_upgrade(proj, apply=apply, accept_new=[wrong]) == 1
+    assert f"--accept-new {wrong}: not a deleted file" in capsys.readouterr().err
+    assert _tree(proj) == before
 
 
 def test_an_edited_file_deleted_after_an_upgrade_stays_deleted(proj: Path) -> None:
@@ -210,6 +344,17 @@ def test_a_deleted_guard_is_named_on_stderr(proj: Path, capsys: pytest.CaptureFi
     err = capsys.readouterr().err
     assert "enforcement" in err
     assert hook in err
+
+
+def test_the_enforcement_warning_names_ci_secret_scan_and_owners(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guards = [".github/workflows/ci.yml", ".gitleaks.toml", ".github/CODEOWNERS"]
+    for rel in guards:
+        (proj / rel).unlink()
+    _upgrade(proj)
+    err = capsys.readouterr().err
+    assert [g for g in guards if f"  {g}\n" not in err] == []
 
 
 def test_a_file_new_in_this_version_still_waits_for_a_decision(proj: Path) -> None:
@@ -252,3 +397,39 @@ def test_a_code_map_under_its_old_name_renders_the_same_on_both_runs(proj: Path)
     _upgrade(proj)
     assert _tree(proj) == first
     assert "`.agents/docs/code-map.md`" in (proj / "AGENTS.md").read_text()
+
+
+# --- the old .claude/ layout -------------------------------------------------
+
+_LEGACY_CALL = b"mine:\n\tsh .claude/scripts/lint_context_budget.sh\n"
+
+
+def _to_legacy(target: Path) -> None:
+    _age(target)
+    shutil.rmtree(target / ".claude", ignore_errors=True)
+    (target / ".agents").rename(target / ".claude")
+    for rel in (".claude/config.yaml", ".claude/.upgrade-base.json"):
+        data = (target / rel).read_bytes()
+        (target / rel).write_bytes(data.replace(b'".agents/', b'".claude/'))
+    (target / "justfile").write_bytes(_LEGACY_CALL)
+    (target / ".claude/hooks/prod_guard.py").unlink()
+
+
+def test_the_old_layout_keeps_calls_honest_and_deleted_files_deleted(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _to_legacy(proj)
+    before = _tree(proj)
+    assert run_upgrade(proj, apply=False) == 0
+    dry = capsys.readouterr()
+    assert _tree(proj) == before
+    assert "justfile:2: lint_context_budget.sh" in dry.err
+    assert "--accept-new .agents/scripts/lint-context-budget.sh" not in dry.out
+    _upgrade(proj, accept_new=["all"])
+    assert (proj / "justfile").read_bytes() == _LEGACY_CALL
+    assert "justfile:2: lint_context_budget.sh" in capsys.readouterr().err
+    assert not (proj / ".agents/hooks/prod_guard.py").exists()
+    assert not (proj / ".claude/hooks/prod_guard.py").exists()
+    assert (proj / ".agents/scripts/lint-context-budget.sh").is_file()
+    _upgrade(proj, accept_new=["all"])
+    assert not (proj / ".agents/hooks/prod_guard.py").exists()

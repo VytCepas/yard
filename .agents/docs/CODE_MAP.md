@@ -214,7 +214,6 @@ Per-surface agent-config generation (ADR-017, PI-366).
 
 - `def is_legacy_layout` — True when *target*'s record still lives at the pre-PI-606 ``.claude/`` path.
 - `def planned_renames` — The ``(old, new)`` rows whose old path still exists in *target*, in apply order.
-- `def update_script_callers` — Point the owner's justfile, workflows and hooks at renamed scripts (yard#1162 #3, yard#1169).
 - `def scaffold_record_path` — Locate *target*'s scaffold record, tolerating the pre-PI-606 location.
 - `class UpgradeError` — Raised when the project cannot be upgraded (missing/invalid config).
 - `class DriftReport` — Outcome of comparing a fresh render against the scaffolded project.

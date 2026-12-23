@@ -306,8 +306,10 @@ and are re-offered next upgrade. New-file additions still use the
 
 A recorded file you deleted stays deleted: the report lists it, and
 `--accept-new <path>` (or `--accept-new deleted`) restores it. Where a script was
-renamed, your justfile, workflows and git hooks get the new name, and nothing else
-in them changes; a reference that cannot be rewritten safely is listed with its line.
+renamed, a full `.agents/...` path to it in your justfile, workflows or git hooks
+gets the new name, and nothing else changes. Every other mention (a bare name, a
+URL, a path behind a variable or another directory, a `preserve:` file, your own
+scripts) is left alone and listed with its file and line.
 
 **Upgrade as a PR.** Every scaffold ships a `example:.github/workflows/project-init-upgrade.yml`
 workflow (manual `workflow_dispatch`, opt into a cadence by uncommenting the
