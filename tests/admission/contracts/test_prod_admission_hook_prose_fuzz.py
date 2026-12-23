@@ -270,8 +270,9 @@ class TestNoFailOpens:
         exactly the same clean result as one that works — which is the whole
         reason the earlier hand-written passes were not evidence.
         """
-        if not hasattr(guard, "_flows_onward"):
-            pytest.skip("no prose exemption in this build — nothing to hole")
+        assert hasattr(guard, "_flows_onward"), (
+            "the guard has no _flows_onward to hole: if it was renamed, point this self-test at it"
+        )
         monkeypatch.setattr(guard, "_flows_onward", lambda *a, **k: False)
         assert _fail_opens(guard), (
             "disabling the pipe/redirect check produced no fail-opens, so this "

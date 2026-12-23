@@ -183,11 +183,7 @@ def test_a_manifest_that_disagrees_with_the_register_is_reported():
 
 
 def test_the_manifest_is_a_view_of_the_vendored_register():
-    """Once the naming package ships versions.tsv, the manifest must agree with it. Until then the
-    vendored copy has no register, which is said, not passed over."""
-    import pytest
-
-    if not _REGISTER.is_file():
-        pytest.skip("the vendored naming package predates no versions.tsv to compare yet")
+    """The manifest must agree with the vendored register, and the register must be there."""
+    assert _REGISTER.is_file(), f"the vendored register is missing: {_REGISTER}"
     mod = _load_module()
     assert _view_drift(mod.load_manifest(), _register_rows(_REGISTER.read_text("utf-8"))) == []

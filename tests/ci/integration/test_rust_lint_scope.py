@@ -9,6 +9,9 @@ Measured against clippy 0.1.97, a `tests/*.rs` containing an outright type error
     cargo clippy                 -- ...   -> exit 0   (never sees tests/)
     cargo clippy --all-targets   -- ...   -> exit 101
 
+The commands under test are read from the rendered justfile template, so a
+recipe that loses a flag fails here.
+
 And `-D missing_docs` cannot be combined with `--all-targets`: it then demands a
 crate-level `//!` in every integration test file, which would make a clean
 project red. Hence the two-pass recipe.
@@ -20,11 +23,16 @@ problem with bun, and the PR for the captured local output.
 
 from __future__ import annotations
 
+import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from project_init.scaffold import _render, templates_dir
+from tests.helpers import make_variables
 
 
 def _has_clippy() -> bool:
@@ -61,13 +69,29 @@ _BROKEN_TEST = '#[test]\nfn t() {\n    let x: i32 = "not an integer";\n    asser
 _GATES = ["-D", "warnings", "-D", "clippy::pedantic", "-D", "clippy::cognitive_complexity"]
 _DOCS = ["-D", "missing_docs"]
 
-# Pass 1: docs enforced, default targets only.
-_DOCS_PASS = ["cargo", "clippy", "--all-features", "--", *_GATES, *_DOCS]
-# Pass 2: every target, no doc requirement (see the module docstring).
-_ALL_TARGETS_PASS = ["cargo", "clippy", "--all-targets", "--all-features", "--", *_GATES]
 # What the scaffold ran before #725 — kept to prove the bug was real.
 _OLD_RECIPE = ["cargo", "clippy", "--", *_GATES, *_DOCS]
-_TYPECHECK = ["cargo", "check", "--all-targets", "--all-features"]
+
+
+def _recipe(justfile: str, name: str) -> list[list[str]]:
+    """The cargo commands of one recipe, out of their `if [ -f Cargo.toml ]` guards."""
+    block = re.search(rf"^{name}:\n((?:[ \t]+.*\n)+)", justfile, re.MULTILINE)
+    assert block, f"no `{name}` recipe in the rendered rust justfile"
+    commands = [shlex.split(c) for c in re.findall(r"then (cargo [^;]+);", block.group(1))]
+    assert commands, f"the `{name}` recipe runs no cargo command"
+    return commands
+
+
+@pytest.fixture(scope="module")
+def recipes() -> dict[str, list[list[str]]]:
+    text = (templates_dir() / "base" / "justfile.tmpl").read_text(encoding="utf-8")
+    variables = make_variables(language="rust", python="", node="", go="", rust="true")
+    justfile = _render(text, variables)
+    return {name: _recipe(justfile, name) for name in ("lint", "typecheck")}
+
+
+def _clippy(recipes: dict[str, list[list[str]]]) -> list[list[str]]:
+    return [c for c in recipes["lint"] if c[1] == "clippy"]
 
 
 @pytest.fixture(scope="module")
@@ -89,29 +113,34 @@ def test_old_recipe_never_saw_a_broken_test(crate: Path):
     assert _run(_OLD_RECIPE, crate) == 0, "expected the old recipe to miss it — has clippy changed?"
 
 
-def test_all_targets_pass_catches_a_broken_test(crate: Path):
+def test_lint_recipe_catches_a_broken_test(crate: Path, recipes: dict):
     (crate / "tests" / "probe.rs").write_text(_BROKEN_TEST, encoding="utf-8")
-    assert _run(_ALL_TARGETS_PASS, crate) != 0
+    assert any(_run(c, crate) != 0 for c in _clippy(recipes)), (
+        "`just lint` passes a test file that does not type-check"
+    )
 
 
-def test_clean_crate_passes_both_passes(crate: Path):
+def test_clean_crate_passes_the_lint_recipe(crate: Path, recipes: dict):
     """A clean project must not be born red."""
     (crate / "tests" / "probe.rs").write_text(_CLEAN_TEST, encoding="utf-8")
-    assert _run(_DOCS_PASS, crate) == 0
-    assert _run(_ALL_TARGETS_PASS, crate) == 0
+    for command in recipes["lint"]:
+        assert _run(command, crate) == 0, shlex.join(command)
 
 
-def test_missing_docs_with_all_targets_would_break_a_clean_crate(crate: Path):
+def test_missing_docs_with_all_targets_would_break_a_clean_crate(crate: Path, recipes: dict):
     """Why the recipe is two passes: `-D missing_docs` + `--all-targets` demands
     a crate-level `//!` in every tests/*.rs.
     """
     (crate / "tests" / "probe.rs").write_text(_CLEAN_TEST, encoding="utf-8")
-    combined = [*_ALL_TARGETS_PASS, "-D", "missing_docs"]
+    all_targets = [c for c in _clippy(recipes) if "--all-targets" in c]
+    assert all_targets, "no clippy pass of `just lint` covers --all-targets"
+    combined = [*all_targets[0], "-D", "missing_docs"]
     assert _run(combined, crate) != 0, "if this passes, the two-pass split is no longer needed"
 
 
-def test_typecheck_recipe_catches_a_broken_test(crate: Path):
+def test_typecheck_recipe_catches_a_broken_test(crate: Path, recipes: dict):
     (crate / "tests" / "probe.rs").write_text(_BROKEN_TEST, encoding="utf-8")
-    assert _run(_TYPECHECK, crate) != 0
+    assert any(_run(c, crate) != 0 for c in recipes["typecheck"])
     (crate / "tests" / "probe.rs").write_text(_CLEAN_TEST, encoding="utf-8")
-    assert _run(_TYPECHECK, crate) == 0
+    for command in recipes["typecheck"]:
+        assert _run(command, crate) == 0, shlex.join(command)

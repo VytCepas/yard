@@ -771,6 +771,14 @@ def test_check_on_no_install_fails(box: Box):
 
 # ── the real uv layout ───────────────────────────────────────────────────────
 
+# What uv prints when it cannot reach an index; any other install failure is ours.
+_OFFLINE_ERRORS = (
+    "network connectivity is disabled",
+    "error sending request",
+    "dns error",
+    "failed to lookup address",
+)
+
 
 @pytest.mark.skipif(find_uv() is None, reason="uv not available")
 def test_check_against_a_real_uv_tool_install(box: Box):
@@ -797,7 +805,10 @@ def test_check_against_a_real_uv_tool_install(box: Box):
         timeout=300,
     )
     if installed.returncode != 0:
-        pytest.skip(f"uv tool install unavailable here: {installed.stderr[-300:]}")
+        offline = any(token in installed.stderr.lower() for token in _OFFLINE_ERRORS)
+        if offline and not os.environ.get("CI"):
+            pytest.skip(f"uv tool install needs the network: {installed.stderr[-300:]}")
+        pytest.fail(f"uv tool install failed:\n{installed.stderr[-2000:]}")
     run = [sys.executable, str(box.repo / "tools" / "host_install.py"), "--check"]
     ok = subprocess.run(run, capture_output=True, text=True, env=real)
     assert ok.returncode == 0, ok.stdout + ok.stderr
