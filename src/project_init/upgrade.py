@@ -536,6 +536,13 @@ def _scan_files(target: Path, moves: dict[str, str]) -> list[tuple[Path, str]]:
             name = moves.get(rel, rel)
             if _may_mention(name) and not _is_sibling(path) and path.is_file():
                 found.append((path, name))
+    # The walk stops at a linked directory; hooks and workflows behind one still run.
+    for linked in (target / ".github" / d for d in ("hooks", "workflows")):
+        if linked.is_symlink():
+            for path in sorted(linked.glob("*")):
+                name = path.relative_to(target).as_posix()
+                if _may_mention(name) and not _is_sibling(path) and path.is_file():
+                    found.append((path, name))
     return found
 
 
@@ -3610,6 +3617,8 @@ def run_upgrade(  # noqa: C901, PLR0913, PLR0915 — CLI entry point; options ma
         # the start, so a rename is never mistaken for a brand-new file.
         # The script paths the project held before anything moves, for its callers.
         had = set(manifest) | set(read_base(target))
+        # The gate reads the record as written: an old-layout tree is all new to it.
+        listed = set(_rekey_renamed(manifest))
         if legacy_layout:
             manifest = _from_legacy(manifest)
             had = set(_from_legacy(dict.fromkeys(had, "")))
@@ -3628,7 +3637,7 @@ def run_upgrade(  # noqa: C901, PLR0913, PLR0915 — CLI entry point; options ma
         # a restoration the user already consented to — not gated.
         # A deleted file the owner asked back for needs no second decision.
         asked = recorded if "deleted" in restore else recorded & restore
-        genuinely_new = [rel for rel in report.new if rel.as_posix() not in {*manifest, *asked}]
+        genuinely_new = [rel for rel in report.new if rel.as_posix() not in listed | asked]
         groups = _addition_groups(genuinely_new, staging)
         group_ids = [g for g in restore if g != "deleted" and g not in recorded]
         gate = _resolve_addition_consent(target, groups, group_ids, decline_new or [])

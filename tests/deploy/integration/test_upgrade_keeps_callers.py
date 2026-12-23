@@ -242,6 +242,19 @@ def test_a_linked_caller_is_not_written_through(
     assert ".github/workflows/own.yml:1: lint_context_budget.sh" in capsys.readouterr().err
 
 
+def test_a_caller_behind_a_linked_directory_is_named_and_left(
+    proj: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _age(proj)
+    body = b"sh .agents/scripts/lint_context_budget.sh\n"
+    outside = _put(tmp_path / "shared", "own", body)
+    shutil.rmtree(proj / ".github/hooks")
+    (proj / ".github/hooks").symlink_to(outside.parent)
+    _upgrade(proj)
+    assert outside.read_bytes() == body
+    assert ".github/hooks/own:1: lint_context_budget.sh" in capsys.readouterr().err
+
+
 def test_a_second_upgrade_changes_nothing_more(proj: Path) -> None:
     _age(proj)
     with (proj / "justfile").open("ab") as fh:
