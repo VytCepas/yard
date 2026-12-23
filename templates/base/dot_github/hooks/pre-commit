@@ -91,7 +91,7 @@ if command -v just >/dev/null 2>&1 && [ -f "$REPO_ROOT/justfile" ] &&
     exit 1
   }
   if ! git -C "$REPO_ROOT" diff --quiet 2>/dev/null; then
-    _p="$(mktemp)"
+    _p="$(mktemp "${TMPDIR:-/tmp}/pre-commit.XXXXXX")"
     if _isolable && git -C "$REPO_ROOT" diff --binary --no-color >"$_p" 2>/dev/null &&
       git -C "$REPO_ROOT" apply -R --check --whitespace=nowarn "$_p" >/dev/null 2>&1; then
       _patch="$_p"

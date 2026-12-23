@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     ;;
   esac
 done
-WIKI_DIR="$(mktemp -d)"
+WIKI_DIR="$(mktemp -d "${TMPDIR:-/tmp}/push-wiki.XXXXXX")"
 trap 'rm -rf "$WIKI_DIR"' EXIT
 
 echo "Cloning wiki for $REPO_SLUG..."

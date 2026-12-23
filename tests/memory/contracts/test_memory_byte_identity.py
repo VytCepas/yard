@@ -239,6 +239,13 @@ unignore) and, in the no-plugin combos, the `add-hook` skill (no Context7
 mention) changed. Deliberate content change, not move-drift. Only those keys
 were re-pinned, in all four fixtures, by a re-pin that refused to write if any
 other key had drifted.
+
+Exception (#1172): one git path per step. `push-wiki.sh` makes its temp directory
+under `TMPDIR`; the scripts README and, in the no-plugin combos, the
+`github-workflow` SKILL.md say where a push and a merge go on a machine that has its
+own gates. Deliberate content change, not move-drift. Only those keys were re-pinned,
+in all four fixtures, after CI named them as the sole drifted keys and the old hashes
+were reproduced from main's templates.
 """
 
 from __future__ import annotations

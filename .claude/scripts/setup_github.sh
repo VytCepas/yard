@@ -74,9 +74,9 @@ WEB_BASE="https://$HOST"
 
 # A protection layer that was not applied is a failure, not a warning: the run
 # ends non-zero and names GitHub's own error (stderr of the failing call).
-GH_ERR=$(mktemp)
-PROTECTION=$(mktemp)
-RULESET=$(mktemp)
+GH_ERR=$(mktemp "${TMPDIR:-/tmp}/setup-github.XXXXXX")
+PROTECTION=$(mktemp "${TMPDIR:-/tmp}/setup-github.XXXXXX")
+RULESET=$(mktemp "${TMPDIR:-/tmp}/setup-github.XXXXXX")
 trap 'rm -f "$GH_ERR" "$PROTECTION" "$RULESET"' EXIT
 FAILED_LAYERS=""
 gh_error() { tr '\n' ' ' <"$GH_ERR"; }
@@ -433,7 +433,7 @@ else
       return 0
     fi
     local body after id lost=""
-    body=$(mktemp)
+    body=$(mktemp "${TMPDIR:-/tmp}/setup-github.XXXXXX")
     printf '{"query":"%s","variables":{"fieldId":"%s","opts":%s}}' \
       "$UPDATE_OPTIONS_MUTATION" "$field_id" "$opts" >"$body"
     if ! after=$(gh api graphql --input "$body" \
