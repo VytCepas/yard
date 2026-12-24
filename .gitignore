@@ -53,9 +53,6 @@ logs/
 .coverage
 .coverage.*
 
-# Measurement harness raw outputs (#269/#271) — per-run transcripts/cost JSONL
-tools/benchmark/results/
-
 # MkDocs build output (published to the gh-pages branch, not committed)
 site/
 

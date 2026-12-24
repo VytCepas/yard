@@ -114,9 +114,9 @@ zero-egress; that is stated as a deliberate trade, not a default.
 
 ### 8. Track A / Track B share the parsing, not the dependency tree
 
-The Track B benchmark harness (#271–#275, `tools/benchmark/`) parses the **same**
-transcript JSONL over the same local sources. They share the *method*
-(`docs/development/measurement-methodology.md`), not code: the repo harness may
+The Track B benchmark harness (#271–#275; removed in #1175) parsed the **same**
+transcript JSONL over the same local sources. They shared the *method*
+(`docs/development/measurement-methodology.md`), not code: the repo harness could
 use `rich`; the **scaffolded** analyzer stays stdlib-only, because it ships into
 other people's projects.
 
