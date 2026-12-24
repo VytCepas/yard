@@ -392,7 +392,7 @@ _HEREDOC_RE = re.compile(
 # An option value is one shell word INCLUDING quoted runs — `-c foo='a b'`
 # must normalize away too: a bare \S+ stops at the space inside the quotes
 # and the mangled residue defeats every git rule (mirrors the quoted-value
-# matcher in github_command_guard.sh).
+# matcher in admission-github-command.sh).
 _GIT_OPT_VAL = r"(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+"
 _GIT_GLOBAL_OPT = (
     r"(?:"

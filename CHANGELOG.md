@@ -8,6 +8,10 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- *(PI-1195)* `upgrade` spells the new script names in an unedited file the template no longer ships, such as `backfill-board-done.sh`, and the DAG guard's comment names the renamed hook
+
 ### Changed
 
 - *(PI-1188)* Claude Code runs in a sandbox with no unsandboxed retry, and more `.env` variants and Terraform state are denied to it

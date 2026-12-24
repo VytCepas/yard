@@ -11,8 +11,9 @@ Without the migration the upgrade still renders the new names, but the old files
 beside them, the owner's edit is stranded in the old file and the owner's decision record
 stays in a directory nothing links any more; these tests go red.
 
-Reading ``_BEFORE`` needs history: a shallow clone (CI's default ``fetch-depth: 1``) skips
-these tests and says so.
+``_BEFORE`` is on main, so a full clone has it. A shallow clone (CI's default
+``fetch-depth: 1``) fetches that one commit into a scratch repository; where that fails,
+CI fails and a local run skips.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -34,8 +34,8 @@ from project_init.renames import RENAMED_LEAVES, SHIMMED_OLD_PATHS, TEMPLATE_REN
 from project_init.upgrade import run_upgrade
 
 _REPO = Path(__file__).resolve().parents[3]
-# The last commit whose templates carry the old names.
-_BEFORE = "89d7a97d965454b55c1821644de3779ed8e122de"
+# The last commit on main whose templates carry the old names.
+_BEFORE = "c573c2320a4edebbcbcd110fe2c3beec94b8ce30"
 _EDIT = "# a local edit the rename must carry\n"
 _OUR_RECORD = "# ADR-009: a decision the team wrote\n"
 _SCAFFOLD_ARGS = [
@@ -61,22 +61,31 @@ def _git(*args: str, cwd: Path = _REPO) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
 
 
-def _have_before() -> bool:
-    return (
-        shutil.which("git") is not None
-        and _git("cat-file", "-e", f"{_BEFORE}^{{commit}}").returncode == 0
-    )
+def _has_before(repo: Path) -> bool:
+    return _git("cat-file", "-e", f"{_BEFORE}^{{commit}}", cwd=repo).returncode == 0
 
 
-pytestmark = pytest.mark.skipif(
-    not _have_before(),
-    reason=f"needs commit {_BEFORE[:7]} in this clone's history (CI: actions/checkout fetch-depth: 0)",
-)
+def _history(scratch: Path) -> Path:
+    """A repository holding ``_BEFORE``: this clone, or *scratch* with that commit fetched.
+
+    Fetching into *scratch* leaves the checkout as it is, so parallel workers share nothing.
+    """
+    if _has_before(_REPO):
+        return _REPO
+    url = _git("config", "remote.origin.url").stdout.decode().strip()
+    assert _git("init", "-q", "--bare", str(scratch)).returncode == 0
+    fetch = _git("fetch", "-q", "--depth=1", "--no-tags", url, _BEFORE, cwd=scratch)
+    if fetch.returncode == 0 and _has_before(scratch):
+        return scratch
+    why = f"cannot fetch commit {_BEFORE[:7]}: {fetch.stderr.decode().strip()}"
+    if os.environ.get("CI"):
+        pytest.fail(why)
+    pytest.skip(why)
 
 
-def _scaffold_before(old: Path, target: Path) -> None:
+def _scaffold_before(history: Path, old: Path, target: Path) -> None:
     """Scaffold *target* with the scaffolder at ``_BEFORE``, run from its own source tree."""
-    archive = _git("archive", _BEFORE, "src", "templates", "schemas")
+    archive = _git("archive", _BEFORE, "src", "templates", "schemas", cwd=history)
     assert archive.returncode == 0, archive.stderr.decode()
     with tarfile.open(fileobj=BytesIO(archive.stdout)) as tar:
         tar.extractall(old, filter="data")
@@ -118,7 +127,7 @@ def upgraded(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, set[str]]:
     """``(project, paths it had before the upgrade)``: scaffolded before the renames, edited, upgraded."""
     root = tmp_path_factory.mktemp("renamed-paths")
     target = root / "project"
-    _scaffold_before(root / "before", target)
+    _scaffold_before(_history(root / "history.git"), root / "before", target)
     assert _git("init", "-q", cwd=target).returncode == 0
     _commit(target, "scaffold")
     with (target / ".agents/scripts/monitor_pr.sh").open("a", encoding="utf-8") as f:
