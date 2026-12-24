@@ -45,6 +45,21 @@ def _target_dir(file_path: Path, cwd: Path) -> Path:
     return directory
 
 
+def _has_issue_script(directory: Path) -> bool:
+    """Whether a project at or above ``directory`` has the script the verdict names.
+
+    The search ends at the root of the repository holding ``directory``; without the
+    script there is nothing to route to, so the edit passes (PI-1023).
+    """
+    directory = directory.resolve()  # a symlinked path's parents are not the repository's
+    for parent in (directory, *directory.parents):
+        if (parent / ".agents" / "scripts" / "create-issue.sh").is_file():
+            return True
+        if (parent / ".git").exists():  # a folder, or a file in a worktree or submodule
+            break
+    return False
+
+
 def _current_branch(directory: Path) -> str | None:
     """Return the git branch checked out in ``directory``, or None.
 
@@ -70,8 +85,9 @@ def _current_branch(directory: Path) -> str | None:
 
 def evaluate(file_path: Path, cwd: Path, permission_mode: str) -> dict | None:
     """Return the hook verdict for editing ``file_path``, or None to allow."""
-    branch = _current_branch(_target_dir(file_path, cwd))
-    if branch is None or branch not in _DEFAULT_BRANCHES:
+    directory = _target_dir(file_path, cwd)
+    branch = _current_branch(directory)
+    if branch is None or branch not in _DEFAULT_BRANCHES or not _has_issue_script(directory):
         return None
     decision = "deny" if permission_mode in _AUTONOMOUS_MODES else "ask"
     reason = (

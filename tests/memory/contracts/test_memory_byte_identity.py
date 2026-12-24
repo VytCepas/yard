@@ -253,6 +253,12 @@ under `TMPDIR`; the scripts README and, in the no-plugin combos, the
 own gates. Deliberate content change, not move-drift. Only those keys were re-pinned,
 in all four fixtures, after CI named them as the sole drifted keys and the old hashes
 were reproduced from main's templates.
+
+Exception (PI-1023): `rules/hooks.md` points at the generated `CAPABILITIES.md` instead
+of copying a partial hook list and, in the no-plugin combos, the `audit` SKILL.md stops
+asking for that copy. `backfill-board-done.sh`, which nothing calls, is no longer shipped
+and left `_ADDED_SINCE_BASELINE`. Deliberate content change, not move-drift. Only the
+`rules/hooks.md` and audit `SKILL.md` hashes were re-pinned, in all four fixtures.
 """
 
 from __future__ import annotations
@@ -383,10 +389,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/scripts/check-comments.py",
     ".agents/scripts/check-layers.py",
     ".agents/templates/task.md",
-    # Board-visibility fix: one-time backfill that reconciles the Projects board
-    # with closed-issue state (new lifecycle script; board-automation.yml already
-    # excluded above).
-    ".agents/scripts/backfill-board-done.sh",
     # PI-696: PostToolUse tool-output compressor (settings.json/AGENTS.md
     # wiring already excluded above)
     ".agents/hooks/tool_output_compressor.py",
