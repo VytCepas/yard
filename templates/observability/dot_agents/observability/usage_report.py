@@ -31,7 +31,7 @@ from pathlib import Path
 # new point releases inherit a sane default. Cache multipliers follow the
 # documented economics: cache writes ~1.25x base input, reads ~0.1x base input.
 _PRICES = (
-    # (substring, input_per_mtok, output_per_mtok)
+    # model-id substring, then the input and output price
     ("opus", 5.0, 25.0),
     ("sonnet", 3.0, 15.0),
     ("haiku", 1.0, 5.0),
