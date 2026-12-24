@@ -72,9 +72,30 @@ BASE="$(base_branch)"
 
 echo "Configuring deploy environments for $REPO (profile=$PROFILE)"
 
-# --- staging: ensured, no gate (auto-deploy) ---
-if gh api "repos/$OWNER/$NAME/environments/staging" -X PUT >/dev/null 2>&1; then
+BODY=$(mktemp "${TMPDIR:-/tmp}/setup-environment-protection.XXXXXX")
+trap 'rm -f "$BODY"' EXIT
+
+# Each environment's cloud account is only as safe as the branches that may use it.
+restrict_to_base() { # <environment>
+  if gh api "repos/$OWNER/$NAME/environments/$1/deployment-branch-policies" \
+    -X POST -f name="$BASE" >/dev/null 2>&1; then
+    echo "  $1 restricted to '$BASE'"
+  else
+    echo "  (branch policy for '$BASE' on $1 may already exist)"
+  fi
+}
+
+branches_only() {
+  cat >"$BODY" <<JSON
+{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+JSON
+}
+
+# --- staging: ensured, no gate (auto-deploy), base branch only ---
+branches_only
+if gh api "repos/$OWNER/$NAME/environments/staging" -X PUT --input "$BODY" >/dev/null 2>&1; then
   echo "Environment 'staging' ensured (auto-deploy, no gate)"
+  restrict_to_base staging
 else
   echo "WARNING: could not create the 'staging' environment (admin permission / plan?)." >&2
 fi
@@ -90,9 +111,6 @@ resolve_reviewer() {
     [ -n "$id" ] && printf '{"type":"User","id":%s}' "$id"
   fi
 }
-
-BODY=$(mktemp "${TMPDIR:-/tmp}/setup-environment-protection.XXXXXX")
-trap 'rm -f "$BODY"' EXIT
 
 SKIP_PROD=0
 if [ "$PROFILE" = "org" ]; then
@@ -137,18 +155,32 @@ if [ "$SKIP_PROD" = 1 ]; then
   : # production left untouched (see warning above)
 elif gh api "repos/$OWNER/$NAME/environments/production" -X PUT --input "$BODY" >/dev/null 2>&1; then
   echo "Environment 'production' ensured: $GATE_DESC"
-  # Restrict production deploys to the base branch.
-  if gh api "repos/$OWNER/$NAME/environments/production/deployment-branch-policies" \
-    -X POST -f name="$BASE" >/dev/null 2>&1; then
-    echo "  production deploys restricted to '$BASE'"
-  else
-    echo "  (branch policy for '$BASE' may already exist)"
-  fi
+  restrict_to_base production
 else
   echo "WARNING: could not protect 'production'. Required reviewers/wait timers need a" >&2
   echo "  PUBLIC repo on Free/Pro, or GitHub Team/Enterprise for a private repo." >&2
 fi
-
+{{#if iac_enabled}}
+# --- infra-apply: the environment tofu apply logs in from, gated like production ---
+# No reviewers to send (org): never overwrite an existing environment, only create it.
+if [ "$SKIP_PROD" = 1 ]; then
+  if gh api "repos/$OWNER/$NAME/environments/infra-apply" >/dev/null 2>&1; then
+    echo "WARNING: 'infra-apply' left UNCHANGED; limit it to '$BASE' in Settings, or re-run with --reviewer." >&2
+  else
+    branches_only
+    if gh api "repos/$OWNER/$NAME/environments/infra-apply" -X PUT --input "$BODY" >/dev/null 2>&1; then
+      restrict_to_base infra-apply
+    else
+      echo "WARNING: could not create the 'infra-apply' environment." >&2
+    fi
+  fi
+elif gh api "repos/$OWNER/$NAME/environments/infra-apply" -X PUT --input "$BODY" >/dev/null 2>&1; then
+  echo "Environment 'infra-apply' ensured: $GATE_DESC"
+  restrict_to_base infra-apply
+else
+  echo "WARNING: could not protect 'infra-apply'; anyone who can run the workflow can apply." >&2
+fi
+{{/if iac_enabled}}
 if [ "$PROFILE" != "org" ]; then
   echo ""
   echo "NOTE: this is a delayed/advisory gate, not a human gate — a solo account has no"

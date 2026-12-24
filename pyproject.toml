@@ -51,6 +51,8 @@ dev = [
     # workflow file at load time. Declared here so tests/ci/integration/
     # test_workflow_lint_gate.py never silently skips.
     "actionlint-py>=1.7.12",
+    # Workflow security gate (#1188): the same release the scaffolded ci.yml runs.
+    "zizmor==1.33.1",
     "jsonschema>=4.26.0",
     "pyyaml>=6.0.3",
 ]

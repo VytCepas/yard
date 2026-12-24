@@ -2,7 +2,8 @@ name: CI
 
 # Compute jobs read `vars.CI_RUNS_ON` (PI-666): set the repo variable to
 # `self-hosted` to run CI on your own runner — the escape hatch when a private
-# repo exhausts its GitHub Actions minutes. Toggle with `just ci-local-on` /
+# repo exhausts its GitHub Actions minutes. A public repo ignores it, so a pull
+# request from a fork never reaches your machine. Toggle with `just ci-local-on` /
 # `ci-local-off`; setup guide: .agents/docs/guides/self-hosted-ci-runner.md.
 # Secret/PAT-bearing workflows deliberately stay on GitHub-hosted ephemeral runners.
 {{#if lifecycle}}# Pinned here: board-automation, issue-validation, project-init-upgrade.
@@ -34,7 +35,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 # Cancel a superseded run when a new commit is pushed to the SAME pull request
 # (PI-589) — review cycles re-push often, and finishing an obsolete run just
@@ -65,12 +65,14 @@ jobs:
   # a new CPython is released. The floor is always taken from requires-python.
   python-matrix:
     name: Resolve Python matrix
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 4.3
     outputs:
       versions: ${{ steps.resolve.outputs.versions }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
@@ -149,8 +151,14 @@ jobs:
 
   lint-and-test:
     name: Lint and test
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 70  # slowest 40.8
+    permissions:
+      contents: read
+      pull-requests: write  # the failure-summary comment below
+    env:
+      # No login is persisted, so the base ratchet reads the ref checkout already fetched.
+      BASELINE_BASE: origin/${{ github.base_ref || '{{base_branch}}' }}
 {{#if python}}
     needs: python-matrix
     strategy:
@@ -161,6 +169,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0  # check-comments judges the diff from the merge-base
 
 {{#if python}}
@@ -189,8 +198,8 @@ jobs:
       # ShellCheck ships preinstalled on ubuntu-24.04 runners; shfmt does not.
       #
       # Host-safe and OS/arch aware, because `runs-on` here is
-      # `vars.CI_RUNS_ON || ubuntu-24.04` and `just ci-local-on` sets that
-      # variable to `self-hosted`. Two consequences the original step got wrong:
+      # `vars.CI_RUNS_ON` in a private repo only (else ubuntu-24.04), and
+      # `just ci-local-on` sets it to `self-hosted`. Two consequences the original step got wrong:
       #
       #   1. A self-hosted runner shares $HOME with its operator. A step that
       #      writes into ~/.local/bin modifies a real machine, not a throwaway
@@ -318,8 +327,8 @@ jobs:
       # ShellCheck ships preinstalled on ubuntu-24.04 runners; shfmt does not.
       #
       # Host-safe and OS/arch aware, because `runs-on` here is
-      # `vars.CI_RUNS_ON || ubuntu-24.04` and `just ci-local-on` sets that
-      # variable to `self-hosted`. Two consequences the original step got wrong:
+      # `vars.CI_RUNS_ON` in a private repo only (else ubuntu-24.04), and
+      # `just ci-local-on` sets it to `self-hosted`. Two consequences the original step got wrong:
       #
       #   1. A self-hosted runner shares $HOME with its operator. A step that
       #      writes into ~/.local/bin modifies a real machine, not a throwaway
@@ -426,8 +435,8 @@ jobs:
       # ShellCheck ships preinstalled on ubuntu-24.04 runners; shfmt does not.
       #
       # Host-safe and OS/arch aware, because `runs-on` here is
-      # `vars.CI_RUNS_ON || ubuntu-24.04` and `just ci-local-on` sets that
-      # variable to `self-hosted`. Two consequences the original step got wrong:
+      # `vars.CI_RUNS_ON` in a private repo only (else ubuntu-24.04), and
+      # `just ci-local-on` sets it to `self-hosted`. Two consequences the original step got wrong:
       #
       #   1. A self-hosted runner shares $HOME with its operator. A step that
       #      writes into ~/.local/bin modifies a real machine, not a throwaway
@@ -540,8 +549,8 @@ jobs:
       # ShellCheck ships preinstalled on ubuntu-24.04 runners; shfmt does not.
       #
       # Host-safe and OS/arch aware, because `runs-on` here is
-      # `vars.CI_RUNS_ON || ubuntu-24.04` and `just ci-local-on` sets that
-      # variable to `self-hosted`. Two consequences the original step got wrong:
+      # `vars.CI_RUNS_ON` in a private repo only (else ubuntu-24.04), and
+      # `just ci-local-on` sets it to `self-hosted`. Two consequences the original step got wrong:
       #
       #   1. A self-hosted runner shares $HOME with its operator. A step that
       #      writes into ~/.local/bin modifies a real machine, not a throwaway
@@ -675,13 +684,15 @@ jobs:
   # In ci-gate's needs (#1154): a red integration suite blocks the merge.
   integration-tests:
     name: Integration tests
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 1.6
     needs: lint-and-test
     # Optional: Only run on main branch or when tests change significantly
     # if: github.ref == 'refs/heads/main' || contains(github.event.pull_request.files[*].name, 'tests/')
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
@@ -733,12 +744,14 @@ jobs:
   # this file. Do not set MUTMUT_MAX_CHILDREN here; the recipe owns the count.
   mutation-tests:
     name: Mutation tests (mutmut)
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 120  # judgement, see above
     # Nightly cron only — not the weekly Scorecard one (see `on.schedule`).
     if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           version: "0.11.7"
@@ -802,7 +815,7 @@ jobs:
   # blocks the merge. deploy.yml's build-push does not depend on it.
   build-image:
     name: Build image (build-once)
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30  # UNMEASURED: no scaffolded repo renders it yet
     needs: lint-and-test
     permissions:
@@ -811,6 +824,8 @@ jobs:
       security-events: write  # upload the Trivy SARIF to code scanning (#577)
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -880,10 +895,12 @@ jobs:
   # no Dockerfile is scaffolded for other delivery modes.
   dockerfile-lint:
     name: Lint Dockerfile (hadolint)
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # UNMEASURED: no scaffolded repo renders it yet
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Lint Dockerfile (hadolint)
         uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with:
@@ -894,11 +911,12 @@ jobs:
   # gives fast local feedback but is fail-open; this job is the hard gate.
   secret-scan:
     name: Secret scan (gitleaks)
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 2.3
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          persist-credentials: false
           # Full history so leaked commits are caught, not just the latest diff
           fetch-depth: 0
 
@@ -999,11 +1017,12 @@ jobs:
   # base commit (--baseline-commit), so old findings never block a merge.
   semgrep:
     name: Semgrep (semantic security scan)
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 11.3
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          persist-credentials: false
           # Full history: --baseline-commit (PR and push, below) needs the base
           # commit reachable, not just the latest diff.
           fetch-depth: 0
@@ -1040,6 +1059,29 @@ jobs:
             $SEMGREP scan --error --metrics=off $RULESETS
           fi
 
+  # Workflow security lint (#1188): unpinned actions, persisted logins, broad
+  # permissions, cache poisoning, script injection. In ci-gate's needs.
+  zizmor:
+    name: Workflow security lint (zizmor)
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 10  # UNMEASURED: new job
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: "0.11.7"
+
+      # --offline: the same verdict here and in `just lint`, with no token.
+      - name: Run zizmor
+        env:
+          # renovate: datasource=pypi depName=zizmor
+          ZIZMOR_VERSION: 1.33.1
+        run: uvx "zizmor@${ZIZMOR_VERSION}" --offline .github/workflows
+
   # Dependency license compliance (#579): flag copyleft (GPL/AGPL) dependencies
   # pulled in transitively — a permissive-licensed project (MIT/Apache-2.0)
   # usually must not ship them. Free/OSS tooling per language, no paid service,
@@ -1048,10 +1090,12 @@ jobs:
   # lives in the justfile's `license` recipe (or deny.toml for Rust).
   license-scan:
     name: Dependency license scan
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 6.9
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Install just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
@@ -1175,12 +1219,14 @@ jobs:
   # this job weekly-and-nightly and (worse) couple unrelated jobs' cadences.
   fuzz:
     name: Fuzz / property tests
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 11.0
     # Nightly cron only — not the weekly Scorecard one (see `on.schedule`).
     if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Install just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
@@ -1313,7 +1359,7 @@ jobs:
     timeout-minutes: 10  # slowest 1.0
     # Weekly cron only — not the nightly one (see `on.schedule`). Skipped (not
     # failed) when CI_RUNS_ON routes CI to a self-hosted runner: it can never start there.
-    if: vars.CI_RUNS_ON == '' && github.event_name == 'schedule' && github.event.schedule == '0 4 * * 1'
+    if: (vars.CI_RUNS_ON == '' || !github.event.repository.private) && github.event_name == 'schedule' && github.event.schedule == '0 4 * * 1'
     permissions:
       security-events: write   # upload the SARIF result to code scanning
       id-token: write          # only needed if publish_results is turned on
@@ -1355,9 +1401,9 @@ jobs:
   # failing gate actually blocks the merge.
   ci-gate:
     name: CI gate
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
     timeout-minutes: 10  # slowest 1.8
-    needs: [lint-and-test, secret-scan, semgrep, license-scan{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}{{#if governance}}, governance{{/if governance}}]
+    needs: [lint-and-test, secret-scan, semgrep, license-scan, zizmor{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}{{#if governance}}, governance{{/if governance}}]
     if: always()
     steps:
       - name: Require all upstream jobs to succeed
@@ -1384,10 +1430,12 @@ jobs:
   # needed.
   governance:
     name: AI governance gate
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 0.8
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Validate system cards
         run: bash .agents/scripts/governance-gate.sh
 {{/if governance}}

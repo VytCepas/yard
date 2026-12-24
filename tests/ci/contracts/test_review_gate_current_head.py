@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from project_init.scaffold import load_preset, overlay_layers, scaffold
 from tests.helpers import make_variables
@@ -236,8 +237,10 @@ def test_the_head_check_needs_no_contents_scope(tmp_path: Path):
     text = _workflow(tmp_path / "proj").read_text()
     assert 'gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews"' in text
     assert 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"' in text
-    permissions = text.split("\npermissions:\n", 1)[1].split("\n\n", 1)[0]
-    assert "contents" not in permissions
+    workflow = yaml.safe_load(text)
+    assert workflow["permissions"] == {}
+    job = workflow["jobs"]["set-review-status"]
+    assert job["permissions"] == {"statuses": "write", "pull-requests": "read"}
     assert text.index("FORMAL_REVIEWS=$(") < text.index("REVIEW_DATA=$("), (
         "reviewThreads is sampled before the formal-review count — a review landing "
         "between the two would be counted while its threads were not"

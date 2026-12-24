@@ -114,7 +114,7 @@ class TestSecurityEnforcementMigration:
 
 
 class TestGitleaksPreCommitHook:
-    """ADR-007: secret scanning is a git pre-commit hook, fail-open locally."""
+    """ADR-007: secret scanning is a git pre-commit hook, fail-closed locally."""
 
     @pytest.fixture(autouse=True)
     def _scaffold(self, tmp_target: Path):
@@ -130,14 +130,19 @@ class TestGitleaksPreCommitHook:
         content = self.hook.read_text()
         assert "gitleaks git --pre-commit --staged" in content
 
-    def test_fails_open_when_gitleaks_missing(self, tmp_path: Path):
-        """Without gitleaks the commit proceeds with a warning — CI is the backstop."""
+    def test_fails_closed_when_gitleaks_missing(self, tmp_path: Path):
+        """Without gitleaks the commit is refused: CI only sees it after the push."""
         empty_bin = tmp_path / "bin"
         empty_bin.mkdir()
-        env = {"PATH": str(empty_bin), "HOME": os.environ.get("HOME", "/tmp")}
-        result = _run_hook(self.hook, env=env)
-        assert result.returncode == 0
-        assert "gitleaks not installed" in result.stderr
+        # The hook also searches fixed install places; move them off this machine.
+        hook = tmp_path / "pre-commit"
+        text = self.hook.read_text()
+        text = text.replace("/opt/homebrew/bin/", f"{empty_bin}/")
+        hook.write_text(text.replace("/usr/local/bin/", f"{empty_bin}/"))
+        env = {"PATH": str(empty_bin), "HOME": str(tmp_path)}
+        result = _run_hook(hook, env=env)
+        assert result.returncode == 1
+        assert "gitleaks is not installed" in result.stderr
 
     def test_invokes_gitleaks_and_propagates_findings_exit(self, tmp_path: Path):
         """With gitleaks on PATH the hook delegates and propagates its exit code."""

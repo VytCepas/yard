@@ -14,22 +14,51 @@ jobs:
   plan:
     name: tofu plan
     runs-on: ubuntu-24.04
-    if: ${{ vars.CI_RUNS_ON == '' }}  # hosted-only: skip (not fail) when CI_RUNS_ON routes CI to a self-hosted runner
+    if: ${{ (vars.CI_RUNS_ON == '' || !github.event.repository.private) }}  # hosted-only: skip (not fail) when CI_RUNS_ON routes CI to a self-hosted runner
     permissions:
       contents: read
-      id-token: write       # OIDC to your cloud (configure below)
+{{#if deploy_cloud_run}}      id-token: write       # keyless cloud login, below
+{{/if deploy_cloud_run}}      # Another cloud's OIDC login needs `id-token: write` here; it is off until then.
     defaults:
       run:
         working-directory: infrastructure
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
 
-      # TODO: authenticate to your cloud via OIDC, e.g.
-      #   aws-actions/configure-aws-credentials@v4 with role-to-assume, or
-      #   google-github-actions/auth@v2 with workload_identity_provider.
+{{#if deploy_cloud_run}}      # Plan runs pull request code, so it logs in as a READ-ONLY identity, never the
+      # apply one, and never for a fork. Unset variables: local backend, no login.
+      - name: Log in to Google Cloud (keyless)
+        if: vars.GCP_PLAN_SERVICE_ACCOUNT != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}
+          CLOUDSDK_CORE_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::Set the repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_PLAN_SERVICE_ACCOUNT (see .agents/docs/guides/cloud-integration.md)."
+            exit 1
+          fi
+          creds="$RUNNER_TEMP/gcp-credentials.json"
+          gcloud iam workload-identity-pools create-cred-config "$PROVIDER" \
+            --service-account="$SERVICE_ACCOUNT" \
+            --output-file="$creds" \
+            --credential-source-url="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$PROVIDER" \
+            --credential-source-headers="Authorization=bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --credential-source-type=json \
+            --credential-source-field-name=value
+          gcloud auth login --cred-file="$creds" --quiet
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$creds" >> "$GITHUB_ENV"
+      - name: Warn that this plan read no cloud state
+        if: vars.GCP_PLAN_SERVICE_ACCOUNT == '' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+        run: echo "::warning::No cloud login (GCP_PLAN_SERVICE_ACCOUNT is empty, or a fork's pull request), so this plan did not read cloud state."
+{{/if deploy_cloud_run}}      # Another cloud: log in here over OIDC with a read-only identity, under an
+      # `if:` that leaves out pull requests from forks.
       - name: Format check
         run: tofu fmt -check -recursive
       # Uses whatever infrastructure/backend.tf configures (an empty scaffold has none →
@@ -40,16 +69,18 @@ jobs:
       - name: Validate
         run: tofu validate
       - name: Plan
-        run: tofu plan -input=false
+        # -lock=false: a read-only identity cannot write the state lock.
+        run: tofu plan -input=false -lock=false
 
   apply:
     name: tofu apply (manual, gated)
-    if: vars.CI_RUNS_ON == '' && github.event_name == 'workflow_dispatch'
+    # The branch test stops accidents only: the environment's branch policy is the gate.
+    if: (vars.CI_RUNS_ON == '' || !github.event.repository.private) && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/{{base_branch}}'
     needs: plan
     runs-on: ubuntu-24.04
     # Apply runs under the infra-apply GitHub Environment — the recommended human
-    # gate. Arm it (required reviewers / wait timer) via repo Settings →
-    # Environments to actually gate this job. NOTE: GitHub auto-creates a
+    # gate. Arm it with `.agents/scripts/setup-environment-protection.sh`, or in repo
+    # Settings → Environments (default branch only), to actually gate this job. NOTE: GitHub auto-creates a
     # referenced-but-missing environment with NO protection rules, so until it is
     # configured this does not block apply; on individual/standalone accounts only
     # an advisory wait timer is available, not required reviewers (ADR-007: git +
@@ -63,9 +94,33 @@ jobs:
         working-directory: infrastructure
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Set up OpenTofu
         uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
-      # TODO: OIDC cloud auth (as above).
+{{#if deploy_cloud_run}}      # Bind this identity, in the cloud, to the infra-apply environment only.
+      - name: Log in to Google Cloud (keyless)
+        env:
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}
+          CLOUDSDK_CORE_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::Set the repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_APPLY_SERVICE_ACCOUNT (see .agents/docs/guides/cloud-integration.md)."
+            exit 1
+          fi
+          creds="$RUNNER_TEMP/gcp-credentials.json"
+          gcloud iam workload-identity-pools create-cred-config "$PROVIDER" \
+            --service-account="$SERVICE_ACCOUNT" \
+            --output-file="$creds" \
+            --credential-source-url="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$PROVIDER" \
+            --credential-source-headers="Authorization=bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --credential-source-type=json \
+            --credential-source-field-name=value
+          gcloud auth login --cred-file="$creds" --quiet
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$creds" >> "$GITHUB_ENV"
+{{/if deploy_cloud_run}}      # Another cloud: log in here over OIDC with the apply identity.
       - name: Init
         run: tofu init
       - name: Apply

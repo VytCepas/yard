@@ -19,6 +19,8 @@ just = "1"
 # commit.
 shellcheck = "latest"
 shfmt = "latest"
+# The pre-commit hook refuses a commit without it. Same version as the CI scan.
+gitleaks = "8.30.1"
 {{#if python}}# Kept equal to mypy.ini's python_version and the CI matrix floor (#628) —
 # one answer to "what Python is this project on". Change all three together,
 # or re-run `project-init upgrade` after editing requires-python.

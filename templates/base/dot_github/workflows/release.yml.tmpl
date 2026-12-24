@@ -25,15 +25,14 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: Build + GitHub Release
     runs-on: ubuntu-24.04
-    if: ${{ vars.CI_RUNS_ON == '' }}  # hosted-only: skip (not fail) when CI_RUNS_ON routes CI to a self-hosted runner
-    # Job-level perms override the workflow block, so contents: write is
-    # restated for the release step; id-token + attestations back the SLSA
+    if: ${{ (vars.CI_RUNS_ON == '' || !github.event.repository.private) }}  # hosted-only: skip (not fail) when CI_RUNS_ON routes CI to a self-hosted runner
+    # Only this job writes: contents for the release step; id-token + attestations back the SLSA
     # provenance attestation (#575).
     permissions:
       contents: write
@@ -42,12 +41,14 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0
 {{#if python}}
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           version: "0.11.7"
+          enable-cache: false  # a publishing job reads no shared cache
 
       - name: Build wheel + sdist
         run: uv build
@@ -62,14 +63,18 @@ jobs:
       # below (#574). --no-dev so the SBOM reflects what ships, not dev tooling;
       # uvx runs cyclonedx-py isolated so it doesn't pollute the scanned .venv.
       - name: Generate CycloneDX SBOM
+        env:
+          # renovate: datasource=pypi depName=cyclonedx-bom
+          CYCLONEDX_BOM_VERSION: 9.0.2
         run: |
           uv sync --no-dev
-          uvx --from cyclonedx-bom cyclonedx-py environment .venv -o sbom.cdx.json
+          uvx --from "cyclonedx-bom==${CYCLONEDX_BOM_VERSION}" cyclonedx-py environment .venv -o sbom.cdx.json
 {{/if python}}{{#if node}}
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
+          no-cache: true  # a publishing job reads no shared cache
 
       # Run the build only if defined — and let a real build failure fail the
       # release (don't mask it with `|| true`).
@@ -84,38 +89,50 @@ jobs:
       # CycloneDX SBOM via cdxgen (#574) — reads bun's lockfile (@cyclonedx/
       # cyclonedx-npm shells out to npm and rejects bun, so cdxgen is used here).
       - name: Generate CycloneDX SBOM
+        env:
+          # renovate: datasource=npm depName=@cyclonedx/cdxgen
+          CDXGEN_VERSION: 12.9.3
         run: |
-          bun install --frozen-lockfile 2>/dev/null || bun install
-          bunx @cyclonedx/cdxgen -t bun -o sbom.cdx.json
+          bun install --frozen-lockfile
+          bunx @cyclonedx/cdxgen@${CDXGEN_VERSION} -t bun -o sbom.cdx.json
 {{/if node}}{{#if go}}
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+          cache: false  # a publishing job reads no shared cache
 
       - name: Build
         run: go build ./...
 
       # CycloneDX SBOM via cyclonedx-gomod (#574).
       - name: Generate CycloneDX SBOM
+        env:
+          # renovate: datasource=go depName=github.com/CycloneDX/cyclonedx-gomod
+          CYCLONEDX_GOMOD_VERSION: v1.12.0
         run: |
-          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+          go install "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@${CYCLONEDX_GOMOD_VERSION}"
           "$(go env GOPATH)/bin/cyclonedx-gomod" mod -json -output sbom.cdx.json
 {{/if go}}{{#if rust}}
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          cache: false  # a publishing job reads no shared cache
 
       - name: Build
         run: cargo build --release
 
       # CycloneDX SBOM via cargo-cyclonedx (#574) — emits <crate>.cdx.json.
       - name: Generate CycloneDX SBOM
+        env:
+          # renovate: datasource=crate depName=cargo-cyclonedx
+          CARGO_CYCLONEDX_VERSION: 0.5.10
         run: |
-          cargo install cargo-cyclonedx
+          cargo install cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION" --locked
           cargo cyclonedx --format json --spec-version 1.5
 {{/if rust}}
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3
+        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3 # zizmor: ignore[superfluous-actions] updates an existing release on a re-run
         with:
           files: |
 {{#if python}}            dist/*.whl
@@ -127,7 +144,7 @@ jobs:
     name: Publish to registry
     needs: release
     # DISABLED by default — flip PUBLISH_ENABLED to arm it (see header).
-    if: ${{ vars.CI_RUNS_ON == '' && vars.PUBLISH_ENABLED == 'true' }}
+    if: ${{ (vars.CI_RUNS_ON == '' || !github.event.repository.private) && vars.PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
 {{#if python}}
     # PyPI trusted publishing (ADR-011): OIDC, no token to custody. One-time:
@@ -140,10 +157,13 @@ jobs:
       contents: read    # job-level perms override the workflow block — keep checkout working
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           version: "0.11.7"
+          enable-cache: false  # a publishing job reads no shared cache
       - name: Build
         run: uv build
       # Pinned to a version tag (not @release/v1) so Renovate's template
@@ -155,13 +175,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
+          no-cache: true  # a publishing job reads no shared cache
       # bun publish reads NPM_CONFIG_TOKEN. Add NPM_TOKEN to repo secrets first.
       - name: Publish to npm
-        run: bun publish --access public
+        run: bun publish --access public  # zizmor: ignore[use-trusted-publishing] bun publish reads a token
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
 {{/if node}}{{#if go}}
@@ -170,11 +193,13 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+          cache: false  # a publishing job reads no shared cache
       # Go modules are consumed by tag (`go get module@vX.Y.Z`) — no registry
       # push needed. goreleaser is for shipping release binaries/artifacts;
       # drop this job if you only ship an importable module.
@@ -189,11 +214,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          cache: false  # a publishing job reads no shared cache
       # Requires a crates.io API token in CARGO_REGISTRY_TOKEN (repo secrets).
       - name: Publish to crates.io
-        run: cargo publish
+        run: cargo publish  # zizmor: ignore[use-trusted-publishing] a crate's first publish needs a token
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 {{/if rust}}

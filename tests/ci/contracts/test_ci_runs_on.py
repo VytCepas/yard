@@ -22,7 +22,7 @@ from project_init.scaffold import scaffold
 from tests.helpers import fallback_preset, fallback_variables
 from tests.workflow import _strip_shell_comments, load_workflow
 
-_EXPR = "${{ vars.CI_RUNS_ON || 'ubuntu-24.04' }}"
+_EXPR = "${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}"
 
 # Workflows that carry secrets/PATs or deploy credentials — must stay pinned.
 _PINNED_WORKFLOWS = (
@@ -295,7 +295,7 @@ def test_every_job_a_required_check_depends_on_reads_the_variable(tmp_path: Path
 
 
 _HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[\w.]+$")
-_SKIP_GUARD = "vars.CI_RUNS_ON == ''"
+_SKIP_GUARD = "(vars.CI_RUNS_ON == '' || !github.event.repository.private)"
 
 # One render per workflow family: ci/lifecycle (default), library release,
 # service deploy + registry publish + IaC.
@@ -317,8 +317,8 @@ def _guard_is_leading_conjunct(cond: object) -> bool:
 @pytest.mark.parametrize("scenario", sorted(_HOSTED_SCENARIOS))
 def test_hosted_pinned_jobs_skip_under_self_hosted_ci_runs_on(tmp_path: Path, scenario: str):
     """A job pinned to a hosted label cannot start when the account's Actions
-    minutes are locked out (CI_RUNS_ON is set exactly then): it shows `failure`
-    on every scheduled main run. Such a job must carry `vars.CI_RUNS_ON == ''`
+    minutes are locked out (CI_RUNS_ON is set exactly then, in a private repo): it shows `failure`
+    on every scheduled main run. Such a job must carry the CI_RUNS_ON skip guard
     as the leading conjunct of its `if:` so it concludes `skipped`."""
     target = tmp_path / "p"
     argv = [sys.executable, "-m", "project_init", str(target), "--non-interactive"]

@@ -25,7 +25,7 @@ Two knobs pull in opposite directions (#589):
   dependency also reds the gate). Robust to matrix renames.
 - **Jobs / steps** — the rows you see run. Many, deliberately. In the **scaffolded template**
   `ci-gate.needs` carries every quality job it ships (#1154): lint-and-test, secret-scan,
-  semgrep (new-only on PRs), license-scan, integration-tests, build-image (Trivy),
+  semgrep (new-only on PRs), zizmor, license-scan, integration-tests, build-image (Trivy),
   dockerfile-lint and governance, and validate-pr is a second required context. Only the
   scheduled scans (scorecard, fuzz, mutation) stay advisory. This repo's own CI is a subset
   (see the table below). The template also ships `gates/baseline-growth.sh` and CODEOWNERS
@@ -140,6 +140,7 @@ Decision legend: **keep** (unchanged), **promote** (make stronger / adopt onto t
 | pip-audit (SCA) | ✅ blocking | ✅ blocking | **keep** both | Dependency CVE scan. |
 | gitleaks secret-scan | ✅ CI + pre-commit | ✅ CI + pre-commit (PI-767) | **keep** both | CI scans full history (blocking); a git pre-commit hook scans the staged diff locally (fail-open). The repo previously scanned only in CI — the local half was the parity gap. **PI-933: the template's CI now runs the pinned gitleaks BINARY, not `gitleaks/gitleaks-action`** — the action refuses to run on an organisation-owned repo without a `GITLEAKS_LICENSE` key, so every org scaffold was born with a permanently red secret-scan that failed *without scanning*. The binary has no licence gate and is what `just scan` and the pre-commit hook already run, so all three surfaces now agree. The download is checksum-verified against the release's own manifest before it executes, and the version carries a `# renovate:` marker because no built-in manager sees a version literal in a shell step. **This repo's own `.github/workflows/ci.yml` still uses the licensed action** — it works today because `VytCepas` is a personal account, and it becomes the same permanent red the day this repo moves under an organisation. Tracked separately; not changed in PI-933's PR, because it is a required check on this repo. |
 | wheel-smoke | — (repo-specific) | ✅ blocking | **keep** repo | Proves the built wheel scaffolds; no template analogue. |
+| zizmor workflow lint | ✅ blocking | ✅ in the test suite | **keep** | #1188. The repo checks the rendered templates with the same pinned release (`test_workflow_safety.py`); its own workflows are not yet linted. |
 | semgrep SAST | ✅ advisory | ✅ advisory (PI-769) | **done** (promoted) | Semantic SAST over the scaffolder's `src/`; advisory (not in ci-gate) until calibrated, matching the template. |
 | license-scan | ✅ advisory | ✅ advisory (PI-769) | **done** (promoted) | Deny GPL/AGPL via `just license`; advisory while the deny-list is calibrated. |
 | scorecard | ✅ weekly cron, advisory | ❌ | **keep** template; **not adopted** by repo | OSSF posture score is low-ROI on a solo scaffolder repo. |

@@ -11,7 +11,7 @@ Three layers, each closing a gap the others leave:
   so staged `.sh` files are `shfmt`/`shellcheck`'d even when `just` is absent.
 
 All three fail-open when their tooling is missing (CI is the hard backstop) and
-are bypassable with `--no-verify`, mirroring the existing gitleaks posture.
+are bypassable with `--no-verify`. The secret scan alone fails closed.
 """
 
 from __future__ import annotations
@@ -45,6 +45,16 @@ def _require_tool(name: str) -> None:
             f"{name} is not on PATH — CI must install it (ci.yml) or this gate tests nothing (#737)."
         )
     pytest.skip(f"{name} not available — install it to run this gate locally")
+
+
+@pytest.fixture(autouse=True)
+def _scanner(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the lint gate; the secret scan refuses without a scanner."""
+    bin_dir = tmp_path_factory.mktemp("scanner")
+    fake = bin_dir / "gitleaks"
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
 
 def _git_hooks(target: Path) -> tuple[str, str]:
