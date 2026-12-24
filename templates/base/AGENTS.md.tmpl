@@ -2,7 +2,7 @@
 
 {{project_description}}
 
-Canonical instructions for **all** coding agents. Claude Code reads [CLAUDE.md](CLAUDE.md), which imports this file.
+Canonical instructions for **all** coding agents.
 
 ## Start here
 
@@ -17,7 +17,7 @@ Canonical instructions for **all** coding agents. Claude Code reads [CLAUDE.md](
 {{/if surface_dirs}}
 ## Skills (load on demand)
 
-Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in [`.agents/skills/index.md`](.agents/skills/index.md)){{/if no_plugin}} and load only the one that matches. Surfaces without a skills directory follow the rules below.
+Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in [`.agents/skills/index.md`](.agents/skills/index.md)){{/if no_plugin}} and load only the one that matches. No skills directory? Rules below.
 
 > Scaffolded with [project-init]({{project_init_url}}) on {{created_date}}.
 
@@ -25,12 +25,14 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 
 - **Precedence** — `scope: project` (older configs say `context: repo`): this repo wins on workflow, conventions and tooling. Scoped, not total: an ambient layer's safety and verification rules still apply wherever this file is silent.
 - **Verify the premise before you plan against it** — an issue, a stale comment or a tool's documented behaviour is a claim, not a fact. Check it against the code, or run the tool, and say how.
+- **Code** — comment only a non-obvious why; edit before creating a file; no abstraction before three similar lines, no handling for impossible cases, no compatibility shims.
+- **Test first** for an interface or a fix: acceptance tests red, commit, implement to green.{{#if python}} One assertion per test, `test_<unit>_<scenario>`, `uv run pytest`, real DB/API instances, no mocks.{{/if}}
 - **A test that cannot fail is worse than no test** — break what a guard guards, watch it fail, restore. Assert parsed structure or behaviour, not a substring.
 - **Reuse before you write** — built-in, then an existing dependency, then a maintained library, then your own code. Read the installed version's docs: `.agents/docs/guides/reuse-and-docs.md`.
 {{#if lifecycle}}- **GitHub workflow** — track work as a GitHub issue. For any push, PR, review or merge, load the `github-workflow` skill{{#if no_plugin}} (`.agents/skills/github-workflow/SKILL.md`){{/if no_plugin}}. Branch `<type>/<KEY>-<n>-<slug>`, PR title `type(KEY-N): desc` (no scope = no issue), body includes `Closes #N`.
 {{/if lifecycle}}{{#if has_just}}- **Commands** — `just --list` is the command surface; prefer `just <recipe>` over raw tool invocations.
-- **Lint** — `just lint` must pass before closing a task; fix the code, don't loosen the gate.
-{{/if}}- **Token efficiency** — filter tool output before it enters the transcript: {{#if has_just}}`just test-quick`{{/if has_just}}{{#if no_just}}a fail-fast test run{{/if no_just}} while iterating, pipe noisy commands through `tail`, read line ranges, and delegate broad sweeps to the `Explore` subagent. Playbook: the `token-efficiency` skill.
+- **Lint** — `just lint` must pass before closing a task.
+{{/if}}- **Token efficiency** — filter tool output ({{#if has_just}}`just test-quick`{{/if has_just}}{{#if no_just}}a fail-fast test run{{/if no_just}} while iterating, `tail` noisy commands, read line ranges); delegate broad sweeps to `Explore`. Playbook: the `token-efficiency` skill.
 - **Ownership boundaries** — each tool owns one concern: {{#if mise}}`mise` owns toolchain versions, {{/if mise}}uv/bun dependencies, {{#if has_just}}`just` commands, {{/if has_just}}`.env` environment variables; `gates/toolchain-check.sh` holds it.
 - **Docs** — Diátaxis layout in [`docs/`](docs/); record decisions with the `add-decision-record` skill.
 - **Never weaken a gate to get green.** Secret scanning (gitleaks){{#if lifecycle}} and lifecycle gating{{/if lifecycle}} run as git hooks (`.agents/scripts/install-hooks.sh`, installed at session start) plus CI, binding every agent; baselines only shrink (`gates/baseline-growth.sh`). Production credentials belong to review-gated CI jobs, never an agent shell (ADR-012); `prod_guard` and `package_guard` are guardrails, not guarantees. Per-agent detail: `.agents/docs/guides/enforcement.md`.
@@ -39,7 +41,7 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 ## Tests and CI
 
 {{#if has_just}}- **Iterate / before pushing** — `just test-quick` while editing; `just test` when done; `just ci` is the gate CI runs.
-{{/if}}{{#if lifecycle}}- **Pre-push hook** — runs the local gate on every push (installed at session start{{#if justfile}} and by `just setup`{{/if justfile}}). Never weaken a gate to get green.
+{{/if}}{{#if lifecycle}}- **Pre-push hook** — runs the local gate on every push (installed at session start{{#if justfile}} and by `just setup`{{/if justfile}}).
 {{/if lifecycle}}- **Where CI runs** — `ci.yml` compute jobs run on `vars.CI_RUNS_ON` (self-hosted when set, GitHub-hosted otherwise); `gh run view <run-id> --json jobs --jq '.jobs[] | {name, runnerName}'` shows where. Setup: [`.agents/docs/guides/self-hosted-ci-runner.md`](.agents/docs/guides/self-hosted-ci-runner.md).
 - **Not per-PR** — scheduled jobs (nightly fuzz{{#if python}}, mutation tests{{/if python}}) run on their cron. To run one on a branch: `gh workflow run ci.yml --ref <branch> -f cadence=nightly` if `ci.yml` has that `workflow_dispatch` input (needs `actions: write`, else HTTP 403: hand it to a maintainer).
 - **Workflow files need the `workflows` permission** — GitHub refuses a push under `.github/workflows/` from an App token ("refusing to allow a GitHub App to create or update workflow"). Hand the exact push command to a maintainer.
@@ -48,6 +50,6 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 
 ## Claude Code specifics
 
-Hooks {{#if no_plugin}}wired in `.agents/settings.json` fire automatically, through its `.claude/settings.json` projection: `pre_commit_gate`{{#if lifecycle}}, `github_command_guard`{{/if lifecycle}}, `post_edit_lint`, `prod_guard`, `package_guard`; scripts in `.agents/hooks/`.{{/if no_plugin}}{{#if plugin_mode}}fire automatically from the `project-init-workflow` plugin (enabled under `enabledPlugins` in `.agents/settings.json`; edit the plugin, not `settings.json`): `pre_commit_gate`{{#if lifecycle}}, `github_command_guard`{{/if lifecycle}}, `post_edit_lint`, `prod_guard`, `package_guard`.{{/if plugin_mode}} Full list: `.agents/CAPABILITIES.md`. Other agents get no hooks and rely on the git/CI checks.
+Hooks {{#if no_plugin}}wired in `.agents/settings.json` fire automatically, through its `.claude/settings.json` projection.{{/if no_plugin}}{{#if plugin_mode}}fire automatically from the `project-init-workflow` plugin; edit the plugin, not `settings.json`.{{/if plugin_mode}} List: `.agents/CAPABILITIES.md`. Other agents get no hooks and rely on the git/CI checks.
 
 - Skills are invocable as `/command`s. `pr-review-toolkit@claude-plugins-official` is pre-enabled in `.agents/settings.json`; `/plugin install code-review@claude-plugins-official` adds full PR reviews.
