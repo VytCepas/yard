@@ -266,6 +266,12 @@ under `TMPDIR`; the scripts README and, in the no-plugin combos, the
 own gates. Deliberate content change, not move-drift. Only those keys were re-pinned,
 in all four fixtures, after CI named them as the sole drifted keys and the old hashes
 were reproduced from main's templates.
+
+Exception (PI-1023): `rules/hooks.md` points at the generated `CAPABILITIES.md` instead
+of copying a partial hook list and, in the no-plugin combos, the `audit` SKILL.md stops
+asking for that copy. `backfill-board-done.sh`, which nothing calls, is no longer shipped
+and left `_ADDED_SINCE_BASELINE`. Deliberate content change, not move-drift. Only the
+`rules/hooks.md` and audit `SKILL.md` hashes were re-pinned, in all four fixtures.
 """
 
 from __future__ import annotations

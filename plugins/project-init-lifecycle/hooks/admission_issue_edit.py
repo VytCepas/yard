@@ -46,16 +46,18 @@ def _target_dir(file_path: Path, cwd: Path) -> Path:
 
 
 def _has_issue_script(directory: Path) -> bool:
-    """Whether the repository holding ``directory`` has the script the verdict names.
+    """Whether a project at or above ``directory`` has the script the verdict names.
 
-    Without it there is nothing to route to, so the edit passes, as dag_workflow.py
-    does for its own redirects (PI-1023).
+    The search ends at the root of the repository holding ``directory``; without the
+    script there is nothing to route to, so the edit passes (PI-1023).
     """
-    return any(
-        (parent / ".agents" / "scripts" / "create-issue.sh").is_file()
-        for parent in (directory, *directory.parents)
-        if (parent / ".git").exists()
-    )
+    directory = directory.resolve()  # a symlinked path's parents are not the repository's
+    for parent in (directory, *directory.parents):
+        if (parent / ".agents" / "scripts" / "create-issue.sh").is_file():
+            return True
+        if (parent / ".git").exists():  # a folder, or a file in a worktree or submodule
+            break
+    return False
 
 
 def _current_branch(directory: Path) -> str | None:

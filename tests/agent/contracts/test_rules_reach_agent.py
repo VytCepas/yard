@@ -76,3 +76,8 @@ def test_hooks_rule_points_at_the_hook_list_instead_of_copying_it(render) -> Non
     text = render(".agents/rules/hooks.md")
     assert "| Hook |" not in text
     assert ".agents/CAPABILITIES.md" in text
+
+
+@pytest.mark.parametrize("rule", ["no skills directory", "`tail`", "line ranges"])
+def test_agents_md_carries_the_rule_for_agents_without_skills(render, rule: str) -> None:
+    assert rule in render("AGENTS.md").lower()

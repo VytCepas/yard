@@ -34,12 +34,16 @@ def _git_repo(path: Path, branch: str, *, scripts: bool = True) -> Path:
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     (path / ".keep").write_text("", encoding="utf-8")
     if scripts:
-        (path / ".agents" / "scripts").mkdir(parents=True)
-        (path / ".agents" / "scripts" / "create-issue.sh").write_text("", encoding="utf-8")
+        _add_issue_script(path)
     subprocess.run(["git", "-C", str(path), *env, "add", "."], check=True)
     subprocess.run(["git", "-C", str(path), *env, "commit", "-q", "-m", "init"], check=True)
     subprocess.run(["git", "-C", str(path), "branch", "-m", branch], check=True)
     return path
+
+
+def _add_issue_script(project: Path) -> None:
+    (project / ".agents" / "scripts").mkdir(parents=True)
+    (project / ".agents" / "scripts" / "create-issue.sh").write_text("", encoding="utf-8")
 
 
 def _run_hook(payload: dict) -> dict | None:
@@ -78,6 +82,36 @@ class TestVerdicts:
         """PI-1023: no verdict that routes to a script the repository does not have."""
         repo = _git_repo(tmp_path / "r", "main", scripts=False)
         assert _run_hook(_payload(repo / "src" / "x.py", "bypassPermissions")) is None
+
+    def test_edit_on_main_guards_a_project_below_the_git_root(self, tmp_path: Path):
+        repo = _git_repo(tmp_path / "mono", "main", scripts=False)
+        _add_issue_script(repo / "api")
+        verdict = _run_hook(_payload(repo / "api" / "src" / "x.py", "bypassPermissions"))
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_edit_on_main_guards_a_path_through_a_symlink(self, tmp_path: Path):
+        repo = _git_repo(tmp_path / "r", "main")
+        (repo / "pkg").mkdir()
+        (tmp_path / "link").symlink_to(repo / "pkg")
+        verdict = _run_hook(_payload(tmp_path / "link" / "x.py", "bypassPermissions"))
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_edit_in_a_nested_clone_without_the_script_passes(self, tmp_path: Path):
+        outer = _git_repo(tmp_path / "outer", "main")
+        inner = _git_repo(outer / "vendor" / "other", "main", scripts=False)
+        assert _run_hook(_payload(inner / "x.py", "bypassPermissions")) is None
+
+    def test_edit_in_a_nested_worktree_without_the_script_passes(self, tmp_path: Path):
+        """A worktree's ``.git`` is a file, as a submodule's is."""
+        outer = _git_repo(tmp_path / "outer", "main")
+        other = _git_repo(tmp_path / "other", "main", scripts=False)
+        tree = outer / "vendor" / "tree"
+        subprocess.run(
+            ["git", "-C", str(other), "worktree", "add", "-q", "-b", "master", str(tree)],
+            check=True,
+        )
+        assert (tree / ".git").is_file()
+        assert _run_hook(_payload(tree / "x.py", "bypassPermissions")) is None
 
     def test_edit_on_issue_branch_passes(self, tmp_path: Path):
         repo = _git_repo(tmp_path / "r", "feat/PI-1-thing")
