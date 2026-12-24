@@ -1429,7 +1429,8 @@ def _without_attributes(command: str, cwd: Path | None) -> str:
         into = _ONE_CD.match(moves[0])
         if len(moves) > 1 or into is None or ".." in into[1]:
             return command
-        folders.append(cwd / os.path.expanduser(os.path.expandvars(into[1])))
+        # Path.expanduser raises without a home folder, and a guard that raises lets the command run.
+        folders.append(cwd / os.path.expanduser(os.path.expandvars(into[1])))  # noqa: PTH111
     if not bodies or _UNFOLLOWED.search(shell):
         return command
     chars = list(command)
