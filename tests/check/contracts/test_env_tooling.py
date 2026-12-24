@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from project_init.scaffold import load_preset, scaffold
+from project_init.scaffold import _render, load_preset, scaffold, templates_dir
 from tests.helpers import make_variables
 
 
@@ -83,6 +83,17 @@ def _scaffold_vscode(target: Path, **overrides: str) -> Path:
     return _scaffold(target, vscode="true", vscode_off="", **overrides)
 
 
+@pytest.mark.parametrize(
+    "rel", ["dot_vscode/extensions.json.tmpl", "dot_devcontainer/devcontainer.json.tmpl"]
+)
+def test_editor_templates_name_the_published_claude_extension(rel: str):
+    """The marketplace id is a vendor name: a `.claude` rename must not reach it."""
+    text = (templates_dir() / "base" / rel).read_text(encoding="utf-8")
+    assert '"anthropic.claude-code"' in _render(
+        text, make_variables(vscode="true", want_devcontainer="true")
+    )
+
+
 class TestVscodeOverlay:
     def test_absent_by_default(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p")
@@ -100,7 +111,7 @@ class TestVscodeOverlay:
         assert settings["[python]"]["editor.defaultFormatter"] == "charliermarsh.ruff"
         extensions = json.loads((target / ".vscode" / "extensions.json").read_text())
         assert "charliermarsh.ruff" in extensions["recommendations"]
-        assert "anthropic.agents-code" in extensions["recommendations"]
+        assert "anthropic.claude-code" in extensions["recommendations"]
 
     def test_go_recommends_go_extension(self, tmp_path: Path):
         target = _scaffold_vscode(tmp_path / "go", language="go", python="", go="true")

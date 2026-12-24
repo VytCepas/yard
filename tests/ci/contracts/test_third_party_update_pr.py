@@ -45,10 +45,7 @@ def test_a_missing_secret_warns_instead_of_failing():
 
 def test_the_recovery_step_exists_and_cannot_fail_the_run():
     body = _body()
-    # Until the workflow patch lands (shim at the old name, removed 2026-12-01), either name is the script.
-    assert (
-        "tools/approve-pending-bump-runs.sh" in body or "tools/approve_pending_bump_runs.sh" in body
-    )
+    assert "tools/approve-pending-bump-runs.sh" in body
     assert "continue-on-error: true" in body, (
         "a recovery step must never fail the weekly check whose real job succeeded"
     )
