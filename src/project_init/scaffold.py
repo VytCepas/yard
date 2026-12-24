@@ -1115,7 +1115,9 @@ def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     )
     # The map is generated on demand (`just code-map`), never written by a
     # scaffold, so the path is named only once it exists.
-    has_code_map = (root / ".agents" / "docs" / "code-map.md").is_file()
+    # An upgrade renders before it renames CODE_MAP.md, so the old name counts too (yard#1169).
+    docs = root / ".agents" / "docs"
+    has_code_map = any((docs / name).is_file() for name in ("code-map.md", "CODE_MAP.md"))
     can_make_code_map = bool(has_just and variables.get("python"))
     agents = [a.strip() for a in variables.get("agents", "").split(",")]
     dirs = ", ".join(f"`{_SURFACE_DIRS[a]}`" for a in agents if a in _SURFACE_DIRS)

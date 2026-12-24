@@ -12,6 +12,7 @@ run through ``gates/doc-check.sh``. These tests run the real scripts on a real s
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -240,3 +241,55 @@ class TestRatchet:
         (repo / "gates/doc.baseline").unlink()
         r = _gate(repo)
         assert r.returncode == 1 and "no baseline" in r.stderr
+
+
+class TestUntrackedTree:
+    """PI-1183: the judge reads headers with `git grep`, so the gate must see what is not added yet."""
+
+    def test_a_scaffold_into_a_repository_stays_green_after_git_add(self, tmp_path: Path):
+        target = tmp_path / "repo"
+        target.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+        argv = [str(target), "--non-interactive", "--preset", "core", "--language", "python"]
+        assert main([*argv, "--name", "pre-init", "--description", "pre init"]) == 0
+        before = _gate(target)
+        assert before.returncode == 0, before.stdout + before.stderr
+        subprocess.run(["git", "add", "-A"], cwd=target, check=True)
+        after = _gate(target)
+        assert after.returncode == 0, after.stdout + after.stderr
+
+    def test_git_init_after_the_scaffold_is_green_before_git_add(self, repo: Path):
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+        index = repo / ".git" / "index"
+        before = index.read_bytes()
+        result = _gate(repo)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert index.read_bytes() == before, "the gate wrote to the real index"
+
+    def test_a_project_an_enclosing_repository_ignores_is_still_judged(
+        self, repo: Path, tmp_path: Path
+    ):
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        (tmp_path / ".gitignore").write_text(f"{repo.name}/\n")
+        result = _gate(repo)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("args", [(), ("--strict",)], ids=["ratchet", "strict"])
+    def test_a_failing_git_add_is_unchecked_and_says_why(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
+    ):
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        shim = tmp_path / "bin" / "git"
+        shim.parent.mkdir()
+        shim.write_text(
+            "#!/bin/sh\n"
+            'case " $* " in *" add "*) echo "fatal: add refused by the test" >&2; exit 128 ;; esac\n'
+            f'exec {shutil.which("git")} "$@"\n'
+        )
+        shim.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
+        result = _gate(repo, *args)
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "fatal: add refused by the test" in result.stderr
+        assert "doc-check: UNCHECKED" in result.stderr

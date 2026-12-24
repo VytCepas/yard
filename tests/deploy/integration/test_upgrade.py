@@ -489,14 +489,16 @@ class TestUpgradeApply:
         assert "<<<<<<<" in sibling and ">>>>>>>" in sibling
         assert user_edit in sibling and rendered_now in sibling
 
-    def test_deleted_file_is_restored(self, tmp_path: Path):
+    def test_deleted_file_is_restored_only_on_request(self, tmp_path: Path):
         target = tmp_path / "p"
         _scaffold(target)
         gitignore = target / ".gitignore"
         content = gitignore.read_bytes()
         gitignore.unlink()
 
-        rc = main(["upgrade", str(target), "--apply"])
+        assert main(["upgrade", str(target), "--apply"]) == 0
+        assert not gitignore.exists()
+        rc = main(["upgrade", str(target), "--apply", "--accept-new", ".gitignore"])
         assert rc == 0
         assert gitignore.read_bytes() == content
 
@@ -1205,10 +1207,11 @@ class TestMigrationNotes:
         target = tmp_path / "p"
         _scaffold(target)
         _set_recorded_version(target, "0.3.0")
-        # Make justfile a genuinely-new file (missing on disk AND from the
-        # manifest) so `--apply` stops at the addition gate with exit 2.
+        # Make justfile a genuinely-new file (missing on disk and from both records)
+        # so `--apply` stops at the addition gate with exit 2.
         (target / "justfile").unlink()
         _patch_manifest(target, lambda m: m.pop("justfile", None))
+        _pop_base(target, "justfile")
 
         assert main(["upgrade", str(target), "--apply"]) == 2  # gate blocks apply
         out = capsys.readouterr().out

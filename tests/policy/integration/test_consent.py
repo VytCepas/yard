@@ -102,13 +102,15 @@ class TestConsentGate:
         target, _ = _genuinely_new_docs(tmp_path)
         assert run_upgrade(target, apply=False) == 0
 
-    def test_deleted_manifested_file_is_restored_without_consent(self, tmp_path: Path):
-        # A file in the manifest that the user deleted is a restoration, not a
-        # new addition — applied without a decision.
+    def test_deleted_manifested_file_stays_deleted_until_asked_for(self, tmp_path: Path):
+        # A recorded file the user deleted is left missing (yard#1169). Asking for it
+        # back is the decision: no addition gate on top.
         target = _scaffolded(tmp_path)
         doc = sorted((target / "docs").rglob("*.md"))[0]
         doc.unlink()
         assert run_upgrade(target, apply=True) == 0
+        assert not doc.exists()
+        assert run_upgrade(target, apply=True, accept_new=["deleted"]) == 0
         assert doc.exists()
 
 

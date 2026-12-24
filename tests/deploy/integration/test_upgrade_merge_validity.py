@@ -15,9 +15,9 @@ import pytest
 
 from project_init.upgrade import (
     DriftReport,
+    _Callers,
     _classify_conflict,
     _move_renamed,
-    stale_rename_references,
 )
 
 
@@ -152,7 +152,11 @@ def test_a_workflow_naming_a_renamed_script_is_reported(tmp_path: Path) -> None:
     wf.mkdir(parents=True)
     (wf / "ci.yml").write_text("run: sh .agents/scripts/push_branch.sh\n")
     (wf / "ok.yml").write_text("run: sh .agents/scripts/push-branch.sh\n")
-    assert stale_rename_references(tmp_path) == [".github/workflows/ci.yml"]
+    scripts = tmp_path / ".agents" / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "push-branch.sh").write_text("#!/bin/sh\n")
+    stale = _Callers(tmp_path, set(), tmp_path / "staging", {}).scan("report")
+    assert stale == [".github/workflows/ci.yml:1: push_branch.sh"]
 
 
 def test_a_user_file_that_merely_mentions_the_new_name_is_kept(tmp_path: Path) -> None:
@@ -190,9 +194,16 @@ def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
         "run: sh .agents/hooks/_py.sh x\n"
         "run: sh tools/create_issue.sh\n"
     )
+    for rel in (".agents/scripts/generate-code-map.py", ".agents/hooks/python-resolve.sh"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("#\n")
     remeasured: list[bool] = []
     _migrate_moved_paths(
-        tmp_path, False, DriftReport(), lambda: remeasured.append(True) or DriftReport()
+        tmp_path,
+        False,
+        DriftReport(),
+        lambda: remeasured.append(True) or DriftReport(),
+        lambda: _Callers(tmp_path, set(), tmp_path / "staging", {}).scan("write"),
     )
     assert (wf / "ci.yml").read_text() == (
         "run: uv run python .agents/scripts/generate-code-map.py --check\n"
