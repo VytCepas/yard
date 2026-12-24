@@ -37,7 +37,11 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   tmp="$(mktemp -d)"
   curl -sSfL --retry 3 -o "$tmp/$asset" \
     "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$asset"
-  echo "${sum}  $tmp/$asset" | sha256sum -c -
+  if command -v sha256sum >/dev/null 2>&1; then
+    echo "${sum}  $tmp/$asset" | sha256sum -c -
+  else
+    echo "${sum}  $tmp/$asset" | shasum -a 256 -c -
+  fi
   tar -xzf "$tmp/$asset" -C "$tmp" gitleaks
   install -m 0755 "$tmp/gitleaks" "$HOME/.local/bin/gitleaks"
   rm -rf "$tmp"
