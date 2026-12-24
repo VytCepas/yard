@@ -304,6 +304,13 @@ and prompts to update it, skip it, or show its diff — skipped files stay drift
 and are re-offered next upgrade. New-file additions still use the
 `--accept-new <id>`/`--decline-new <id>` group consent (`all` takes every group).
 
+A recorded file you deleted stays deleted: the report lists it, and
+`--accept-new <path>` (or `--accept-new deleted`) restores it. Where a script was
+renamed, a full `.agents/...` path to it in your justfile, workflows or git hooks
+gets the new name, and nothing else changes. Every other mention (a bare name, a
+URL, a path behind a variable or another directory, a `preserve:` file, your own
+scripts) is left alone and listed with its file and line.
+
 **Upgrade as a PR.** Every scaffold ships a `example:.github/workflows/project-init-upgrade.yml`
 workflow (manual `workflow_dispatch`, opt into a cadence by uncommenting the
 `schedule:` block). It runs the upgrade on a fresh branch and opens a pull request with the
