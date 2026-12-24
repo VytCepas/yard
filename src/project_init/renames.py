@@ -181,7 +181,13 @@ _CHDIR = re.compile(
     r"(?!\s*[\"']?\$(?:\(git rev-parse --show-toplevel\)|\{?(?:CLAUDE_PROJECT_DIR|GITHUB_WORKSPACE)\}?)"
     r"[\"']?(?:[\s;&)]|$))"
 )
-_CHDIR_FLAG = re.compile(r"(?<!\S)(?:-C|--directory|--cwd)(?![\w-])")
+# Anything in a command that may run it in another directory, host or container.
+_ELSEWHERE = re.compile(
+    r"(?<!\S)(?:-[Cw]|--(?:directory|cwd|workdir|chdir)(?![\w-]))"
+    r"|(?<![\w./-])(?:ssh|scp|docker|podman|kubectl|nsenter|chroot)(?![\w./-])"
+)
+# A YAML folded scalar: its lines are one command.
+_FOLDED = re.compile(r"(?m):\s*>[0-9+-]*\s*$")
 _STEP = re.compile(
     r"\s*- (?:name|uses|run|id|if|env|shell|with|working-directory|continue-on-error|timeout-minutes):"
 )
@@ -211,14 +217,29 @@ def _block_starts(lines: list[str], style: str) -> list[int]:
     return [0]
 
 
-def _whole_file_elsewhere(text: str, style: str) -> bool:
+def _whole_file_elsewhere(text: str, style: str, starts: list[int]) -> bool:
+    """A file-wide setting, or a checkout that puts something else where the project was."""
     if style == "justfile":
         return re.search(r"(?m)^set\s+working-directory", text) is not None
-    return (
-        style == "workflow"
-        and "working-directory" in text
-        and re.search(r"(?m)^\s*defaults:", text) is not None
-    )
+    if style != "workflow":
+        return False
+    if re.search(r"(?m)^\s*(?:defaults|repository):", text):
+        return True
+    lines = text.split("\n")
+    steps = ("\n".join(lines[a:b]) for a, b in zip(starts, [*starts[1:], len(lines)], strict=True))
+    return any("actions/checkout" in s and re.search(r"(?m)^\s*path:", s) for s in steps)
+
+
+def _command(lines: list[str], index: int, start: int, end: int) -> str:
+    """The logical command *index* is part of: continued lines, or a folded step, joined."""
+    if _FOLDED.search("\n".join(lines[start:end])):
+        return "\n".join(lines[start:end])
+    first = last = index
+    while first and lines[first - 1].rstrip().endswith("\\"):
+        first -= 1
+    while last + 1 < len(lines) and lines[last].rstrip().endswith("\\"):
+        last += 1
+    return "\n".join(lines[first : last + 1])
 
 
 def rewrite_script_calls(
@@ -234,7 +255,7 @@ def rewrite_script_calls(
     original = text.split("\n")
     lines = list(original)
     starts = _block_starts(original, style)
-    everywhere = _whole_file_elsewhere(text, style)
+    everywhere = _whole_file_elsewhere(text, style, starts)
     for index, line in enumerate(original):
         if not _CALL.search(line):
             continue
@@ -243,7 +264,7 @@ def rewrite_script_calls(
         other = (
             everywhere
             or any("working-directory" in row for row in original[start:end])
-            or _CHDIR_FLAG.search(line) is not None
+            or _ELSEWHERE.search(_command(original, index, start, end)) is not None
         )
 
         def _one(

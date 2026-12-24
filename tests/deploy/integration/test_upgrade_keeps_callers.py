@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -323,7 +324,7 @@ def test_accepting_a_deleted_file_restores_it(proj: Path, accept: str) -> None:
     assert (proj / _WF).read_bytes() == original
 
 
-@pytest.mark.parametrize("wrong", ["nope/typo.yml", "README.md", ".github/workflows"])
+@pytest.mark.parametrize("wrong", ["nope/typo.yml", "nope.md", ".github/workflows"])
 @pytest.mark.parametrize("apply", [True, False])
 def test_a_wrong_accept_path_fails_and_says_so(
     proj: Path,
@@ -446,3 +447,165 @@ def test_the_old_layout_keeps_calls_honest_and_deleted_files_deleted(
     assert (proj / ".agents/scripts/lint-context-budget.sh").is_file()
     _upgrade(proj, accept_new=["all"])
     assert not (proj / ".agents/hooks/prod_guard.py").exists()
+
+
+# --- second review ------------------------------------------------------------
+
+
+def test_a_rewrite_never_turns_a_clean_merge_into_a_conflict(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooks = ".github/hooks/pre-push"
+    pairs = {
+        "start-issue.sh": "start_issue.sh",
+        "create-pr-without-issue.sh": "create_nojira_pr.sh",
+    }
+    for new, old in pairs.items():
+        (proj / ".agents/scripts" / new).rename(proj / ".agents/scripts" / old)
+    for rel in (str(_CONFIG), str(_BASE), hooks):
+        data = (proj / rel).read_bytes()
+        for new, old in pairs.items():
+            data = data.replace(new.encode(), old.encode())
+        (proj / rel).write_bytes(data)
+    (proj / hooks).write_bytes((proj / hooks).read_bytes() + b"# owner line\n")
+    _upgrade(proj)
+    assert not (proj / f"{hooks}.new").exists()
+    text = (proj / hooks).read_text()
+    assert "start-issue.sh or create-pr-without-issue.sh" in text
+    assert "# owner line" in text
+
+
+def test_accepting_an_existing_recorded_file_is_a_note(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (proj / _WF).unlink()
+    _upgrade(proj, accept_new=[_WF])
+    (proj / ".github/workflows/ci.yml").unlink()
+    capsys.readouterr()
+    _upgrade(proj, accept_new=[_WF, ".github/workflows/ci.yml"])
+    assert f"--accept-new {_WF}: already there" in capsys.readouterr().err
+    assert (proj / ".github/workflows/ci.yml").is_file()
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "backend/justfile",
+        "Dockerfile",
+        "contracts/fresh.tsv",
+        "lefthook.yml",
+        "docs/how-to/own.md",
+        "src/run.ts",
+        "own-tool",
+        ".claude/commands/own.md",
+    ],
+)
+def test_a_stale_mention_in_any_text_file_is_named(
+    proj: Path, capsys: pytest.CaptureFixture[str], rel: str
+) -> None:
+    _age(proj)
+    _put(proj, rel, b"sh .agents/scripts/gen_code_map.py\n")
+    _upgrade(proj)
+    assert f"{rel}:1: gen_code_map.py" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("rel", "body"),
+    [
+        ("CHANGELOG.md", b"gen_code_map.py\n"),
+        ("poetry.lock", b"gen_code_map.py\n"),
+        ("vendor/naming/registry/renames.tsv", b"gen_code_map.py\n"),
+        ("logo.bin", b"\0gen_code_map.py\n"),
+    ],
+)
+def test_history_locks_and_binaries_are_not_reported(
+    proj: Path, capsys: pytest.CaptureFixture[str], rel: str, body: bytes
+) -> None:
+    _age(proj)
+    _put(proj, rel, body)
+    _upgrade(proj)
+    assert rel not in capsys.readouterr().err
+
+
+def test_in_a_git_project_ignored_files_are_not_read(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    _age(proj)
+    _put(proj, "build/out.sh", b"gen_code_map.py\n")
+    with (proj / ".gitignore").open("a") as fh:
+        fh.write("build/\n")
+    _put(proj, "tools/mine.sh", b"gen_code_map.py\n")
+    _upgrade(proj)
+    err = capsys.readouterr().err
+    assert "tools/mine.sh:1:" in err
+    assert "build/out.sh" not in err
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"run: |\n  uv run --directory other \\\n    {_CALL}\n",
+        f"run: |\n  env -C other \\\n    {_CALL}\n",
+        f"run: ssh host {_CALL}\n",
+        f"run: docker run -w /srv/other img {_CALL}\n",
+        f"run: >\n  uv run --directory other\n  {_CALL}\n",
+        "steps:\n  - uses: actions/checkout@v4\n    with:\n      repository: a/b\n"
+        f"  - run: {_CALL}\n",
+        f"steps:\n  - uses: actions/checkout@v4\n    with:\n      path: sub\n  - run: {_CALL}\n",
+    ],
+)
+def test_anything_but_the_plain_case_is_named_not_rewritten(
+    proj: Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    _age(proj)
+    wf = _workflow(proj, body.encode())
+    _upgrade(proj)
+    assert wf.read_text() == body
+    assert "own.yml:" in capsys.readouterr().err
+
+
+def test_a_dry_run_lists_mentions_in_an_edited_script_that_is_renamed(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _age(proj)
+    script = ".agents/scripts/gen_code_map.py"
+    with (proj / script).open("a") as fh:
+        fh.write("# then lint_context_budget.sh\n")
+    capsys.readouterr()
+    assert run_upgrade(proj, apply=False) == 0
+    dry = _findings(capsys.readouterr())
+    _upgrade(proj)
+    real = _findings(capsys.readouterr())
+    assert dry == real
+    assert any(ref.startswith(".agents/scripts/generate-code-map.py:") for ref in real[1])
+
+
+def test_the_bound_cuts_prose_first_and_never_a_workflow(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _age(proj)
+    _put(proj, ".agents/scripts/own.sh", b"gen_code_map.py\n" * 60)
+    _put(proj, "docs/aaa.md", b"gen_code_map.py\n")
+    _workflow(proj, b"run: gen_code_map.py\n")
+    _upgrade(proj)
+    err = capsys.readouterr().err
+    assert ".github/workflows/own.yml:1:" in err
+    assert "docs/aaa.md" not in err
+
+
+def test_a_case_only_rename_is_reported_under_its_new_name_in_a_git_project(
+    proj: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _age(proj)
+    memory = proj / ".agents/memory"
+    (memory / "schema.md").rename(memory / "SCHEMA.md")
+    (memory / "SCHEMA.md").write_text("run gen_code_map.py\n")
+    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    subprocess.run(["git", "-C", str(proj), "add", "-A"], check=True)
+    capsys.readouterr()
+    assert run_upgrade(proj, apply=False) == 0
+    dry = _findings(capsys.readouterr())
+    _upgrade(proj)
+    assert _findings(capsys.readouterr()) == dry
+    assert ".agents/memory/schema.md:1: gen_code_map.py" in dry[1]

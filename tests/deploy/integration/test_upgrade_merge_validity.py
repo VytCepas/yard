@@ -155,7 +155,7 @@ def test_a_workflow_naming_a_renamed_script_is_reported(tmp_path: Path) -> None:
     scripts = tmp_path / ".agents" / "scripts"
     scripts.mkdir(parents=True)
     (scripts / "push-branch.sh").write_text("#!/bin/sh\n")
-    stale = _Callers(tmp_path, set(), tmp_path / "staging").scan("report")
+    stale = _Callers(tmp_path, set(), tmp_path / "staging", {}).scan("report")
     assert stale == [".github/workflows/ci.yml:1: push_branch.sh"]
 
 
@@ -203,7 +203,7 @@ def test_a_workflow_is_pointed_at_the_renamed_script(tmp_path: Path) -> None:
         False,
         DriftReport(),
         lambda: remeasured.append(True) or DriftReport(),
-        lambda: _Callers(tmp_path, set(), tmp_path / "staging").scan("write"),
+        lambda: _Callers(tmp_path, set(), tmp_path / "staging", {}).scan("write"),
     )
     assert (wf / "ci.yml").read_text() == (
         "run: uv run python .agents/scripts/generate-code-map.py --check\n"
