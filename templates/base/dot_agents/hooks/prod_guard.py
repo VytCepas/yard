@@ -1372,6 +1372,81 @@ _SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
 # this from the tokenizer also retires the redirection lookaround the regex
 # needed: shlex already emits `>&` and `&>` as distinct tokens, so a bare `&` is
 # unambiguously a separator and `2>&1` cannot be mistaken for one.
+# ── #1182: `self.key` is an attribute, `server.key` is a file ───────────────
+# Both spell `name.key`. Inside a heredoc of source text a name is an attribute when it
+# stands where an expression does and no such file is there to read. Everything else, and
+# every command this cannot follow, is read as before.
+_SOURCE_TEXT = re.compile(
+    r"(?:^|;|&&)[ \t]*(?:python3?(?:[ \t]+-)?|cat[ \t]*>>?[ \t]*[^\s;&|<>()]+"
+    r"\.(?:py|js|jsx|ts|tsx|go|rs|java|kt|rb|php|sql)[\"']?)[ \t]*<<[ \t]*(['\"]?)(\w+)\1$",
+    re.MULTILINE,
+)
+_ATTRIBUTE = re.compile(
+    r"(?:(?:^[ \t]*(?![\w.]+$)|[(,\[]\s*(?:\w+=)?|[=+%&!?:][ \t]+|==|=>[ \t]*"
+    r"|(?<=\.key)[ \t]*[<>][ \t]+|\b(?:return|yield|if|elif|else|and|or|not|is|in|while"
+    r"|select|distinct|where|by|on|when|then|SELECT|DISTINCT|WHERE|AND|OR|BY|ON|WHEN|THEN)[ \t]+)"
+    r"(?=[A-Za-z_])|\w\([^()\n]*\))"
+    r"(?=[\w.]*\.(?:key|pem|p12|pfx|jks|keystore|env)\b)"
+    r"(?P<name>\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?!\w)"
+    r"(?=[ \t]*(?:;?$|[,)\]}:(\[]|[-+*/%&^<>!=]?=|[<>+?]|\|\|"
+    r"|(?:and|or|if|else|for|in|is|not|as|from|AS|FROM|DESC)\b))",
+    re.MULTILINE,
+)
+#: A shell that could be given the text, or a folder this cannot name.
+_UNFOLLOWED = re.compile(
+    r"(?<![\w.-])(?:(?:(?:[bcdksz]|fi)?a?sh|eval)\b|(?:source|\.)[ \t]+(?!\S+\.sh(?:[\s;&]|$)))"
+    r"|\b(?:HOME|TMPDIR|CDPATH)=|\b(?:pushd|popd|chdir)\b"
+)
+_ONE_CD = re.compile(
+    r"[ \t]+((?:~|\$HOME|\$TMPDIR)(?:/[\w./@%+-]*)?|[\w./@%+][\w./@%+-]*)[ \t]*(?:[;&\n]|$)"
+)
+
+
+#: A call that takes a path: what `open(conf.key)` reads is a file.
+_OPENS = re.compile(
+    r"\b(?:open|Path|readFile(?:Sync)?|ReadFile|File\.read|file_get_contents)\(\s*\Z"
+)
+
+
+def _without_attributes(command: str, cwd: Path | None) -> str:
+    """*command* with `x.key` spelled `x_key` where heredoc source reads an attribute."""
+    if cwd is None or not cwd.is_absolute():
+        return command  # no folder to look the names up in
+    shell, bodies, at = "", [], 0
+    for opened in _SOURCE_TEXT.finditer(command):
+        if opened.start() < at:
+            continue  # inside the text before it
+        end = f"{command}\n".find(f"\n{opened[2]}\n", opened.end())
+        if end < 0:
+            break
+        shell += command[at : opened.end()]
+        bodies.append((opened.end(), end))
+        at = end
+    shell = _dequoted(shell + command[at:])
+    moves = re.split(r"\bcd\b", shell)[1:]
+    folders = [cwd]
+    if moves:
+        into = _ONE_CD.match(moves[0])
+        if len(moves) > 1 or into is None or ".." in into[1]:
+            return command
+        folders.append(cwd / os.path.expanduser(os.path.expandvars(into[1])))
+    if not bodies or _UNFOLLOWED.search(shell):
+        return command
+    chars = list(command)
+    seen: dict[str, bool] = {}
+    for start, end in bodies:
+        if re.search(r"\b(?:cd|pushd|chdir|cwd)\b", command[start:end]):
+            return command
+        for found in _ATTRIBUTE.finditer(command, start, end):
+            name = found["name"]
+            if name not in seen:
+                seen[name] = any(os.path.exists(folder / name) for folder in folders)  # noqa: PTH110 — never raises
+            at = found.start("name")
+            if not seen[name] and not _OPENS.search(command[max(start, at - 40) : at]):
+                chars[slice(*found.span("name"))] = name.replace(".", "_")
+    return "".join(chars)
+
+
 _PIPE_TOKENS = frozenset({"|", "|&"})
 # A NEWLINE IS A STATEMENT SEPARATOR, and shlex does not think so by default:
 # it is whitespace, so `cmd1\ncmd2` came back as ONE statement with `cmd2` read
@@ -2281,8 +2356,9 @@ def evaluate(
     permission_mode: str,
     allow: list[re.Pattern[str]],
     problems: list[str] | None = None,
+    cwd: Path | None = None,
 ) -> dict | None:
-    """Return the hook verdict for *command*, or None to let it through."""
+    """Return the hook verdict for *command*, run in *cwd*, or None to let it through."""
     if any(p.search(command) for p in allow):
         return None
     # Computed once, not per rule: 20-odd rules over the same string.
@@ -2297,8 +2373,15 @@ def evaluate(
         # that matches ONLY inside a commit message or a grep pattern was
         # reading documentation, not an operation.
         if any(pattern.search(whole) and pattern.search(bare) for whole, bare in pairs):
+            # #1182: these rules also match SQL in code that a command writes to a file.
+            hint = (
+                "If the text is only meant to go into a file, write it with your "
+                "file-writing tool, if you have one, instead of a shell command. "
+                if label.startswith("SQL ")
+                else ""
+            )
             return _verdict(
-                f"prod_guard: '{label}' is a destructive operation. "
+                f"prod_guard: '{label}' is a destructive operation. {hint}"
                 "If this is intentional and safe, add a matching regex to "
                 "safety.allow in .agents/config.yaml, or run it yourself. "
                 "(Guardrail only — real protection is credential separation, "
@@ -2326,7 +2409,7 @@ def evaluate(
             permission_mode,
             problems,
         )
-    exposure = _exposes_secret(command)
+    exposure = _exposes_secret(_without_attributes(command, cwd))
     if exposure is not None:
         return _verdict(
             f"prod_guard: '{exposure}' — its contents would enter the transcript "
@@ -2363,7 +2446,7 @@ def main() -> int:
         for problem in problems:
             # Best-effort second channel. Not the primary one — see _verdict.
             print(f"prod_guard: {problem}", file=sys.stderr)
-        verdict = evaluate(command, mode, allow, problems)
+        verdict = evaluate(command, mode, allow, problems, root)
     except Exception:  # noqa: BLE001 — guardrail must never break the session
         verdict = None
 
