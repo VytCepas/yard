@@ -1761,31 +1761,13 @@ _READER_VERBS = frozenset(
 _SUBSTITUTION_BLANK = "_"
 
 
-def _leaf_commands(command: str) -> list[str]:
-    """Every simple command in *command*, including ones inside substitutions.
-
-    The outer text keeps its shape with substitutions blanked out, so an
-    exempt verb wrapping a read is judged on the read, not on the wrapper.
-    """
-    out: list[str] = []
-    pending = [command]
-    while pending and len(out) < 100:
-        chunk = pending.pop()
-        inner = [g for match in _SUBSTITUTION.finditer(chunk) for g in match.groups() if g]
-        if inner:
-            pending.extend(inner)
-            chunk = _SUBSTITUTION.sub(_SUBSTITUTION_BLANK, chunk)
-        out.extend(re.split(r"[;&|\n]+", chunk))
-    return out
-
-
 def _statements(command: str) -> list[list[str]]:
     """Split *command* into statements as token lists, pipelines kept intact.
 
-    `_leaf_commands` collapses `;`, `&` and `|` into one separator, which loses
-    the distinction that matters for the reader check: `a | b` shares a data path
-    and `a && b` does not. Substitutions are inlined the same way, so a read
-    hidden inside one is still judged.
+    Collapsing `;`, `&` and `|` into one separator would lose the distinction
+    that matters for the reader check: `a | b` shares a data path and `a && b`
+    does not. Substitutions are pulled out and judged as statements of their own,
+    so a read hidden inside one is still judged.
 
     TOKENS, NOT SUBSTRINGS, and this is the fourth defect in this one function
     that says why. Every previous cut split the raw string, so it could not tell

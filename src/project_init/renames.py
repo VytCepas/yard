@@ -87,7 +87,9 @@ TEMPLATE_RENAMES: tuple[tuple[str, str], ...] = (
     (".agents/docs/adr/adr-template.md", ".agents/docs/adr/template.md"),
     (".agents/docs/adr/adr-001-memory-stack.md", ".agents/docs/adr/memory-stack.md"),
     (".agents/docs/adr/adr-002-mcp-choices.md", ".agents/docs/adr/mcp-choices.md"),
-    (".agents/docs/adr", ".agents/docs/decisions"),
+    # One decision series (yard#1168): both older homes end where the scaffold starts it.
+    (".agents/docs/adr", "docs/decisions"),
+    (".agents/docs/decisions", "docs/decisions"),
     (".agents/skills/INDEX.md", ".agents/skills/index.md"),
     # The one template-owned rules file in memory/: the refreshed README links schema.md (yard#1162 #4).
     (".agents/memory/SCHEMA.md", ".agents/memory/schema.md"),

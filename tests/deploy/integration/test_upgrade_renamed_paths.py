@@ -158,7 +158,7 @@ def test_a_local_edit_moves_with_its_file(upgraded: tuple[Path, set[str]]) -> No
 
 def test_an_unmanaged_file_moves_with_its_directory(upgraded: tuple[Path, set[str]]) -> None:
     target, _had = upgraded
-    ours = target / ".agents/docs/decisions/our-decision.md"
+    ours = target / "docs/decisions/our-decision.md"
     assert ours.is_file(), "the team's own decision record stayed behind in docs/adr/"
     assert ours.read_text(encoding="utf-8") == _OUR_RECORD
 
@@ -179,7 +179,7 @@ _OLD_TOKEN = re.compile(
         for o, _n in sorted(RENAMED_LEAVES, key=lambda p: -len(p[0]))
         if o not in {Path(s).name for s in SHIMMED_OLD_PATHS}
     )
-    + r"|docs/adr/|skills/INDEX\.md|CODE_MAP\.md|NIST_RMF_CROSSWALK|AI_USAGE_POLICY"
+    + r"|docs/adr/|\.agents/docs/decisions/|skills/INDEX\.md|CODE_MAP\.md|NIST_RMF_CROSSWALK|AI_USAGE_POLICY"
     + r"|working-directory: infra|\"infra/\*\*\")(?![A-Za-z0-9_])"
 )
 # Never compared or touched by an upgrade, or not the project's own text.

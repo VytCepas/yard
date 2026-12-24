@@ -414,11 +414,6 @@ class TestGuardSteering:
 class TestPrereqWalk:
     """Validate prereqs_satisfied with monkeypatched check functions."""
 
-    def _force(self, dag, results: dict[str, tuple[bool, str]]):
-        """Replace each CHECKS[node] with a stub returning the given result."""
-        for node, value in results.items():
-            dag.CHECKS[node] = (lambda v=value: lambda: v)()
-
     def test_all_satisfied(self, dag, monkeypatch):
         stubs = dict.fromkeys(dag.GRAPH, (True, "ok"))
         for node, val in stubs.items():

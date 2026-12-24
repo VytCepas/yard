@@ -83,7 +83,7 @@ def test_scaffold_renders_no_banned_mcp_server(tmp_path: Path, language: str):
 def test_mcp_decision_record_states_the_position(tmp_path: Path):
     target = tmp_path / "p"
     assert main(_args(target)) == 0
-    adr = (target / ".agents" / "docs" / "decisions" / "mcp-choices.md").read_text()
+    adr = (target / "docs" / "decisions" / "mcp-choices.md").read_text()
     assert "No third-party MCP servers ship" in adr
     assert "context7" not in adr.lower()
 

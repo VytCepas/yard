@@ -144,7 +144,9 @@ class TestScaffoldGating:
         scaffold(
             target, memory_preset("core"), make_variables(python="true", want_docs=""), strict=True
         )
-        assert not (target / "docs").exists()
+        # No documentation pages. The decision records stay, as they did under .agents/ (PI-1168).
+        assert [p.name for p in (target / "docs").iterdir()] == ["decisions"]
+        assert not (target / "docs" / "decisions" / "0001-record-decisions.md").exists()
 
     def test_default_ships_docs_tree(self, tmp_path: Path):
         target = tmp_path / "p"
