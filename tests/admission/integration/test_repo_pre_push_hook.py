@@ -50,6 +50,14 @@ def _fake_just(bin_dir: Path, sandbox: Path, ran: Path, seen: Path) -> None:
         "exit 0\n"
     )
     stub.chmod(0o755)
+    # The machine's own gate-push must not answer for the test.
+    _fake_gate_push(bin_dir, seen.with_name("gate-push-saw"), answer=1)
+
+
+def _fake_gate_push(bin_dir: Path, saw: Path, answer: int) -> None:
+    stub = bin_dir / "gate-push"
+    stub.write_text(f'#!/bin/sh\n{{ echo "$*"; cat; }} > "{saw}"\nexit {answer}\n')
+    stub.chmod(0o755)
 
 
 def _snapshot(clone: Path) -> tuple[str, str, str]:
@@ -133,3 +141,24 @@ def test_pre_push_gate_cannot_reach_the_pushing_clone(
         if line.split("=", 1)[0] in _SCRUBBED
     ]
     assert leaked == []
+
+
+@pytest.mark.parametrize("answer", [0, 1])
+def test_a_pass_gate_push_recorded_skips_lint_and_no_pass_runs_it(
+    clone: Path, tmp_path: Path, answer: int
+) -> None:
+    """PI-1023: the hook never called gate-push, which then refuses to push at all."""
+    ran, saw = tmp_path / "ran", tmp_path / "gate-push-saw"
+    _fake_just(tmp_path / "bin", tmp_path / "sandbox", ran, tmp_path / "seen")
+    _fake_gate_push(tmp_path / "bin", saw, answer)
+    _git("config", "core.hooksPath", str(_HOOKS), cwd=clone)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+    _git("push", "-q", "origin", "fix/PI-1-x", cwd=tmp_path / "wt", env=env)
+
+    sha = _git("rev-parse", "fix/PI-1-x", cwd=clone).strip()
+    ref = "refs/heads/fix/PI-1-x"
+    remote = tmp_path / "remote.git"
+    assert saw.read_text() == f"check origin {remote}\n{ref} {sha} {ref} {'0' * 40}\n"
+    assert ran.exists() is (answer == 1)
+    # What gate-push binds a pass to beside the hook's own text.
+    assert "# gate-push: cmd just --show lint\n" in (_HOOKS / "pre-push").read_text()
