@@ -100,7 +100,6 @@ SYNCED: dict[str, str | tuple[str, object]] = {
     "scripts/create_issue.sh": "lifecycle/dot_agents/scripts/create-issue.sh",
     "scripts/start_issue.sh": "lifecycle/dot_agents/scripts/start-issue.sh",
     "scripts/setup_github.sh": "lifecycle/dot_agents/scripts/setup-github.sh",
-    "scripts/backfill_board_done.sh": "lifecycle/dot_agents/scripts/backfill-board-done.sh",
     # reconciled from DIVERGED (#708): the template's extras (gh hard-require,
     # gh_host.sh sourcing incl. the org-profile admin guard, _py.sh interpreter
     # resolution) strictly supersede the repo copy's wording tweaks; both

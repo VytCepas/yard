@@ -464,6 +464,8 @@ class _Word(NamedTuple):
     #: a plain word with a fixed name — a pattern cannot equal `echo` — and
     #: `_ends_analysis` refuses a command name that could glob into one.
     plain: bool
+    #: Offset of the word in the whole command.
+    start: int
 
 
 class _Simple(NamedTuple):
@@ -527,7 +529,7 @@ def _read_word(command: str, i: int) -> tuple[_Word, int] | None:
         else:
             plain = plain and ch != "$"
             i += 1
-    return _Word(command[start:i], tuple(quoted), plain), i
+    return _Word(command[start:i], tuple(quoted), plain, start), i
 
 
 def _lex(command: str) -> tuple[list[_Simple], list[tuple[int, int]]] | None:
@@ -713,6 +715,8 @@ def _message_regions(simple: _Simple) -> list[tuple[int, int]]:
     tokens = [word.text if word.plain or word.text.startswith("-") else "" for word in words]
     if not _takes_message(tokens, at):
         return []
+    if any(_head(word) in _EXEC_WRAPPERS for word in words[:at]) and _commit_opens_editor(simple):
+        return []
     attached = tuple(f"{flag}=" for flag in _MESSAGE_FLAGS)
     regions: list[tuple[int, int]] = []
     for k in range(at + 1, len(words)):
@@ -723,6 +727,97 @@ def _message_regions(simple: _Simple) -> list[tuple[int, int]]:
         elif word.text.startswith(attached):
             regions.extend(word.quoted)
     return regions
+
+
+#: `git commit -e`, alone, anywhere in a cluster (`-qe`, `-ea`) or as `--edit` and its
+#: abbreviations. The letters before `e` are the ones that take no value.
+_COMMIT_EDIT = re.compile(r"-[ainopqsvz]*e.*|--e(?:d(?:it?)?)?", re.DOTALL)
+
+
+def _commit_opens_editor(simple: _Simple) -> bool:
+    """True when *simple* is a `git commit` that opens an editor on its message.
+
+    `GIT_EDITOR=sh` and `-c core.editor=sh` RAN the message only with `-e`: `-m`
+    alone opened no editor, so naming one is not enough to ask (#1058).
+    """
+    at = _git_args(simple, "commit")
+    if at is None:
+        return False
+    message = False
+    for word in simple.words[at:]:
+        if message:  # the text itself, whatever it looks like
+            message = False
+            continue
+        text = _dequoted(word.text)
+        if text == "--":
+            return False
+        if _COMMIT_EDIT.fullmatch(text):
+            return True
+        message = text in _MESSAGE_FLAGS
+    return False
+
+
+def _unquoted(word: _Word, command: str, marks: str = "'\"$") -> str:
+    """*word* without its quoted regions that open with one of *marks*."""
+    text, at = "", word.start
+    for start, end in word.quoted:
+        if command[start] in marks:
+            text += command[at:start]
+            at = end
+    return text + command[at : word.start + len(word.text)]
+
+
+def _escaped_space_regions(words: list[_Word], command: str) -> list[tuple[int, int]]:
+    """The words an escaped space joins: `terraform\\ destroy` is one pattern,
+    exactly as `'terraform destroy'` is (#1058)."""
+    return [
+        (word.start, word.start + len(word.text))
+        for word in words
+        if re.search(r"\\[ \t]", _unquoted(word, command))
+    ]
+
+
+_LAST_ARGUMENT = re.compile(r"\$(?:_(?![A-Za-z0-9_])|\{_\})")
+#: Statements that left `$_` as it was when run, or that are not certain to set it.
+_KEEPS_LAST_ARGUMENT = frozenset({"", "[[", "!", "time"})
+
+
+def _may_vanish(word: _Word) -> bool:
+    """True when *word* can expand to no word at all: `$EMPTY`, `$(true)`, `"$@"`."""
+    if word.quoted:
+        return "@" in word.text
+    return bool(re.search(r"[$`*?\[]", word.text))
+
+
+def _before_last_argument(args: list[_Word]) -> list[_Word]:
+    """*args* without every word that can be the last one once they are expanded."""
+    kept = list(args)
+    while kept and _may_vanish(kept.pop()):
+        pass
+    return kept
+
+
+def _last_argument_read(simples: list[_Simple], k: int, command: str) -> bool:
+    """True when a statement after *k* reads `$_` while it still holds *k*'s last word.
+
+    `command echo "…"; sh -c "$_"` RAN the text. The next foreground command
+    replaces `$_`, so `mkdir d && cd "$_"` reads something else (#1058). After `&&`
+    it counts only next to *k* itself: behind `[[ … ]]` it may never have run.
+    """
+    for i in range(k + 1, len(simples)):
+        later = simples[i]
+        for word in [*later.words, *(target for _io, _op, target in later.redirects)]:
+            # Single quotes and `$'…'` expand nothing, and neither does `\$`.
+            live = re.sub(r"\\.", "", _unquoted(word, command, "'$"), flags=re.DOTALL)
+            if _LAST_ARGUMENT.search(live):
+                return True
+        if (
+            (simples[i - 1].then in (";", "\n") or (simples[i - 1].then == "&&" and i == k + 1))
+            and later.then not in ("|", "|&", "&")
+            and _command_name(later) not in _KEEPS_LAST_ARGUMENT
+        ):
+            return False
+    return False
 
 
 # Operators that would start, pipe or substitute a command if `#` were a word.
@@ -750,20 +845,29 @@ def _prose_spans(command: str) -> list[tuple[int, int]]:
     # #1063 review: `#` is a plain word under bash `interactive_comments` off or
     # zsh's `histchars`, so a comment holding a separator stays in the views.
     spans = [c for c in comments if not _COMMENT_CAN_RUN.search(command, *c)]
-    for simple in simples:
+    for k, simple in enumerate(simples):
         if not simple.words or _flows_onward(simple):
             continue
         at = _peel(simple.words)
         head = "" if at is None else _head(simple.words[at])
         args = [] if at is None else simple.words[at + 1 :]
-        grep_args = _git_grep_args(simple)
+        grep_args = _git_args(simple, "grep")
         if head in _PROSE_HEADS or head in _PROSE_PATTERN_TOOLS:
             if head == "printf" and any(_dequote(word.text).startswith("-v") for word in args):
                 # `printf -v c "…"; $c` RAN in bash: the text became a command
                 # through the variable, and no verb was left anywhere to see.
                 # Dequoted, because `printf '-v' c "…"` assigns too (#1043).
                 continue
+            # #1058: behind a prefix, `printf $'-v'` assigns too, and `$_` hands
+            # echo's last word on. Without a prefix both were always silent and
+            # stay so by decision.
+            if at and head == "printf" and args and _dequoted(args[0].text).startswith("-v"):
+                continue
+            if at and head == "echo" and _last_argument_read(simples, k, command):
+                args = _before_last_argument(args)
             regions = [region for word in args for region in word.quoted]
+            if head in _PROSE_PATTERN_TOOLS:
+                regions += _escaped_space_regions(args, command)
         elif grep_args is not None:
             # #1039: `git grep <pattern>` searches its argument like `grep`, so a
             # quoted pattern naming a destructive verb is prose, not the verb —
@@ -771,7 +875,9 @@ def _prose_spans(command: str) -> list[tuple[int, int]]:
             # executes its own quoted arguments; the one exec path,
             # `-O`/`--open-files-in-pager`, is caught by `_git_grep_runs_pager`
             # whether its value is blanked or not.
-            regions = [region for word in simple.words[grep_args:] for region in word.quoted]
+            args = simple.words[grep_args:]
+            regions = [region for word in args for region in word.quoted]
+            regions += _escaped_space_regions(args, command)
         else:
             regions = _message_regions(simple)
         spans.extend(
@@ -954,10 +1060,10 @@ def _peel(words: list[_Word], *, bare_path_ok: bool = False) -> int | None:
     return i if i < len(words) else None
 
 
-def _git_grep_args(simple: _Simple) -> int | None:
-    """Index of the first argument `git grep` itself takes in *simple*, or None.
+def _git_args(simple: _Simple, subcommand: str) -> int | None:
+    """Index of the first argument `git <subcommand>` itself takes in *simple*, or None.
 
-    Past `_peel` and git's global options. Only the words from here on are
+    Past `_peel` and git's global options. Only a grep's words from here on are
     prose: `git -c core.fsmonitor='…' grep` and a GIT_CONFIG_* prefix RAN their
     value, and with a PATH prefix a planted ./git ran the pattern (#1043).
     """
@@ -975,7 +1081,7 @@ def _git_grep_args(simple: _Simple) -> int | None:
             i += 1
             continue
         break
-    return i + 1 if i < len(words) and words[i].text == "grep" else None
+    return i + 1 if i < len(words) and words[i].text == subcommand else None
 
 
 def _git_grep_runs_pager(after_git: list[str]) -> str | None:

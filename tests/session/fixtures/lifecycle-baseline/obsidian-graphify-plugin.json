@@ -29,7 +29,7 @@
   ".agents/project-init.md": "99bb9fd6c145092d1c7917ed302b6a7dcf7d8eb05dc57618f6a95b4af15e0b0a",
   ".agents/rules/go.md": "4a9079fb1f7fd6945a1833513e2effe11d07e7ec7b6a17fbca89b679f59b3d88",
   ".agents/rules/graphify.md": "5fc27524ffd876aa6fea68ecc72f1e4678d64468b7226e2bcae0b6f0e40a6ac6",
-  ".agents/rules/hooks.md": "66dccf3dc91b871b367574c958d65a07a1e87ccf3ddccb610afa89335fa6afc9",
+  ".agents/rules/hooks.md": "fcc96e7eab5d632f4af6b7467f8a0be2aaa7e609784af1bae0bffeb4345449c1",
   ".agents/rules/node.md": "423253cfb67d53330ec2da2b6bbfb90e45b5c48113d29f09fcfa65a249a55cca",
   ".agents/rules/python.md": "8746afb3b5712a43909858c46d339f58153e4ff26c824c36115f6ac39689237f",
   ".agents/rules/rust.md": "f6b0fe59613e22243fb5a28eb3de56f7a596b1d1b82dbc8f9348a6029d15812c",

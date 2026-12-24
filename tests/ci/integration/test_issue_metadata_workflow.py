@@ -315,24 +315,9 @@ class TestIssueMetadataScaffold:
         assert reachable.returncode == 0, reachable.stdout + reachable.stderr
         assert "REACHED project PVT_1" in reachable.stdout
 
-    def test_board_backfill_script_created(self):
-        """The one-time backfill script ships with the lifecycle overlay, is
-        executable, paginates past the 100-item board cap, and only touches
-        CLOSED cards not already at the target status."""
-        script = self.target / ".agents" / "scripts" / "backfill-board-done.sh"
-        assert script.is_file()
-        assert os.access(script, os.X_OK), "backfill script must be executable"
-        content = script.read_text()
-        # Paginates (the board can exceed the 100-item GraphQL cap).
-        assert "hasNextPage" in content
-        assert "endCursor" in content
-        assert "after: $after" in content
-        # Only closed, not-already-done cards are moved.
-        assert 'state") != "CLOSED"' in content
-        assert "updateProjectV2ItemFieldValue" in content
-        # Safe preview mode and board-number SSOT.
-        assert "--dry-run" in content
-        assert "github_project_number" in content
+    def test_board_backfill_script_is_not_shipped(self):
+        """PI-1023: the one-time backfill had no caller and is retired."""
+        assert not (self.target / ".agents" / "scripts" / "backfill-board-done.sh").exists()
 
     def test_validate_pr_checks_issue_readiness(self):
         content = (self.target / ".github" / "workflows" / "validate-pr.yml").read_text()
