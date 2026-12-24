@@ -20,7 +20,7 @@ INSTALL_DIR="${PROJECT_INIT_HOME:-$HOME/.local/share/project-init}"
 # It must NOT be swept along by any .claude → .agents rename — that regression
 # shipped in PI-606/#620 and left every fresh install with a /project-init
 # command Claude Code never loaded (PI-877). Same resolution as
-# tools/benchmark/harness.py, which was bitten by this first (PI-802).
+# claude_config_dir() in src/project_init/doctor.py.
 CLAUDE_CONFIG_DIR_RESOLVED="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 COMMANDS_DIR="$CLAUDE_CONFIG_DIR_RESOLVED/commands"
 # Pin a version with PROJECT_INIT_REF=vX.Y.Z, or track the development head

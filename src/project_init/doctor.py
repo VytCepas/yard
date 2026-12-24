@@ -256,8 +256,7 @@ def check_referenced_scripts_executable(target: Path, settings: dict[str, Any]) 
 def claude_config_dir() -> Path:
     """Claude Code's config directory: ``$CLAUDE_CONFIG_DIR`` if set, else ``~/.claude``.
 
-    The same resolution rule as ``install.sh`` and ``tools/benchmark/harness.py``
-    (PI-877). Never hard-code a home path here: anyone who relocates their
+    The same resolution rule as ``install.sh`` (PI-877). Never hard-code a home path here: anyone who relocates their
     config dir would have doctor inspect a registry Claude Code does not use,
     and the check would report on the wrong machine state.
     """

@@ -6,6 +6,12 @@ status: unreviewed
 
 # Measurement methodology — is the scaffold worth it?
 
+> **The code is gone, the method stays (#1175).** `tools/benchmark/` was removed on
+> 2026-12-24. A benchmark kept outside this repo now asks the same question: the same
+> task with and without a scaffold, with more and harder tasks, hidden tests and the
+> `noop` probe. The old harness is in the git history, last at commit `732c7b62`. Read
+> what follows as the record of how it measured; the paths in it no longer exist.
+
 The Definition-of-Ready gate for epic
 [#269](https://github.com/VytCepas/project-init/issues/269). It fixes *what* we
 measure, *on what tasks*, *how*, and *what "accuracy" means* — before any harness
@@ -20,7 +26,7 @@ it bought (cost–accuracy Pareto framing).
 **Hard constraint (CLAUDE.md / ADR-001).** The scaffolder never calls an LLM, and
 neither does the measurement tooling. The harness *orchestrates* agent runs (which
 are LLMs), but the harness code itself scores with `pytest` and prices with a
-static table — **no LLM judge**. All measurement lives in `tools/benchmark/` (dev
+static table — **no LLM judge**. All measurement lived in `tools/benchmark/` (dev
 tooling; not pytest-collected, not part of the scaffold runtime).
 
 ## Tooling decision: build small, adopt nothing
@@ -154,7 +160,7 @@ strictly exceeds every cheaper one. Bare is the origin baseline; `obsidian-only`
 and `obsidian-graphify` (the two real presets) are compared against it to show
 whether the heavier preset is still on the frontier.
 
-## Layout
+## Layout (until #1175)
 
 | Artifact | Location |
 |---|---|
