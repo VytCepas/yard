@@ -128,7 +128,7 @@ class TestGitleaksPreCommitHook:
 
     def test_hook_scans_staged_changes(self):
         content = self.hook.read_text()
-        assert "gitleaks git --pre-commit --staged" in content
+        assert 'exec "$_gitleaks" git --pre-commit --staged' in content
 
     def test_fails_closed_when_gitleaks_missing(self, tmp_path: Path):
         """Without gitleaks the commit is refused: CI only sees it after the push."""
@@ -172,7 +172,7 @@ class TestGitleaksPreCommitHook:
         result = _run_hook(self.hook, env=env)
         assert result.returncode == 1, "findings exit code must abort the commit"
         assert log.exists(), "hook exited without invoking gitleaks; stderr:\n" + result.stderr
-        assert "--staged" in log.read_text()
+        assert log.read_text().startswith("git --pre-commit --staged --redact ")
 
 
 class TestPrePushLifecycleGate:
