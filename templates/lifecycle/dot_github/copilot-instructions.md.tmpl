@@ -23,4 +23,4 @@ Canonical agent rules: [AGENTS.md](../AGENTS.md) | Workflow: [.agents/project-in
 - No secrets in code — use `os.environ` or `.env` (gitignored)
 {{#if lint_command}}- `just lint` must pass before closing a task (`just --list` shows all recipes)
 {{/if}}- Prefer deterministic bash/python over LLM calls for hooks and scripts
-- Permanent decisions → `.agents/docs/decisions/`{{#if obsidian}}; exploratory notes → `.agents/vault/`{{/if obsidian}}{{#if memory}}; reusable facts → `.agents/memory/`{{/if memory}}
+- Permanent decisions → `docs/decisions/`{{#if obsidian}}; exploratory notes → `.agents/vault/`{{/if obsidian}}{{#if memory}}; reusable facts → `.agents/memory/`{{/if memory}}

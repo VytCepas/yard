@@ -170,23 +170,23 @@ class TestPluginModeHookDocs:
 
 
 class TestAdrPathCanonical:
-    """#462 F4: ADRs live in .agents/docs/decisions/ (where the add-decision-record skill writes and
-    the scaffold creates them). The invariant is that every markdown link to an
-    ADR path resolves: CLAUDE.md sits at repo root, while project-init.md lives in
-    .agents/, so its link *href* must be document-relative (`docs/decisions/`) even
-    though the displayed path is the absolute `.agents/docs/decisions/`. A naive
-    .agents/-prefixed href resolves to the non-existent .agents/.agents/docs/decisions/."""
+    """#462 F4: ADRs live in docs/decisions/ (where the add-decision-record skill writes and
+    the scaffold creates them; one series since yard#1168). The invariant is that every
+    markdown link to an ADR path resolves: CLAUDE.md sits at repo root, while
+    project-init.md lives in .agents/, so its link *href* must be document-relative
+    (`../docs/decisions/`) even though the displayed path is `docs/decisions/`."""
 
     _FILES = (
         "CLAUDE.md",
         ".agents/project-init.md",
         ".agents/docs/README.md",
         ".agents/docs/guides/using-memory.md",
-        ".agents/docs/decisions/memory-stack.md",
+        "docs/decisions/memory-stack.md",
     )
 
     def test_canonical_adr_dir_exists(self, target: Path):
-        assert (target / ".agents" / "docs" / "decisions").is_dir(), "canonical ADR dir missing"
+        assert (target / "docs" / "decisions").is_dir(), "canonical ADR dir missing"
+        assert not (target / ".agents/docs/decisions").exists(), "a second ADR dir"
 
     def test_no_doubled_claude_prefix(self, target: Path):
         for rel in self._FILES:
@@ -210,7 +210,7 @@ class TestAdrPathCanonical:
 
     def test_root_claude_md_names_canonical_adr_path(self, target: Path):
         # CLAUDE.md is at repo root; its plain-text ADR ref must be root-correct.
-        assert ".agents/docs/decisions/" in (target / "CLAUDE.md").read_text()
+        assert "`docs/decisions/`" in (target / "CLAUDE.md").read_text()
 
 
 class TestGithubWorkflowProductionBoundary:

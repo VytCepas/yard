@@ -39,6 +39,12 @@ def test_the_seed_decision_yields_to_a_repos_own_number_one(tmp_path: Path) -> N
     assert _record(tmp_path).strip() == ""
 
 
+def test_the_precedence_rule_names_the_older_config_key() -> None:
+    text = _render((_BASE / "AGENTS.md.tmpl").read_text(), make_variables())
+    line = next(ln for ln in text.splitlines() if "`scope: project`" in ln)
+    assert "`context: repo`" in line
+
+
 @pytest.mark.parametrize("flags", [{"memory": "true", "obsidian": "true", "lifecycle": "true"}])
 def test_project_init_links_resolve_from_both_trees(flags: dict[str, str]) -> None:
     text = _render((_BASE / "dot_agents/project-init.md.tmpl").read_text(), make_variables(**flags))

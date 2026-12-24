@@ -46,7 +46,6 @@ class Summary:
     mean_cost_usd: float | None
     mean_total_tokens: float | None
     wall_clock_p50: float | None
-    wall_clock_p99: float | None
     pass_rate: float | None  # mean success over *scored* runs (noop excluded)
     first_try_rate: float | None
     mean_rework: float | None
@@ -79,7 +78,6 @@ def aggregate(records: list[RunRecord]) -> dict[str, Summary]:
             mean_cost_usd=_mean([r.cost_usd for r in recs if r.cost_usd is not None]),
             mean_total_tokens=_mean([float(r.total_tokens) for r in recs]),
             wall_clock_p50=lat["p50"],
-            wall_clock_p99=lat["p99"],
             pass_rate=_rate(scored),  # _rate returns None on empty
             first_try_rate=_rate(first_tries),
             mean_rework=_mean(
