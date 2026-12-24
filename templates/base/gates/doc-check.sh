@@ -36,20 +36,29 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/doc-check.XXXXXX")
 trap 'rm -rf "$T"' EXIT INT TERM HUP
 # doc-shape reads generated-by headers with `git grep`, which sees only the index: a file not added yet would
 # read as headerless, and a baseline seeded that way goes stale at `git add` (PI-1183). So it judges a
-# throwaway copy of the index that also lists the untracked files; the real index is left alone.
+# throwaway copy of the index that also lists the untracked files; the real index is left alone. Only where the
+# root is the repository's top level: elsewhere doc-shape reads the files themselves.
 shape() (
-  if git -C "$ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  if [ "$(git -C "$ROOT" rev-parse --show-toplevel 2> /dev/null)" = "$(cd "$ROOT" && pwd -P)" ]; then
     index=$(cd "$ROOT" && git rev-parse --git-path index) || exit 3
     (cd "$ROOT" && { [ ! -f "$index" ] || cp "$index" "$T/index"; }) || exit 3
     GIT_INDEX_FILE="$T/index"; export GIT_INDEX_FILE
-    git -C "$ROOT" add --intent-to-add --all -- . > /dev/null 2>&1 || exit 3
+    git -C "$ROOT" add --intent-to-add --all -- . > /dev/null || exit 3
   fi
   sh "$V/doc-shape.sh" --root "$ROOT" --registry "$V/registry" "$@"
 )
 
+unchecked() {
+  printf 'doc-check: UNCHECKED, doc-shape exited %s\n' "$1" >&2
+  exit 3
+}
+
 rc=0
 if [ "$MODE" = strict ]; then
-  shape --strict || rc=1
+  src=0
+  shape --strict || src=$?
+  [ "$src" -le 1 ] || unchecked "$src"
+  rc=$src
   if [ -f "$ROOT/contracts/fresh-checks.tsv" ]; then
     sh "$V/doc-fresh-verify.sh" --root "$ROOT" || rc=1
   fi
@@ -60,8 +69,7 @@ src=0
 shape --format findings > "$T/out" 2> "$T/err" || src=$?
 if [ "$src" -gt 1 ]; then
   cat "$T/err" >&2
-  printf 'doc-check: UNCHECKED, doc-shape exited %s\n' "$src" >&2
-  exit 3
+  unchecked "$src"
 fi
 # One `id TAB path` per finding; the A/V column is the control's mode, which may change without the finding changing.
 awk -F'\t' 'NF >= 3 { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"

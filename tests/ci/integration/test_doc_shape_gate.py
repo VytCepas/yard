@@ -12,6 +12,7 @@ run through ``gates/doc-check.sh``. These tests run the real scripts on a real s
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -259,13 +260,36 @@ class TestUntrackedTree:
 
     def test_git_init_after_the_scaffold_is_green_before_git_add(self, repo: Path):
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+        index = repo / ".git" / "index"
+        before = index.read_bytes()
         result = _gate(repo)
         assert result.returncode == 0, result.stdout + result.stderr
-        status = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=True,
+        assert index.read_bytes() == before, "the gate wrote to the real index"
+
+    def test_a_project_an_enclosing_repository_ignores_is_still_judged(
+        self, repo: Path, tmp_path: Path
+    ):
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        (tmp_path / ".gitignore").write_text(f"{repo.name}/\n")
+        result = _gate(repo)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("args", [(), ("--strict",)], ids=["ratchet", "strict"])
+    def test_a_failing_git_add_is_unchecked_and_says_why(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
+    ):
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        shim = tmp_path / "bin" / "git"
+        shim.parent.mkdir()
+        shim.write_text(
+            "#!/bin/sh\n"
+            'case " $* " in *" add "*) echo "fatal: add refused by the test" >&2; exit 128 ;; esac\n'
+            f'exec {shutil.which("git")} "$@"\n'
         )
-        assert status.stdout == "", "the gate must not stage anything"
+        shim.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
+        result = _gate(repo, *args)
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "fatal: add refused by the test" in result.stderr
+        assert "doc-check: UNCHECKED" in result.stderr
