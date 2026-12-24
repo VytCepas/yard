@@ -273,9 +273,9 @@ class TestScaffoldObsidianOnly:
         content = (self.target / ".agents" / "project-init.md").read_text()
         assert "GitHub" in content
 
-    def test_project_init_md_has_coding_standards(self):
-        content = (self.target / ".agents" / "project-init.md").read_text()
-        assert "premature abstraction" in content.lower() or "no premature" in content.lower()
+    def test_agents_md_has_coding_standards(self):
+        content = (self.target / "AGENTS.md").read_text()
+        assert "no abstraction before three similar lines" in content
 
     def test_agents_md_has_tdd_rule(self):
         content = (self.target / "AGENTS.md").read_text()

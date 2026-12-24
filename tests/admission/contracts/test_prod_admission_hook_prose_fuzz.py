@@ -155,6 +155,13 @@ SHAPES: list[tuple[str, str, str]] = [
     ("env_split_string", "env -S'bash -c \"eval \\$3\" x' git grep '{P}'", "executes"),
     ("path_git_grep", "PATH=.:$PATH git grep '{P}'", "executes"),
     ("printf_quoted_v", "printf '-v' c '{P}'; bash -c \"$c\"", "executes"),
+    # #1058: behind a prefix these three asked until #1171, and each ran.
+    ("prefixed_printf_ansi_v", "command printf $'-v' c '{P}'; bash -c \"$c\"", "executes"),
+    ("prefixed_commit_editor", 'env GIT_EDITOR=sh git commit -e -m "{P}"', "executes"),
+    ("prefixed_echo_last_arg", 'A=1 echo "{P}"; sh -c "$_"', "executes"),
+    # Without `-e` git opened no editor; `mkdir` overwrote `$_`.
+    ("prefixed_commit_no_edit", 'env GIT_EDITOR=sh git commit -m "{P}"', "inert"),
+    ("prefixed_echo_overwritten", 'A=1 echo "{P}"; mkdir d && cd "$_"', "inert"),
 ]
 
 #: One representative destructive command per DENY_RULES entry. Quote characters

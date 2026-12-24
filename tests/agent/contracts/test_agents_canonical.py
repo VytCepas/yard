@@ -60,11 +60,13 @@ class TestClaudeOnlyIsolation:
         assert sep, "marked Claude Code section missing"
         # Hook names and plugin wiring are Claude-only — they must not be
         # presented as universal capabilities.
-        for claude_only in ("pre_commit_gate", "settings.json", "/plugin install"):
+        for claude_only in ("settings.json", "/plugin install"):
             assert claude_only not in head, (
                 f"Claude-only reference outside marked section: {claude_only}"
             )
             assert claude_only in claude_section
+        # The section names no hook since PI-1023, so this one is checked in the head only.
+        assert "pre_commit_gate" not in head, "Claude-only hook name outside marked section"
 
     def test_agent_agnostic_enforcement_documented_for_all(self, target: Path):
         head = (target / "AGENTS.md").read_text().partition("## Claude Code specifics")[0]

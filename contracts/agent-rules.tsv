@@ -14,6 +14,8 @@ start-generated-wiring	do not hand-edit it	none	-	no drift check in a scaffold; 
 skills-load	load only the one that matches	none	-	choice of skill is not observable from the repo
 precedence	**Precedence**	none	-	an instruction about which text wins; nothing deterministic to check
 verify-premise	**Verify the premise	none	-	judgment; review is the only reader
+code-style	**Code**	none	-	judgment; review is the only reader
+test-first	**Test first**	none	-	test order and shape are not judged by any check
 test-can-fail-exit-codes	**A test that cannot fail	block	templates/base/dot_agents/scripts/check-test-contract.py.tmpl	Python only (exit codes, discovery); node, go, rust have no tool in the scaffold
 test-can-fail-mutation	**A test that cannot fail	warn	templates/base/dot_github/workflows/ci.yml.tmpl	nightly mutation run, Python only, outside ci-gate
 reuse-before-write	**Reuse before you write**	block	templates/lifecycle/dot_github/workflows/validate-pr.yml.tmpl	the PR body must carry a Reuse line; lifecycle on; judges that it was recorded
