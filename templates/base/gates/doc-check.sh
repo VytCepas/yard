@@ -32,19 +32,32 @@ case "${1:-}" in
   *) printf 'usage: sh gates/doc-check.sh [--seed|--strict]\n' >&2; exit 2 ;;
 esac
 
+T=$(mktemp -d "${TMPDIR:-/tmp}/doc-check.XXXXXX")
+trap 'rm -rf "$T"' EXIT INT TERM HUP
+# doc-shape reads generated-by headers with `git grep`, which sees only the index: a file not added yet would
+# read as headerless, and a baseline seeded that way goes stale at `git add` (PI-1183). So it judges a
+# throwaway copy of the index that also lists the untracked files; the real index is left alone.
+shape() (
+  if git -C "$ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    index=$(cd "$ROOT" && git rev-parse --git-path index) || exit 3
+    (cd "$ROOT" && { [ ! -f "$index" ] || cp "$index" "$T/index"; }) || exit 3
+    GIT_INDEX_FILE="$T/index"; export GIT_INDEX_FILE
+    git -C "$ROOT" add --intent-to-add --all -- . > /dev/null 2>&1 || exit 3
+  fi
+  sh "$V/doc-shape.sh" --root "$ROOT" --registry "$V/registry" "$@"
+)
+
 rc=0
 if [ "$MODE" = strict ]; then
-  sh "$V/doc-shape.sh" --root "$ROOT" --registry "$V/registry" --strict || rc=1
+  shape --strict || rc=1
   if [ -f "$ROOT/contracts/fresh-checks.tsv" ]; then
     sh "$V/doc-fresh-verify.sh" --root "$ROOT" || rc=1
   fi
   exit "$rc"
 fi
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/doc-check.XXXXXX")
-trap 'rm -rf "$T"' EXIT INT TERM HUP
 src=0
-sh "$V/doc-shape.sh" --root "$ROOT" --registry "$V/registry" --format findings > "$T/out" 2> "$T/err" || src=$?
+shape --format findings > "$T/out" 2> "$T/err" || src=$?
 if [ "$src" -gt 1 ]; then
   cat "$T/err" >&2
   printf 'doc-check: UNCHECKED, doc-shape exited %s\n' "$src" >&2

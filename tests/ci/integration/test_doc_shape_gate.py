@@ -240,3 +240,32 @@ class TestRatchet:
         (repo / "gates/doc.baseline").unlink()
         r = _gate(repo)
         assert r.returncode == 1 and "no baseline" in r.stderr
+
+
+class TestUntrackedTree:
+    """PI-1183: the judge reads headers with `git grep`, so the gate must see what is not added yet."""
+
+    def test_a_scaffold_into_a_repository_stays_green_after_git_add(self, tmp_path: Path):
+        target = tmp_path / "repo"
+        target.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+        argv = [str(target), "--non-interactive", "--preset", "core", "--language", "python"]
+        assert main([*argv, "--name", "pre-init", "--description", "pre init"]) == 0
+        before = _gate(target)
+        assert before.returncode == 0, before.stdout + before.stderr
+        subprocess.run(["git", "add", "-A"], cwd=target, check=True)
+        after = _gate(target)
+        assert after.returncode == 0, after.stdout + after.stderr
+
+    def test_git_init_after_the_scaffold_is_green_before_git_add(self, repo: Path):
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        result = _gate(repo)
+        assert result.returncode == 0, result.stdout + result.stderr
+        status = subprocess.run(
+            ["git", "diff", "--cached", "--name-only"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert status.stdout == "", "the gate must not stage anything"
