@@ -648,6 +648,8 @@ class _Callers:
         would turn into a conflict.
         """
         preserve = read_preserve_globs(self.target)
+        # Apply has renamed these entries by now; a dry run has not.
+        preserve += [rename_mentions(glob) for glob in preserve]
         root = self.target.resolve()
         base = _current_base(self.target)
         keep = functools.partial(self._decide, edit=False)

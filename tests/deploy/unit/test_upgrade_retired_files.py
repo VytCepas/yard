@@ -53,3 +53,13 @@ def test_an_owner_s_file_is_left_alone(tmp_path: Path, text: str, config: str) -
     callers.scan("write")
     assert (callers.target / _REL).read_text(encoding="utf-8") == text
     assert read_base(callers.target)[_REL] == _SHIPPED
+
+
+def test_a_dry_run_honours_a_preserve_entry_that_still_has_the_old_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Apply renames the entry before it scans; a dry run must not promise a rewrite apply skips."""
+    old = _REL.replace("backfill-board-done", "backfill_board_done")
+    callers = _project(tmp_path, _SHIPPED, f'preserve: ["{old}"]\n')
+    callers.scan("preview")
+    assert "would rewrite" not in capsys.readouterr().out
