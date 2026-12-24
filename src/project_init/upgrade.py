@@ -2117,7 +2117,9 @@ def compute_drift(  # noqa: C901, PLR0913 — one branch per drift outcome
             continue  # seeded once, then the owner's (never drift against the pristine render)
         new_bytes = (staging / rel).read_bytes()
         if not dest.exists():
-            gone = rel.as_posix() in recorded_paths and not {"deleted", rel.as_posix()} & restore
+            gone = rel.as_posix() in recorded_paths and not {"deleted", rel.as_posix()} & (
+                restore or set()
+            )
             (report.deleted if gone else report.new).append(rel)
             continue
         if dest.is_dir():
