@@ -97,7 +97,7 @@ negligible DRY gain. Revisit if per-job setup grows.
 
 ## Agent rules and what holds them
 
-[`contracts/agent-rules.tsv`](../../contracts/agent-rules.tsv) has one row per rule in
+[`contracts/agent-rules.tsv`](https://github.com/VytCepas/yard/blob/main/contracts/agent-rules.tsv) has one row per rule in
 `templates/base/AGENTS.md.tmpl`: the files that hold it and `block`, `warn` or `none` with the
 reason. `tests/policy/contracts/test_agent_rules_table.py` keeps it true.
 
