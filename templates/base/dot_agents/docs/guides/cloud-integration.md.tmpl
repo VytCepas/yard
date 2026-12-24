@@ -13,13 +13,17 @@ the two.
 
 Set these as **repo (or environment) variables/secrets** — the landing zone /
 your cloud setup provides the values. The deploy (`deploy.yml`) and infra
-(`infrastructure.yml`) workflows read them in their OIDC auth step (marked `# TODO` there).
+(`infrastructure.yml`) workflows read them in their OIDC login step. A Cloud Run
+target ships that step (Workload Identity Federation, no key file); for another
+cloud, add it where the workflow says so.
 
 **GCP (workload identity federation):**
 | Name | Kind | Meaning |
 |------|------|---------|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | variable | full WIF provider resource name |
-| `GCP_SERVICE_ACCOUNT` | variable | service account email the workflow impersonates |
+| `GCP_SERVICE_ACCOUNT` | environment variable | service account `deploy.yml` impersonates |
+| `GCP_PLAN_SERVICE_ACCOUNT` | variable | read-only account for `tofu plan` |
+| `GCP_APPLY_SERVICE_ACCOUNT` | variable | account for `tofu apply`, never the plan one |
 | `GCP_PROJECT_ID` | variable | target project |
 | `GCP_REGION` | variable | deploy region (e.g. Cloud Run) |
 
@@ -38,9 +42,37 @@ your cloud setup provides the values. The deploy (`deploy.yml`) and infra
    workflow deploys — and *no* standing credentials handed to the repo.
 3. The variable values above.
 
+Keep plan and apply apart **in the trust conditions**, not only in the workflow: a
+pull request can edit the workflow that runs on it. Allow the apply account only
+for subject `repo:<owner>/<repo>:environment:infra-apply` (and restrict that
+environment to the default branch), the deploy account for the `staging` and
+`production` environments, and give the plan account read access only.
+
+Set `GCP_SERVICE_ACCOUNT` on each environment (Settings → Environments), not on the
+repository, with a different account for `staging` and `production`: one shared
+account lets a staging run change production.
+
+**Anyone who can open a pull request from a branch of this repository can use the
+plan account** and read all it can read, including state and any secrets in it.
+Grant it nothing you would not show every such person.
+
 > Shipped for OIDC-backed targets (Cloud Run, cloud IaC). Other targets — `fly`
 > (API token), `k8s`/`custom` (auth varies) — can reuse this same contract if they
 > authenticate to a cloud via OIDC.
+
+## Secret Manager, at fixed versions
+
+Application secrets live in Secret Manager, not in GitHub. Name a **version
+number** when you deploy, never `:latest`: a new value then ships only through a
+reviewed change, and a rollback brings the old value back with the old image.
+
+```bash
+gcloud run deploy <service> --image "$IMAGE" --region <region> \
+  --set-secrets=DATABASE_URL=database-url:3
+```
+
+Grant `roles/secretmanager.secretAccessor` on each secret to the service's runtime
+account only. The deploy account does not need to read any value.
 
 ## Boundary
 

@@ -42,7 +42,7 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 
 {{#if has_just}}- **Iterate / before pushing** — `just test-quick` while editing; `just test` when done; `just ci` is the gate CI runs.
 {{/if}}{{#if lifecycle}}- **Pre-push hook** — runs the local gate on every push (installed at session start{{#if justfile}} and by `just setup`{{/if justfile}}).
-{{/if lifecycle}}- **Where CI runs** — `ci.yml` compute jobs run on `vars.CI_RUNS_ON` (self-hosted when set, GitHub-hosted otherwise); `gh run view <run-id> --json jobs --jq '.jobs[] | {name, runnerName}'` shows where. Setup: [`.agents/docs/guides/self-hosted-ci-runner.md`](.agents/docs/guides/self-hosted-ci-runner.md).
+{{/if lifecycle}}- **Where CI runs** — `ci.yml` compute jobs run on `vars.CI_RUNS_ON` in a private repo (GitHub-hosted otherwise); `gh run view <run-id> --json jobs --jq '.jobs[] | {name, runnerName}'` shows where. Setup: [`.agents/docs/guides/self-hosted-ci-runner.md`](.agents/docs/guides/self-hosted-ci-runner.md).
 - **Not per-PR** — scheduled jobs (nightly fuzz{{#if python}}, mutation tests{{/if python}}) run on their cron. To run one on a branch: `gh workflow run ci.yml --ref <branch> -f cadence=nightly` if `ci.yml` has that `workflow_dispatch` input (needs `actions: write`, else HTTP 403: hand it to a maintainer).
 - **Workflow files need the `workflows` permission** — GitHub refuses a push under `.github/workflows/` from an App token ("refusing to allow a GitHub App to create or update workflow"). Hand the exact push command to a maintainer.
 - **Flaky locally is the machine, not the code** — if two identical runs differ, re-run in CI before concluding.

@@ -3,8 +3,8 @@
 A dedicated lightweight CI job runs hadolint against the Dockerfile, and a
 `just lint-docker` recipe runs the same check locally. The scaffolded
 Dockerfile itself must pass hadolint clean — the two deliberate anti-pattern
-exceptions (build-stage `uv:latest`, the pipe in the Rust name extraction) are
-guarded with documented inline ignores rather than left to fail the gate.
+exception (the pipe in the Rust name extraction) is guarded with a documented
+inline ignore rather than left to fail the gate.
 """
 
 from __future__ import annotations
@@ -73,18 +73,13 @@ class TestLintDockerRecipe:
 
 
 class TestDockerfilePassesClean:
-    """The two deliberate exceptions are guarded so hadolint's default
+    """The deliberate exception is guarded so hadolint's default
     (fail-on-warning) threshold does not trip on the scaffolded Dockerfile."""
 
-    def test_python_uv_latest_guarded(self, tmp_path: Path):
+    def test_python_uv_is_pinned(self, tmp_path: Path):
         dockerfile = (_service(tmp_path / "svc", "python") / "Dockerfile").read_text()
-        assert "uv:latest" in dockerfile
-        # The ignore directive must sit immediately above the COPY it applies to.
-        lines = dockerfile.splitlines()
-        copy_idx = next(
-            i for i, ln in enumerate(lines) if ln.startswith("COPY --from=ghcr.io/astral-sh/uv")
-        )
-        assert lines[copy_idx - 1].strip() == "# hadolint ignore=DL3007"
+        assert "uv:latest" not in dockerfile
+        assert "DL3007" not in dockerfile
 
     def test_rust_pipe_guarded(self, tmp_path: Path):
         dockerfile = (_service(tmp_path / "svc", "rust") / "Dockerfile").read_text()

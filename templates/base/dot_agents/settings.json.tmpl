@@ -11,6 +11,20 @@
       "Read(**/.env.production)",
       "Read(**/.env.prod)",
       "Read(**/.env.staging)",
+      "Read(**/.env.development)",
+      "Read(**/.env.dev)",
+      "Read(**/.env.test)",
+      "Read(**/.env.testing)",
+      "Read(**/.env.ci)",
+      "Read(**/.env.preview)",
+      "Read(**/.env.qa)",
+      "Read(**/.env.uat)",
+      "Read(**/.env.stage)",
+      "Read(**/.env.docker)",
+      "Read(**/.env.secret)",
+      "Read(**/.env.secrets)",
+      "Read(**/*.tfstate)",
+      "Read(**/*.tfstate.*)",
       "Read(**/.envrc)",
       "Read(**/*.env)",
       "Read(**/*.env.local)",
@@ -39,6 +53,14 @@
       "Read(**/.pgpass)",
       "Read(**/.npmrc)"
     ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "allowRead": ["./.env.example", "./**/.env.example"],
+      "allowWrite": [{{#if python}}"~/.cache/uv"{{/if python}}{{#if node}}"~/.bun/install/cache"{{/if node}}{{#if go}}"~/go/pkg/mod", "~/.cache/go-build", "~/Library/Caches/go-build"{{/if go}}{{#if rust}}"~/.cargo/registry", "~/.cargo/git"{{/if rust}}]
+    }
   },
   "statusLine": {
     "type": "command",

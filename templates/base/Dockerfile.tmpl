@@ -8,17 +8,17 @@
 # `uv sync` download its own interpreter into the build stage, and the venv is
 # then built against a path the runtime stage never copies.
 FROM python:{{python_image_tag}}-slim AS build
-# uv is a build-stage-only tool binary (it never ships in the runtime image),
-# so pulling the latest uv here is intentional and safe.
-# hadolint ignore=DL3007
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# uv runs the build, so it is pinned; Renovate proposes the newer releases.
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /uvx /bin/
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+# Locked installs only: the build stops when uv.lock is missing or out of date.
+# A new project writes it with `uv lock`; commit it before the first build.
 COPY pyproject.toml uv.lock* ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --no-dev --no-install-project --frozen 2>/dev/null || uv sync --no-dev --no-install-project
+    uv sync --no-dev --no-install-project --locked
 COPY . .
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --no-dev --frozen 2>/dev/null || uv sync --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --no-dev --locked
 
 # --- runtime stage: copy the venv, drop the toolchain ---
 FROM python:{{python_image_tag}}-slim AS runtime
@@ -70,10 +70,14 @@ CMD ["python", "-c", "import os; print('replace CMD: serving on', os.environ.get
 {{/if python}}{{#if node}}# --- build stage: install deps with bun ---
 FROM oven/bun:1 AS build
 WORKDIR /app
-COPY package.json bun.lock* bun.lockb* ./
-RUN bun install --frozen-lockfile 2>/dev/null || bun install
+# bunfig.toml carries the release-age hold, so it lands before the install.
+COPY package.json bunfig.toml bun.lock* bun.lockb* ./
+# Locked installs only. `--frozen-lockfile` passes with no lockfile at all, hence
+# the test: a new project runs `bun install` once and commits bun.lock.
+RUN { test -f bun.lock || test -f bun.lockb || { echo "no bun.lock: run 'bun install' and commit it" >&2; exit 1; }; } \
+    && bun install --frozen-lockfile
 COPY . .
-RUN bun run build 2>/dev/null || true
+RUN bun run --if-present build
 
 # --- runtime stage ---
 FROM oven/bun:1-slim AS runtime
@@ -114,6 +118,7 @@ ENTRYPOINT ["/app/server"]
 {{/if go}}{{#if rust}}# --- build stage: compile a release binary ---
 FROM rust:1-slim-bookworm AS build
 WORKDIR /src
+# A new project writes Cargo.lock with `cargo generate-lockfile`; commit it.
 COPY Cargo.toml Cargo.lock* ./
 COPY . .
 # Renamed to a fixed path here (not in the COPY --from below, which can't do
@@ -122,7 +127,7 @@ COPY . .
 # The pipe lives inside a command substitution over the crate's own [package]
 # name (always present), so a pipefail SHELL adds no safety.
 # hadolint ignore=DL4006
-RUN cargo build --release && \
+RUN cargo build --release --locked && \
     cp "target/release/$(grep -m1 '^name' Cargo.toml | sed -E 's/name *= *"(.*)"/\1/')" /src/server
 
 # --- runtime stage: distroless, no shell/toolchain ---

@@ -8,6 +8,18 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ## [Unreleased]
 
+### Changed
+
+- *(PI-1188)* Claude Code runs in a sandbox with no unsandboxed retry, and more `.env` variants and Terraform state are denied to it
+- *(PI-1188)* The gitleaks allowlist covers only the manifest line of the scaffold record
+- *(PI-1188)* The pre-commit hook refuses a commit when gitleaks is missing; mise and the devcontainer install it
+- *(PI-1188)* The Dockerfile installs from the lockfile only, pins uv, and fails when the build fails
+
+### Security
+
+- Scaffolded workflows are safe by default (#1188): read-only permissions at the top, no persisted checkout login except where a job pushes, a blocking `zizmor` job, no shared Actions cache in publishing jobs, pinned release tools, a keyless Cloud Run login with separate plan and apply identities, and `CI_RUNS_ON` honoured only in private repositories.
+- After `upgrade`: your own workflows now have to pass `zizmor`; a Cloud Run deploy fails until `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` (an environment variable, a different account for staging and production) are set. Staging deploys and `tofu apply` run only from the default branch; re-run `setup-environment-protection.sh` to limit their environments to it.
+
 ## [1.2.2] - 2026-07-21
 
 ### Bug Fixes

@@ -30,7 +30,7 @@ ownership-mise	`mise` owns toolchain versions	block	templates/base/gates/config-
 ownership-just-env	`.env` environment variables	none	-	who owns a command or a variable is not decidable from the files
 docs-layout	**Docs** — Di	block	templates/base/gates/doc-check.sh	front matter on every docs/**/*.md; ratchet
 docs-decisions	record decisions with	none	-	whether a change was a decision is judgment
-gate-secrets	**Never weaken a gate	block	templates/base/dot_github/workflows/ci.yml.tmpl templates/base/dot_github/hooks/pre-commit	gitleaks in CI; the local scan is skipped when gitleaks is missing
+gate-secrets	**Never weaken a gate	block	templates/base/dot_github/workflows/ci.yml.tmpl templates/base/dot_github/hooks/pre-commit	gitleaks in CI; the pre-commit hook refuses the commit when gitleaks is missing
 gate-baselines	baselines only shrink	block	templates/base/gates/baseline-growth.sh	a new baseline row needs a baseline-growth-ok marker
 gate-prod-credentials	Production credentials belong	warn	plugins/project-init-workflow/hooks/prod_guard.py	asks, or denies when autonomous; a guardrail on the Claude path only
 gate-packages	`prod_guard` and `package_guard`	warn	plugins/project-init-workflow/hooks/admission_package.py	asks, or denies when autonomous; fail-open

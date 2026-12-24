@@ -34,6 +34,7 @@ lint:
     sh -c 'if [ -f Cargo.toml ]; then cargo fmt --check; else echo "No Cargo project yet — run cargo init."; fi'
     sh -c 'if command -v shellcheck >/dev/null 2>&1; then find .agents -name "*.sh" -exec shellcheck -S error -x {} +; else echo "shellcheck not installed — skipping shell lint (CI still runs it). Install: https://github.com/koalaman/shellcheck#installing or run \`mise install\`."; fi'
     sh -c 'if command -v shfmt >/dev/null 2>&1; then find .agents -name "*.sh" -exec shfmt -d -i 2 {} +; else echo "shfmt not installed — skipping shfmt check (CI still runs it). Install: https://github.com/mvdan/sh#shfmt or run \`mise install\`."; fi'
+    sh -c 'if command -v zizmor >/dev/null 2>&1; then zizmor --offline .github/workflows; else echo "zizmor not installed — skipping workflow security lint (CI still runs it). Install: https://docs.zizmor.sh/installation/"; fi'
     bash .agents/scripts/lint-context-budget.sh
     just naming
     just toolchain
