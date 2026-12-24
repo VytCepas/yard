@@ -156,5 +156,18 @@ def test_adopt_brings_only_what_is_missing(tmp_path: Path):
     assert (target / ".agents" / "config.yaml").read_text(encoding="utf-8").count("repo-kind:") == 1
 
 
+def test_adopt_reports_the_adopted_directory_not_its_scratch_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    target = tmp_path / "old"
+    target.mkdir()
+    scratch = json.dumps({"target": str(tmp_path / "project-init-adopt-x" / "old")})
+    monkeypatch.setattr(kit, "_adopt", lambda *_: (0, scratch, "", []))
+    monkeypatch.setattr(kit, "apply_kit", lambda *_: [])
+    monkeypatch.setattr(kit, "carries", lambda *_: (True, ""))
+    assert kit.run_new([str(target), "--kind", "workload", "--adopt", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["target"] == str(target.resolve())
+
+
 def test_adopt_needs_an_existing_directory(tmp_path: Path):
     assert _new(tmp_path / "nowhere", "workload", "--adopt") == 2
