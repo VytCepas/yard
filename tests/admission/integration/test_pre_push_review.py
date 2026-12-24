@@ -2,12 +2,13 @@
 
 Real pushes to a local bare remote, through the rendered hook, with a stand-in
 `gate-review` that knows the commits listed in a file. The hook asks only when that
-tool is on PATH and the pushed commit's own .agents/ship.config says
-`agent-review required`; every other push goes through as before.
+tool is on PATH and the pushed commit's .agents/ship.config, or the default branch's
+on origin, says `agent-review required`; every other push goes through as before.
 """
 
 from __future__ import annotations
 
+import csv
 import os
 import subprocess
 from pathlib import Path
@@ -17,10 +18,25 @@ import pytest
 from project_init.scaffold import _render
 from tests.helpers import make_variables
 
-_HOOK = Path(__file__).resolve().parents[3] / "templates/base/dot_github/hooks/pre-push.tmpl"
-_OPTED_IN = "repo owner/name\nagent-review required  # every head\n"
+_BASE = Path(__file__).resolve().parents[3] / "templates/base"
+_HOOK = _BASE / "dot_github/hooks/pre-push.tmpl"
+_CONFIG = ".agents/ship.config"
+_OPTED_IN = "agent-review required  # every head\nrepo owner/name\n"
 _FIX = "gate-review record 0 '<summary>' --evidence <file>"
 BRANCH = "feat/PI-1-x"
+
+
+def _names_agents_load() -> list[str]:
+    """The Markdown names the shipped naming register says an agent looks up by name."""
+    register = _BASE / "vendor/naming/registry/exemptions.tsv"
+    rows = csv.reader(register.read_text().splitlines(), delimiter="\t")
+    return [
+        row[2].removeprefix("**/")
+        for row in rows
+        if len(row) > 5
+        and row[2].endswith(".md")
+        and ("Claude Code" in row[5] or "agents.md convention" in row[5])
+    ]
 
 
 class _Project:
@@ -43,7 +59,7 @@ class _Project:
             f'grep -qx "$2" "{self.records}" && {{ echo "reviewed at $2"; exit 0; }}\n'
             'echo "FAIL: no review covers $2" >&2; exit 1'
         )
-        self.commit({"app.py": "a = 1\n", ".agents/ship.config": _OPTED_IN})
+        self.commit({"app.py": "a = 1\n", _CONFIG: _OPTED_IN})
         self.git("push", "-q", "--no-verify", "origin", "main")
         self.git("switch", "-q", "-c", BRANCH)
 
@@ -78,6 +94,13 @@ class _Project:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "feat: change")
         return self.git("rev-parse", "HEAD")
+
+    def on_main(self, files: dict[str, str]) -> None:
+        """Change main on the remote, then start the feature branch again from it."""
+        self.git("switch", "-q", "main")
+        self.commit(files)
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("switch", "-q", "-C", BRANCH)
 
     def review(self, sha: str) -> None:
         with self.records.open("a") as records:
@@ -133,17 +156,15 @@ def test_a_reviewed_push_goes_through(project: _Project) -> None:
 
 @pytest.mark.parametrize("case", ["no-gate-review", "not-opted-in", "commented-out", "docs-only"])
 def test_a_push_that_owes_no_review_is_never_asked_for_one(project: _Project, case: str) -> None:
+    if case in ("not-opted-in", "commented-out"):
+        off = "# agent-review required\n" if case == "commented-out" else ""
+        project.on_main({_CONFIG: f"{off}method squash\n"})
     if case == "docs-only":
         sha = project.commit({"docs/guides/a.md": "text\n", "README.md": "text\n"})
     else:
         sha = project.commit({"app.py": "a = 2\n"})
     if case == "no-gate-review":
         (project.bin / "gate-review").unlink()
-    elif case == "not-opted-in":
-        project.git("rm", "-q", ".agents/ship.config")
-        sha = project.commit({})
-    elif case == "commented-out":
-        sha = project.commit({".agents/ship.config": "# agent-review required\nmethod squash\n"})
     result = project.push(BRANCH)
     assert result.returncode == 0, result.stdout + result.stderr
     assert project.on_remote() == sha
@@ -164,21 +185,58 @@ def test_a_tag_and_a_branch_deletion_are_never_asked_for_a_review(project: _Proj
     assert project.asked() == []
 
 
-@pytest.mark.parametrize("change", ["with-code", "agent-rules", "code-renamed", "own-tiers"])
+@pytest.mark.parametrize(
+    "change",
+    ["with-code", "agent-rules", "script-in-docs", "submodule", "code-renamed", "own-tiers"],
+)
 def test_a_change_that_is_not_only_docs_is_asked(project: _Project, change: str) -> None:
     """A project with its own review tiers leaves the docs question to gate-review."""
     if change == "code-renamed":
         (project.work / "docs").mkdir()
         project.git("mv", "app.py", "docs/app.md")
     if change == "own-tiers":
-        project.git("switch", "-q", "main")
-        project.commit({".agents/review-tiers.tsv": "docs/agent/**\tproduct\n"})
-        project.git("push", "-q", "--no-verify", "origin", "main")
-        project.git("switch", "-q", "-C", BRANCH)
-    extra = {"with-code": {"app.py": "a = 2\n"}, "agent-rules": {"AGENTS.md": "rule\n"}}
+        project.on_main({".agents/review-tiers.tsv": "docs/agent/**\tproduct\n"})
+    extra = {
+        "with-code": {"app.py": "a = 2\n"},
+        "agent-rules": {"AGENTS.md": "rule\n"},
+        "script-in-docs": {"docs/conf.py": "a = 2\n"},
+    }
     sha = project.commit({"docs/a.md": "text\n", **extra.get(change, {})})
+    if change == "submodule":  # and a git config that hides submodule changes from a diff
+        project.git("config", "diff.ignoreSubmodules", "all")
+        project.git("update-index", "--add", "--cacheinfo", f"160000,{sha},vendor/lib")
+        project.git("commit", "-q", "-m", "feat: move the submodule")
+        sha = project.git("rev-parse", "HEAD")
     assert project.push(BRANCH).returncode == 1
     assert project.asked() == [f"check {sha}"]
+
+
+@pytest.mark.parametrize("folder", ["docs", "docs/a/b"])
+@pytest.mark.parametrize("name", [*_names_agents_load(), "agents.md", ".claude/rules/a.md"])
+def test_markdown_an_agent_loads_is_not_docs(project: _Project, folder: str, name: str) -> None:
+    sha = project.commit({f"{folder}/{name}": "rule\n"})
+    assert project.push(BRANCH).returncode == 1
+    assert project.asked() == [f"check {sha}"]
+
+
+def test_the_register_names_the_files_agents_load() -> None:
+    """An empty list would leave the test above with nothing to check."""
+    assert {"AGENTS.md", "CLAUDE.md", "SKILL.md"} <= set(_names_agents_load())
+
+
+@pytest.mark.parametrize("default", ["HEAD", "master"])
+def test_docs_are_compared_with_a_default_branch_of_another_name(
+    project: _Project, default: str
+) -> None:
+    name = "trunk" if default == "HEAD" else "master"
+    project.git("update-ref", f"refs/remotes/origin/{name}", "main")
+    project.git("update-ref", "-d", "refs/remotes/origin/main")
+    if default == "HEAD":
+        project.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    project.commit({"docs/a.md": "text\n"})
+    result = project.push(BRANCH)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert project.asked() == []
 
 
 def test_docs_are_not_waved_through_when_the_default_branch_is_unknown(project: _Project) -> None:
@@ -188,16 +246,31 @@ def test_docs_are_not_waved_through_when_the_default_branch_is_unknown(project: 
     assert project.asked() == [f"check {sha}"]
 
 
-@pytest.mark.parametrize("opted_in", ["commit", "worktree"])
-def test_the_pushed_commit_decides_not_the_working_tree(project: _Project, opted_in: str) -> None:
-    config = project.work / ".agents" / "ship.config"
-    if opted_in == "commit":
-        project.commit({"app.py": "a = 2\n"})
-        config.unlink()
+@pytest.mark.parametrize("opted_in", ["commit", "commit-crlf", "origin", "worktree"])
+def test_the_pushed_commit_or_the_default_branch_decides(project: _Project, opted_in: str) -> None:
+    """Never the working tree. `origin`: the commit that drops the rule still owes a review."""
+    config = project.work / _CONFIG
+    if opted_in == "origin":
+        # No newline at the end: the two files must not run into one line.
+        project.commit({"app.py": "a = 2\n", _CONFIG: "method squash"})
     else:
-        project.commit({"app.py": "a = 2\n", ".agents/ship.config": "method squash\n"})
+        project.on_main({_CONFIG: "method squash\n"})
+        rule = {"commit": _OPTED_IN, "commit-crlf": "method squash\r\nagent-review required\r\n"}
+        project.commit({"app.py": "a = 2\n", _CONFIG: rule.get(opted_in, "method squash\n")})
+    if opted_in == "worktree":
         config.write_text(_OPTED_IN)
-    assert project.push(BRANCH).returncode == (1 if opted_in == "commit" else 0)
+    else:
+        config.unlink()
+    assert project.push(BRANCH).returncode == (0 if opted_in == "worktree" else 1)
+
+
+def test_without_an_origin_ref_only_the_pushed_commit_decides(project: _Project) -> None:
+    project.git("update-ref", "-d", "refs/remotes/origin/main")
+    project.commit({"app.py": "a = 2\n", _CONFIG: "method squash\n"})
+    (project.work / _CONFIG).write_text(_OPTED_IN)
+    project.git("add", _CONFIG)  # the index does not decide either
+    assert project.push(BRANCH).returncode == 0
+    assert project.asked() == []
 
 
 @pytest.mark.parametrize("reviewed", ["first", "second", "both"])
