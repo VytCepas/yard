@@ -435,16 +435,24 @@ def _resolves(page: Path, link: str) -> bool:
     return not link.startswith("/") and os.path.exists(page.parent / unquote(link))
 
 
-def _live_links(target: Path) -> set[tuple[str, str]] | None:
-    """Every ``(page, link)`` in tracked Markdown whose relative link works now; ``None`` without git."""
-    cmd = ["git", "ls-files", "-z", "--", "*.md"]
+def _git_files(target: Path, *args: str) -> list[str] | None:
+    """The names ``git ls-files`` prints, also those that are not UTF-8; ``None`` without git."""
+    cmd = ["git", "ls-files", "-z", *args]
     try:
-        proc = subprocess.run(cmd, cwd=target, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, cwd=target, capture_output=True, check=False)
     except OSError:
         return None
     if proc.returncode != 0:
         return None
-    pages = [rel for rel in proc.stdout.split("\0") if rel and (target / rel).is_file()]
+    return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
+
+
+def _live_links(target: Path) -> set[tuple[str, str]] | None:
+    """Every ``(page, link)`` in tracked Markdown whose relative link works now; ``None`` without git."""
+    listed = _git_files(target, "--", "*.md")
+    if listed is None:
+        return None
+    pages = [rel for rel in listed if (target / rel).is_file()]
     return {(p, ln) for p in pages for ln in _links(target / p) if _resolves(target / p, ln)}
 
 
@@ -519,16 +527,10 @@ def _call_style(name: str) -> str:
 
 
 def _project_files(target: Path) -> set[str]:
-    """What git tracks or would add; every file where the project is not a git work tree."""
-    cmd = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-    try:
-        proc = subprocess.run(cmd, cwd=target, capture_output=True, text=True, check=False)
-    except OSError:
-        proc = None
-    if proc is not None and proc.returncode == 0:
-        found = set(proc.stdout.split("\0")) - {""}
-    else:
-        found = set()
+    """What git tracks or would add; every file where git lists none (no work tree, or ignored)."""
+    found = set(_git_files(target, "--cached", "--others", "--exclude-standard") or ())
+    found |= {name for name in _CALLER_FILES if found and _exists_as_spelled(target, name)}
+    if not found:
         for here, dirs, files in os.walk(target):
             dirs[:] = [d for d in dirs if d not in {".git", ".venv", "node_modules"}]
             found |= {(Path(here) / f).relative_to(target).as_posix() for f in files}
@@ -693,6 +695,7 @@ def _print_stale_callers(stale: list[str]) -> None:
     if not stale:
         return
     shown = "".join(f"  {ref}\n" for ref in stale[:_DEAD_LINKS_SHOWN])
+    shown = shown.encode("utf-8", "backslashreplace").decode("utf-8")  # a name that is not UTF-8
     if len(stale) > _DEAD_LINKS_SHOWN:
         shown += f"  ... and {len(stale) - _DEAD_LINKS_SHOWN} more\n"
     sys.stderr.write(

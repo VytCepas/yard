@@ -609,3 +609,51 @@ def test_a_case_only_rename_is_reported_under_its_new_name_in_a_git_project(
     _upgrade(proj)
     assert _findings(capsys.readouterr()) == dry
     assert ".agents/memory/schema.md:1: gen_code_map.py" in dry[1]
+
+
+def test_a_tracked_name_that_is_not_utf8_does_not_stop_the_upgrade(proj: Path) -> None:
+    _age(proj)
+    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    git = ["git", "-C", str(proj)]
+    subprocess.run([*git, "add", "-A"], check=True)
+    blob = subprocess.run(
+        [*git, "hash-object", "-w", "--stdin"], input=b"x", capture_output=True, check=True
+    ).stdout.strip()
+    # Through the index: some disks refuse to create such a name.
+    rows = b"".join(b"100644 %s\t%s\0" % (blob, name) for name in (b"caf\xe9.txt", b"caf\xe9.md"))
+    subprocess.run([*git, "update-index", "-z", "--index-info"], input=rows, check=True)
+    justfile = proj / "justfile"
+    assert "gen_code_map.py" in justfile.read_text()
+    _upgrade(proj)
+    assert "gen_code_map.py" not in justfile.read_text()
+
+
+@pytest.mark.parametrize("ignored", ["the project", "its justfile"])
+def test_callers_git_ignores_are_still_rewritten(proj: Path, ignored: str) -> None:
+    _age(proj)
+    with (proj / "justfile").open("a") as fh:
+        fh.write("\nown-map:\n    python .agents/scripts/gen_code_map.py\n")
+    root = proj.parent if ignored == "the project" else proj
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    with (root / ".gitignore").open("a") as fh:
+        fh.write("/proj/\n" if ignored == "the project" else "/justfile\n")
+    _upgrade(proj)
+    assert "gen_code_map.py" not in (proj / "justfile").read_text()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"    - uses: actions/checkout@v4\n      with: {repository: a/b}\n"
+        b"    - run: python .agents/scripts/gen_code_map.py\n",
+        b"    - run: git clone https://example.test/a.git . && python .agents/scripts/gen_code_map.py\n",
+    ],
+)
+def test_a_call_in_another_repository_is_reported_not_rewritten(
+    proj: Path, capsys: pytest.CaptureFixture[str], body: bytes
+) -> None:
+    _age(proj)
+    own = _workflow(proj, body)
+    _upgrade(proj)
+    assert own.read_bytes() == body
+    assert ".github/workflows/own.yml:" in capsys.readouterr().err

@@ -184,7 +184,7 @@ _CHDIR = re.compile(
 # Anything in a command that may run it in another directory, host or container.
 _ELSEWHERE = re.compile(
     r"(?<!\S)(?:-[Cw]|--(?:directory|cwd|workdir|chdir)(?![\w-]))"
-    r"|(?<![\w./-])(?:ssh|scp|docker|podman|kubectl|nsenter|chroot)(?![\w./-])"
+    r"|(?<![\w./-])(?:ssh|scp|docker|podman|kubectl|nsenter|chroot|git\s+clone)(?![\w./-])"
 )
 # A YAML folded scalar: its lines are one command.
 _FOLDED = re.compile(r"(?m):\s*>[0-9+-]*\s*$")
@@ -223,7 +223,7 @@ def _whole_file_elsewhere(text: str, style: str, starts: list[int]) -> bool:
         return re.search(r"(?m)^set\s+working-directory", text) is not None
     if style != "workflow":
         return False
-    if re.search(r"(?m)^\s*(?:defaults|repository):", text):
+    if re.search(r"(?m)(?:^\s*|[{,]\s*)(?:defaults|repository):", text):
         return True
     lines = text.split("\n")
     steps = ("\n".join(lines[a:b]) for a, b in zip(starts, [*starts[1:], len(lines)], strict=True))
