@@ -9,7 +9,7 @@ Four instances shipped before this guard existed:
 ===========  ==============================  =====================  ==========
 Path         Where                           Symptom                Fixed by
 ===========  ==============================  =====================  ==========
-~/.claude    tools/benchmark/harness.py      creds not found        PI-802
+~/.claude    a benchmark, since removed      creds not found        PI-802
 ~/.claude-…  templates/multi-model           config silently unread PI-869
 ~/.claude/p… templates/observability         no transcript found    PI-872
 ~/.claude/c… install.sh                      dead /project-init     PI-877
@@ -63,10 +63,6 @@ _ALLOWED = {
     # external ones. Confirmed against the ADR text, not assumed.
     "docs/decisions/0025-agentic-os-root-layer.md",
     "docs/development/agentic-os-root-layer.md",
-    # harness.py's docstring names ~/.agents precisely to say creds are NOT
-    # there — the disambiguation that fixed PI-802. Removing it would lose the
-    # warning.
-    "tools/benchmark/harness.py",
     # Upgrade notes must name the OLD broken paths verbatim — their whole job is
     # telling users which orphaned files to delete and which hand-edited CCR
     # config to port before removing. Prose only: this module declares no path
@@ -148,7 +144,7 @@ def test_installer_writes_to_claude_codes_command_dir():
     text = (REPO_ROOT / "install.sh").read_text(encoding="utf-8")
     assert "CLAUDE_CONFIG_DIR:-$HOME/.claude" in text, (
         "installer must resolve Claude Code's own config dir, honoring "
-        "CLAUDE_CONFIG_DIR the way tools/benchmark/harness.py does; see PI-877"
+        "CLAUDE_CONFIG_DIR the way doctor's claude_config_dir() does; see PI-877"
     )
     assert '"$CLAUDE_CONFIG_DIR_RESOLVED/commands"' in text
 
