@@ -594,6 +594,30 @@ class _Callers:
         recorded = self.manifest.get(name) == _hash_bytes(data)
         return recorded and not _differs_from_base(Path(name), base, data)
 
+    def _is_retired(self, name: str, data: bytes, base: dict[str, str]) -> bool:
+        """True for a file the template shipped, no longer renders, and nobody edited."""
+        if (self.staging / name).is_file():
+            return False
+        if name in base:
+            return _decode(data) == base[name]
+        return self.manifest.get(name) == _hash_bytes(data)
+
+    def _retire(self, mode: str, path: Path, name: str, data: bytes) -> None:
+        """Spell the new names in a retired file, which no render will ever refresh."""
+        text = rename_mentions(data.decode("utf-8", errors="surrogateescape"))
+        if mode == "write":
+            out = text.encode("utf-8", errors="surrogateescape")
+            try:
+                path.write_bytes(out)
+            except OSError:
+                return
+            # The base follows, so the file still counts as unedited.
+            base, decoded = read_base(self.target), _decode(out)
+            if name in base and decoded is not None:
+                write_base(self.target, base | {name: decoded})
+        verb = "rewrote" if mode == "write" else "would rewrite"
+        print(f"{verb} renamed script names in {name} (no longer shipped, unedited)")
+
     def _merge(self, name: str, base: dict[str, str], ours: str) -> tuple[str, bool] | None:
         """``(text, clean)`` as the upgrade would merge *ours*; None where it merges nothing."""
         fresh, before = self.staging / name, base.get(name)
@@ -617,9 +641,11 @@ class _Callers:
         """Return ``path:line: old name`` for each stale mention, editing by *mode*.
 
         ``write`` edits the owner's callers and ``preview`` says which it would, changing
-        only the old name in a full ``.agents/`` path. ``report`` edits nothing. A file
-        under ``preserve:``, a link and a file that is only read are never edited, nor is
-        one whose template merge the edit would turn into a conflict.
+        only the old name in a full ``.agents/`` path. An unedited file the template no
+        longer ships is the upgrade's own text, so every file name in it changes.
+        ``report`` edits nothing. A file under ``preserve:``, a link and any other file
+        that is only read are never edited, nor is one whose template merge the edit
+        would turn into a conflict.
         """
         preserve = read_preserve_globs(self.target)
         root = self.target.resolve()
@@ -628,12 +654,17 @@ class _Callers:
         stale: list[str] = []
         for path, name in _scan_files(self.target, self.moves):
             data = self._mentioning(path, name)
-            if data is None or (mode != "report" and self._takes_render(name, data, base)):
+            if data is None:
+                continue
+            owned = not _is_preserved(Path(name), preserve)
+            linked = path.is_symlink() or not path.resolve().is_relative_to(root)
+            if mode != "report" and owned and not linked and self._is_retired(name, data, base):
+                self._retire(mode, path, name, data)
+                continue
+            if mode != "report" and self._takes_render(name, data, base):
                 continue
             # Bytes in and out: line endings and everything but the name stay as they were.
             text = data.decode("utf-8", errors="surrogateescape")
-            owned = not _is_preserved(Path(name), preserve)
-            linked = path.is_symlink() or not path.resolve().is_relative_to(root)
             if mode != "report" and _is_caller(name) and owned and not linked:
                 text = self._edited(mode, path, name, base, text)
             if mode == "write":
