@@ -147,7 +147,7 @@ context = (
 scripts = os.path.join(os.environ.get("PI_PROJECT_DIR", ""), ".agents", "scripts")
 other = {"create-pr-without-issue": "create_nojira_pr", "watch-pr": "monitor_pr"}
 for stem in (
-    "create-issue", "start-issue", "create-pr-without-issue", "push-branch", "promote-review", "watch-pr"
+    "create_issue", "start-issue", "create-pr-without-issue", "push-branch", "promote-review", "watch-pr"
 ):
     new, old = stem + ".sh", other.get(stem, stem.replace("-", "_")) + ".sh"
     if not os.path.exists(os.path.join(scripts, new)) and os.path.exists(os.path.join(scripts, old)):

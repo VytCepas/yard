@@ -490,13 +490,13 @@ def _old_name(name: str) -> str:
 
 
 _WRAPPERS = (
-    "create-issue.sh",
-    "create-pr-without-issue.sh",
-    "finish-pr.sh",
-    "promote-review.sh",
-    "push-branch.sh",
-    "start-issue.sh",
-    "watch-pr.sh",
+    "create_issue.sh",
+    "create_nojira_pr.sh",
+    "finish_pr.sh",
+    "promote_review.sh",
+    "push_branch.sh",
+    "start_issue.sh",
+    "monitor_pr.sh",
 )
 
 
