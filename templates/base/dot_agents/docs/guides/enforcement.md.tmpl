@@ -90,6 +90,25 @@ it too. It is idempotent (a hook already identical to its source is left
 alone). A hook is local feedback only; `ci-gate` is what binds, and it binds
 whether or not a hook ran.
 
+## A review before the push (opt in)
+
+Nothing is asked until the project says so. Once `.agents/ship.config` holds the
+line `agent-review required`, and the `gate-review` tool is on PATH, `pre-push`
+refuses a branch that `gate-review check` does not name as reviewed, and prints
+the command that records a review. Every branch in the push is checked. The file
+is read from the pushed commit and from the default branch on `origin`, never
+from the working tree, and either one is enough: the change that turns the rule
+off needs one last review.
+
+- No review needed: tags, branch deletions, and a branch that changes only
+  Markdown under `docs/`, `README.md`, `CHANGELOG.md` or `CONTRIBUTING.md`
+  compared with the default branch. Markdown an agent loads is not docs, wherever
+  it lies: `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `SKILL.md`, `MEMORY.md`,
+  and anything in a dot folder such as `.claude/`. A project with
+  `.agents/review-tiers.tsv` leaves the docs question to `gate-review`.
+- A `gate-review` that crashes or answers nothing refuses the push: no answer is
+  not a review. `git push --no-verify` is the way past a broken tool.
+
 ## Workflow security — safe defaults and `zizmor`
 
 The `zizmor` job (also `just lint`, when zizmor is installed) reads

@@ -9,12 +9,22 @@
 # Bypass in an emergency with: git push --no-verify
 set -euo pipefail
 
+# The push's ref lines, kept for `gate-push check` below.
+PUSH_IN="$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")"
+trap 'rm -f "$PUSH_IN"' EXIT
+cat >"$PUSH_IN"
+
 if command -v just >/dev/null 2>&1 && just --show lint >/dev/null 2>&1; then
+  # A pass already paid for: `gate-push check` exits 0 only when it recorded a pass
+  # for this exact push and check set (this file and the recipe named next).
+  # gate-push: cmd just --show lint
+  if command -v gate-push >/dev/null 2>&1 && gate-push check "$@" <"$PUSH_IN"; then
+    :
   # `just lint` checks the working tree, but the push ships the committed
   # tree. Skip (fail-open) on a dirty worktree rather than test a tree that isn't
   # what gets pushed — a WIP fix could mask a failure, or unrelated WIP fail a
   # clean push. CI stays the backstop.
-  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  elif [ -n "$(git status --porcelain 2>/dev/null)" ]; then
     echo "pre-push: working tree is dirty — skipping the 'just lint' gate" >&2
     echo "  (it would test the worktree, not the commit being pushed)." >&2
     echo "  Commit or stash your changes to run the gate before pushing." >&2
