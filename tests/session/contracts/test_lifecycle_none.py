@@ -249,9 +249,9 @@ class TestLifecycleNoneScaffold:
             "skills/start-task",
             "skills/github-workflow",
             "skills/request-review",
-            "skills/audit",
         ]
-        pat = re.compile("|".join(re.escape(n) for n in names))
+        # `skills/audit` as a whole name: the vendored standard cites `skills/audit-review-fanout`, which is not ours.
+        pat = re.compile("|".join([*map(re.escape, names), r"skills/audit(?![\w-])"]))
         # The guard hooks and gh_host carry internal design comments that mention
         # dag_workflow.py / start-issue.sh as examples — not user-facing paths and
         # not present as wired hooks in a lifecycle-off scaffold. Allowed.
