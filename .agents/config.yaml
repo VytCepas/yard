@@ -3,9 +3,12 @@ repo-kind: scaffolder  # harbor standards/naming/repo-kinds.tsv; the fleet audit
 # Project configuration read by lifecycle scripts and hooks
 # (create_issue.sh, start_issue.sh, setup_github.sh, workflow_state_reminder.sh).
 project:
-  name: "project-init"
+  name: "yard"
+  description: "Project scaffolder and upgrader, formerly project-init (the package and CLI keep that name)"
   project_key: "PI"
   github_project_number: 2
   # The scaffolder declares the descriptor contract it defines (scaffold.CONTRACT_VERSION); it is never
   # scaffolded from itself, so it records no project_init_version or manifest (PI-1093).
   project_init_contract_version: 2
+language: python
+delivery: library

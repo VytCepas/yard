@@ -45,19 +45,45 @@ def _target_dir(file_path: Path, cwd: Path) -> Path:
     return directory
 
 
-def _has_issue_script(directory: Path) -> bool:
-    """Whether a project at or above ``directory`` has the script the verdict names.
+# Lifecycle wrappers, newer spelling first; older projects have the second (yard#1203).
+_CREATE = ("create-issue.sh", "create-issue.sh".replace("-", "_"))
+_START = ("start-issue.sh", "start-issue.sh".replace("-", "_"))
+_OTHERS = (
+    "push-branch.sh",
+    "push-branch.sh".replace("-", "_"),
+    "watch-pr.sh",
+    "monitor_pr" + ".sh",
+)
 
-    The search ends at the root of the repository holding ``directory``; without the
-    script there is nothing to route to, so the edit passes (PI-1023).
+
+def _lifecycle_scripts(directory: Path) -> Path | None:
+    """The wrapper folder of a lifecycle project at or above ``directory``.
+
+    The search ends at the root of the repository holding ``directory``; a project
+    with no wrapper at all has no lifecycle, so the edit passes (PI-1023).
     """
     directory = directory.resolve()  # a symlinked path's parents are not the repository's
     for parent in (directory, *directory.parents):
-        if (parent / ".agents" / "scripts" / "create-issue.sh").is_file():
-            return True
+        scripts = parent / ".agents" / "scripts"
+        if any((scripts / name).is_file() for name in (*_CREATE, *_START, *_OTHERS)):
+            return scripts
         if (parent / ".git").exists():  # a folder, or a file in a worktree or submodule
             break
-    return False
+    return None
+
+
+def _how_to_start(scripts: Path) -> str:
+    """The commands to run, or nothing when the project lacks one of them."""
+    create, start = (
+        next((n for n in pair if (scripts / n).is_file()), None) for pair in (_CREATE, _START)
+    )
+    if not create or not start:
+        return ""
+    return (
+        f' Run: .agents/scripts/{create} <type> "<title>" (prints the issue '
+        f"number N), then .agents/scripts/{start} N <type> (branch + "
+        "draft PR in one step); or use the start-task skill."
+    )
 
 
 def _current_branch(directory: Path) -> str | None:
@@ -87,16 +113,16 @@ def evaluate(file_path: Path, cwd: Path, permission_mode: str) -> dict | None:
     """Return the hook verdict for editing ``file_path``, or None to allow."""
     directory = _target_dir(file_path, cwd)
     branch = _current_branch(directory)
-    if branch is None or branch not in _DEFAULT_BRANCHES or not _has_issue_script(directory):
+    if branch is None or branch not in _DEFAULT_BRANCHES:
+        return None
+    scripts = _lifecycle_scripts(directory)
+    if scripts is None:
         return None
     decision = "deny" if permission_mode in _AUTONOMOUS_MODES else "ask"
     reason = (
         f"pre_edit_issue_guard: editing on the default branch ('{branch}'). "
         "Create an issue and a branch first, then edit — every change stays "
-        "traceable as one issue -> one branch -> one PR. Run: "
-        '.agents/scripts/create-issue.sh <type> "<title>" (prints the issue '
-        "number N), then .agents/scripts/start-issue.sh N <type> (branch + "
-        "draft PR in one step); or use the start-task skill. "
+        f"traceable as one issue -> one branch -> one PR.{_how_to_start(scripts)} "
         "(Guardrail only; pre-push and validate-pr also enforce this later.)"
     )
     return {
