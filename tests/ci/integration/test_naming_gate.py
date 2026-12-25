@@ -137,6 +137,15 @@ class TestRatchet:
         green = _gate(repo)
         assert green.returncode == 0, green.stdout + green.stderr
 
+    def test_a_file_named_with_an_alias_is_red(self, repo: Path):
+        # yard#1202: the filter meant for name.alias-expired (the registry's own) dropped these too
+        planted = repo / "docs" / "colour-note.md"
+        planted.parent.mkdir(exist_ok=True)
+        planted.write_text("x\n", encoding="utf-8")
+        red = _gate(repo)
+        assert red.returncode == 1, red.stdout + red.stderr
+        assert "name.alias\tdocs/colour-note.md" in red.stdout, red.stdout
+
     def test_fixing_a_baselined_finding_is_red_until_its_row_is_deleted(self, repo: Path):
         rows = _rows(repo)
         victim = "mypy.ini"

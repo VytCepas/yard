@@ -315,3 +315,50 @@ def test_a_baseline_renamed_and_grown_in_the_adopting_change_is_judged(tmp_path:
     )
     red = _run(tmp_path, "baseline-growth.sh")
     assert red.returncode == 1 and "doc2.baseline" in red.stdout, red.stdout
+
+
+_COUNTS = "# baseline-counts: findings per rule\n"
+
+
+def _codes(repo: Path, name: str, base: str, cases: tuple[tuple[str, int], ...]) -> None:
+    path = repo / "gates" / name
+    path.write_text(base)
+    _on_main_then_branch(repo, "counts")
+    for text, code in cases:
+        path.write_text(text)
+        run = _run(repo, "baseline-growth.sh")
+        assert run.returncode == code, (text, run.stdout)
+
+
+def test_a_declared_count_may_fall_and_never_rise(tmp_path: Path) -> None:
+    """yard#1202: a lower count is a new row, so the gate refused every improvement."""
+    cases = (
+        (_COUNTS + "10\n", 0),
+        (_COUNTS + "9\n", 0),
+        ("9\n", 0),  # the base copy declares it
+        (_COUNTS + "11\n", 1),
+        (_COUNTS + "9\n8\n", 1),
+        (_COUNTS + "finding\n", 1),
+    )
+    _codes(_repo(tmp_path), "paths-baseline.txt", _COUNTS + "10\n", cases)
+
+
+def test_a_declared_count_per_key_may_fall_and_never_rise(tmp_path: Path) -> None:
+    cases = (
+        ("4 E501\n3 E501\n2 F401\n", 0),
+        ("8 E501\n", 0),  # two base rows of one key add up
+        ("9 E501\n", 1),
+        ("5 E501\n3 E501\n3 F401\n", 1),  # one key's fall does not pay for another's rise
+        ("0 B905\n", 1),
+        ("1 E501\n1 E501\n1 E501\n", 1),  # low rows cannot stand in for one
+    )
+    _codes(_repo(tmp_path), "ruff.baseline", _COUNTS + "5 E501\n3 E501\n2 F401\n", cases)
+
+
+def test_numbers_in_an_undeclared_baseline_are_findings(tmp_path: Path) -> None:
+    cases = (
+        ("120\tsrc/a.py\n", 0),
+        ("7\tsrc/a.py\n", 1),
+        (_COUNTS + "7\tsrc/a.py\n", 1),  # declared by the change itself: not yet in force
+    )
+    _codes(_repo(tmp_path), "lines.baseline", "120\tsrc/a.py\n", cases)
