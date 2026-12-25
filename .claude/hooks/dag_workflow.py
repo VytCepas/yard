@@ -479,14 +479,19 @@ def _strip_text_flag_values(cmd: str) -> str:
     return _TEXT_FLAG_RE.sub(_blank, cmd)
 
 
-def _redirect_target_exists(reason: str) -> bool:
-    """Best-effort: scan the redirect message for a `.agents/scripts/<name>`
-    reference and check whether the file exists. If no reference is found,
-    treat the rule as always-applicable (e.g. main/master block).
-    """
-    m = re.search(r"\.agents/scripts/([\w.-]+)", reason)
-    if not m:
-        return True
+# Wrapper name -> the one a project scaffolded before the rename still has (renames.py).
+_OLD_NAMES = {
+    "create_issue.sh": "create_issue.sh",
+    "create_nojira_pr.sh": "create_nojira_pr.sh",
+    "finish_pr.sh": "finish_pr.sh",
+    "promote_review.sh": "promote_review.sh",
+    "push_branch.sh": "push_branch.sh",
+    "start_issue.sh": "start_issue.sh",
+    "monitor_pr.sh": "monitor_pr.sh",
+}
+
+
+def _scripts_dir() -> Path:
     # Resolve the PROJECT's wrapper-scripts dir, never the process CWD (#429).
     # Prefer $CLAUDE_PROJECT_DIR — Claude Code sets it on every hook invocation,
     # including the default plugin mode where this file lives under the plugin
@@ -496,10 +501,24 @@ def _redirect_target_exists(reason: str) -> bool:
     # .agents/scripts). Mirrors prod_guard.py's project-root resolution.
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     if project_dir:
-        scripts_dir = Path(project_dir) / ".agents" / "scripts"
-    else:
-        scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
-    return (scripts_dir / m.group(1)).exists()
+        return Path(project_dir) / ".agents" / "scripts"
+    return Path(__file__).resolve().parent.parent / "scripts"
+
+
+def _reason(message: str, command: str) -> str | None:
+    """*message* spelled with this project's wrappers; None where it has no lifecycle at all.
+
+    A wrapper that is missing drops the hint, never the rule (yard#1203).
+    """
+    scripts = _scripts_dir()
+    for name in re.findall(r"\.agents/scripts/([\w.-]+\.sh)", message):
+        there = next((n for n in (name, _OLD_NAMES[name]) if (scripts / n).exists()), None)
+        if there is None:
+            if any((scripts / n).exists() for pair in _OLD_NAMES.items() for n in pair):
+                return f"`{command}` is blocked by this project's GitHub lifecycle guard."
+            return None
+        message = message.replace(name, there)
+    return message
 
 
 def guard(payload: dict) -> dict | None:
@@ -520,21 +539,19 @@ def guard(payload: dict) -> dict | None:
         cmd_scan += "\n" + _normalize_git_globals(_strip_text_flag_values(exec_bodies))
 
     for pattern, target, message in COMMAND_RULES:
-        if not pattern.search(cmd_scan):
+        found = pattern.search(cmd_scan)
+        if not found:
             continue
         # PI-845: upstream issue filing has no wrapper — let it through.
         if pattern is _ISSUE_CREATE_RE and _is_upstream_issue_create(cmd_scan):
             continue
-        # If the redirect points at a wrapper script that doesn't exist in
-        # this repo, skip (don't block — there's nothing to redirect to).
-        if not _redirect_target_exists(message):
+        reason = _reason(message, found.group(0))
+        if reason is None:  # a repository with no wrapper at all has nothing to steer to
             continue
-
-        reason = message
         if target is not None:
             ok, why = prereqs_satisfied(target)
             if not ok:
-                reason = f"{message}\n\nDAG prerequisite for {target} not met: {why}."
+                reason = f"{reason}\n\nDAG prerequisite for {target} not met: {why}."
         return {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

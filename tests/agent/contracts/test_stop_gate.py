@@ -147,3 +147,60 @@ def test_missing_just_says_so(tmp_path: Path):
         pytest.skip("just is on the minimal PATH")
     assert r.returncode == 0
     assert "just not found" in r.stderr
+
+
+def _run_default(root: Path):
+    """The hook with its default command: no override in the environment."""
+    import os
+
+    env = {**os.environ}
+    env.pop("PROJECT_INIT_STOP_GATE_COMMAND", None)
+    return subprocess.run(
+        ["bash", str(root / ".agents" / "hooks" / "stop-gate.sh")],
+        input=json.dumps({"hook_event_name": "Stop"}),
+        capture_output=True,
+        text=True,
+        cwd=root,
+        env=env,
+        timeout=60,
+    )
+
+
+needs_just = pytest.mark.skipif(shutil.which("just") is None, reason="just not installed")
+
+
+@needs_just
+@pytest.mark.parametrize(
+    ("justfile", "why"),
+    [
+        ("test:\n    exit 1\n", "the justfile has no test-quick recipe"),
+        (None, "there is no justfile"),
+    ],
+)
+def test_the_default_skips_a_project_without_the_recipe(
+    tmp_path: Path, justfile: str | None, why: str
+):
+    root = _project(tmp_path)
+    if justfile:
+        (root / "justfile").write_text(justfile)
+    r = _run_default(root)
+    assert (r.returncode, r.stdout) == (0, "")
+    assert r.stderr.splitlines() == [f"stop-gate: {why}; tests were not run"]
+
+
+@needs_just
+@pytest.mark.parametrize(
+    "justfile",
+    ["test-quick:\n    @echo FAILED test_z; exit 1\n", "test-quick:\n  {{ nope }}\n"],
+)
+def test_the_default_still_blocks_on_red_or_an_unreadable_justfile(tmp_path: Path, justfile: str):
+    root = _project(tmp_path)
+    (root / "justfile").write_text(justfile)
+    assert json.loads(_run_default(root).stdout)["decision"] == "block"
+
+
+@needs_just
+def test_an_explicit_command_is_always_run(tmp_path: Path):
+    root = _project(tmp_path)
+    r = _run(root, {"hook_event_name": "Stop"}, "just test-quick")
+    assert json.loads(r.stdout)["decision"] == "block"
