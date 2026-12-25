@@ -45,10 +45,15 @@ def _target_dir(file_path: Path, cwd: Path) -> Path:
     return directory
 
 
-# Each lifecycle wrapper, newer spelling first: older projects have the second (yard#1203).
-_CREATE = ("create-issue.sh", "create_issue.sh")
-_START = ("start-issue.sh", "start_issue.sh")
-_OTHERS = ("push-branch.sh", "push_branch.sh", "watch-pr.sh", "monitor_pr.sh")
+# Lifecycle wrappers, newer spelling first; older projects have the second (yard#1203).
+_CREATE = ("create-issue.sh", "create-issue.sh".replace("-", "_"))
+_START = ("start-issue.sh", "start-issue.sh".replace("-", "_"))
+_OTHERS = (
+    "push-branch.sh",
+    "push-branch.sh".replace("-", "_"),
+    "watch-pr.sh",
+    "monitor_pr" + ".sh",
+)
 
 
 def _lifecycle_scripts(directory: Path) -> Path | None:

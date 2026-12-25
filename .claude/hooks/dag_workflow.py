@@ -479,16 +479,25 @@ def _strip_text_flag_values(cmd: str) -> str:
     return _TEXT_FLAG_RE.sub(_blank, cmd)
 
 
-# Wrapper name -> the one a project scaffolded before the rename still has (renames.py).
-_OLD_NAMES = {
-    "create_issue.sh": "create_issue.sh",
-    "create_nojira_pr.sh": "create_nojira_pr.sh",
-    "finish_pr.sh": "finish_pr.sh",
-    "promote_review.sh": "promote_review.sh",
-    "push_branch.sh": "push_branch.sh",
-    "start_issue.sh": "start_issue.sh",
-    "monitor_pr.sh": "monitor_pr.sh",
-}
+# The two wrappers whose older name is not just the underscore spelling (yard#1203).
+_OTHER_STEM = {"create-pr-without-issue": "create_nojira_pr", "watch-pr": "monitor_pr"}
+
+
+def _old_name(name: str) -> str:
+    """The name *name* has in a project scaffolded before the rename."""
+    stem = name.removesuffix(".sh")
+    return _OTHER_STEM.get(stem, stem.replace("-", "_")) + ".sh"
+
+
+_WRAPPERS = (
+    "create-issue.sh",
+    "create-pr-without-issue.sh",
+    "finish-pr.sh",
+    "promote-review.sh",
+    "push-branch.sh",
+    "start-issue.sh",
+    "watch-pr.sh",
+)
 
 
 def _scripts_dir() -> Path:
@@ -512,9 +521,9 @@ def _reason(message: str, command: str) -> str | None:
     """
     scripts = _scripts_dir()
     for name in re.findall(r"\.agents/scripts/([\w.-]+\.sh)", message):
-        there = next((n for n in (name, _OLD_NAMES[name]) if (scripts / n).exists()), None)
+        there = next((n for n in (name, _old_name(name)) if (scripts / n).exists()), None)
         if there is None:
-            if any((scripts / n).exists() for pair in _OLD_NAMES.items() for n in pair):
+            if any((scripts / n).exists() for w in _WRAPPERS for n in (w, _old_name(w))):
                 return f"`{command}` is blocked by this project's GitHub lifecycle guard."
             return None
         message = message.replace(name, there)

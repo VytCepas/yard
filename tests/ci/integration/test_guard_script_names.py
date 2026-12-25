@@ -65,10 +65,9 @@ def test_a_missing_script_drops_the_hint_and_keeps_the_rule(
 def test_the_guard_knows_every_renamed_wrapper():
     dag = _load_module(TEMPLATE_HOOK)
     old = {new: before for before, new in renames._SCRIPTS}
-    spelled = {new: old[new] for new in dag._OLD_NAMES}
-    assert spelled == dag._OLD_NAMES
+    assert {new: dag._old_name(new) for new in dag._WRAPPERS} == {n: old[n] for n in dag._WRAPPERS}
     named = {n for *_, m in dag.COMMAND_RULES for n in re.findall(r"scripts/([\w-]+\.sh)", m)}
-    assert named <= set(dag._OLD_NAMES)
+    assert named <= set(dag._WRAPPERS)
 
 
 def _edit_on_main(root: Path, *names: str) -> str:

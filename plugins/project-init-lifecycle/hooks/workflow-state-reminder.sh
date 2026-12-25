@@ -145,14 +145,11 @@ context = (
 
 # Older projects spell the wrappers with underscores: name the one that is there (yard#1203).
 scripts = os.path.join(os.environ.get("PI_PROJECT_DIR", ""), ".agents", "scripts")
-for new, old in (
-    ("create-issue.sh", "create_issue.sh"),
-    ("start-issue.sh", "start_issue.sh"),
-    ("create-pr-without-issue.sh", "create_nojira_pr.sh"),
-    ("push-branch.sh", "push_branch.sh"),
-    ("promote-review.sh", "promote_review.sh"),
-    ("watch-pr.sh", "monitor_pr.sh"),
+other = {"create-pr-without-issue": "create_nojira_pr", "watch-pr": "monitor_pr"}
+for stem in (
+    "create-issue", "start-issue", "create-pr-without-issue", "push-branch", "promote-review", "watch-pr"
 ):
+    new, old = stem + ".sh", other.get(stem, stem.replace("-", "_")) + ".sh"
     if not os.path.exists(os.path.join(scripts, new)) and os.path.exists(os.path.join(scripts, old)):
         context = context.replace(new, old)
 
