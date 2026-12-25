@@ -200,6 +200,23 @@ def test_the_default_still_blocks_on_red_or_an_unreadable_justfile(tmp_path: Pat
 
 
 @needs_just
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"justfile": "mod test-quick\n", "test-quick.just": "default:\n    exit 1\n"},
+        {"../justfile": "test-quick:\n    exit 1\n", "justfile": "set fallback := true\n"},
+    ],
+    ids=["a module", "a parent justfile"],
+)
+def test_red_tests_reached_another_way_still_block(tmp_path: Path, files: dict[str, str]):
+    (tmp_path / "up").mkdir()
+    root = _project(tmp_path / "up")
+    for name, text in files.items():
+        (root / name).write_text(text)
+    assert json.loads(_run_default(root).stdout)["decision"] == "block"
+
+
+@needs_just
 def test_an_explicit_command_is_always_run(tmp_path: Path):
     root = _project(tmp_path)
     r = _run(root, {"hook_event_name": "Stop"}, "just test-quick")

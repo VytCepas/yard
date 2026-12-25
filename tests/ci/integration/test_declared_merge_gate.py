@@ -21,6 +21,11 @@ def test_a_declared_gate_needs_no_harbor(tmp_path: Path, flags: list[str]):
     assert "pr merge" not in calls
 
 
+def test_a_gate_row_with_windows_line_ends_prints_a_clean_command(tmp_path: Path):
+    out, _ = _watch(tmp_path, "--merge", harbor=False, config="merge-gate our-gate\r\n")
+    assert "\n  our-gate o/r 7\n" in out.stdout
+
+
 def test_a_declared_gate_wins_over_harbor(tmp_path: Path):
     out, _ = _watch(tmp_path, "--merge", config="merge-gate our-gate\n")
     assert out.returncode == 3, out.stdout + out.stderr

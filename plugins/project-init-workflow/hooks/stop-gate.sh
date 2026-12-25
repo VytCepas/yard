@@ -48,8 +48,9 @@ if ! command -v "${CMD%% *}" >/dev/null 2>&1 && [ -z "${PROJECT_INIT_STOP_GATE_C
   echo "stop-gate: ${CMD%% *} not found; tests were not run" >&2
   exit 0
 fi
-# The default needs its recipe. An unreadable justfile falls through and blocks (yard#1203).
-if [ -z "${PROJECT_INIT_STOP_GATE_COMMAND:-}" ] && ! SHOWN=$(just --show test-quick 2>&1); then
+# The default needs its recipe. A dry run finds it as the real one does (module, parent justfile) and runs
+# nothing. An unreadable justfile falls through and blocks (yard#1203).
+if [ -z "${PROJECT_INIT_STOP_GATE_COMMAND:-}" ] && ! SHOWN=$(just --dry-run test-quick 2>&1); then
   case "$SHOWN" in
   *"does not contain recipe"*) WHY="the justfile has no test-quick recipe" ;;
   *[Nn]"o justfile found"*) WHY="there is no justfile" ;;

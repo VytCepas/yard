@@ -232,7 +232,7 @@ sys.exit(len(bad))
 _merge_gate() {
   local bin declared cfg="$SCRIPT_DIR/../ship.config"
   [ -f "$cfg" ] || return 1
-  declared=$(awk '$1 == "merge-gate" { sub(/^[ \t]*merge-gate[ \t]*/, ""); sub(/[ \t]*(#.*)?$/, ""); print; exit }' "$cfg")
+  declared=$(awk '$1 == "merge-gate" { sub(/^[ \t]*merge-gate[ \t]*/, ""); sub(/[ \t\r]*(#.*)?$/, ""); print; exit }' "$cfg")
   if [ -n "$declared" ]; then
     printf '%s\n' "$declared"
     return 0
