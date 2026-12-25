@@ -21,7 +21,7 @@ from pathlib import Path
 
 _CHECKS_FRAGMENT = (
     "# Check register fragment\n\n"
-    "Rows in the shape of harbor's `docs/reference/checks.md` register. Empty until this repo owns a check.\n\n"
+    "One row per scheduled or manual check, in the standard's register shape. Empty until this repo owns a check.\n\n"
     "| id | watches | schedule | notifies | red means |\n"
     "|---|---|---|---|---|\n"
 )
@@ -273,8 +273,10 @@ def run_new(argv: list[str]) -> int:
         result = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
     except json.JSONDecodeError:
         result = {}
+    # --adopt scaffolds in a scratch directory; the caller registers this path, not that one.
     result.update(
         {
+            "target": str(target),
             "kind": args.kind,
             "name": name,
             "kit_items": len(items),

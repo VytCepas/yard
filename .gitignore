@@ -36,6 +36,7 @@ logs/
 !.agents/settings.json
 !.agents/agents
 !.agents/config.yaml
+!.agents/checks.md
 # the approval-gate opt-in: manifest, protected-paths register, required checks
 !.agents/ship.conf
 !.agents/protected-paths.tsv
