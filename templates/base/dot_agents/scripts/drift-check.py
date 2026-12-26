@@ -246,6 +246,10 @@ def restore(base: dict[str, str], paths: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     """Run one mode and return its exit code."""
+    if argv[:1] in (["-h"], ["--help"]):
+        print("usage: sh gates/drift-check.sh [--rows | --restore PATH...]\n")
+        print(__doc__)
+        return 0
     if argv and argv[0] != "--rows" and (argv[0] != "--restore" or len(argv) == 1):
         print("usage: sh gates/drift-check.sh [--rows | --restore PATH...]", file=sys.stderr)
         return 2

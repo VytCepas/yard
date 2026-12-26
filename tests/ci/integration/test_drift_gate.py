@@ -166,6 +166,8 @@ def test_control_characters_in_a_path_are_escaped(repo: Path) -> None:
 def test_no_python_is_unchecked_and_wrong_usage_is_two(repo: Path) -> None:
     assert _gate(repo, "--bogus")[0] == 2
     assert _gate(repo, "--restore")[0] == 2
+    code, out = _gate(repo, "--help")
+    assert code == 0 and out.startswith("usage: ")
     resolver = repo / ".agents/hooks/python-resolve.sh"
     resolver.write_text("exit 127\n")
     code, out = _gate(repo)
