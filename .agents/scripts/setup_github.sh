@@ -298,8 +298,8 @@ else
   echo "  $WEB_BASE/$OWNER/$NAME/settings/code_review" >&2
 fi
 
-# Issue labels come from the vendored register, never from a list kept here
-# (harbor#1427). Only missing names are created: none is edited or removed.
+# Issue labels come from the vendored register, never from a list kept here.
+# Only missing names are created: none is edited or removed.
 # Labels protect nothing, so a refusal is a warning and stops this step only.
 ensure_register_labels() {
   local pkg out have name description
