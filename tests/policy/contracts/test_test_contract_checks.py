@@ -16,8 +16,7 @@ from pathlib import Path
 import pytest
 
 from project_init import naming_gate
-from project_init.scaffold import load_preset, scaffold
-from tests.helpers import make_variables
+from tests.helpers import make_variables, scaffold_recorded
 from tools.sync_agents_from_templates import strip_conditional_wrapper
 
 REPO = Path(__file__).resolve().parents[3]
@@ -111,9 +110,9 @@ class TestOnlyTheValidationCheckIsWiredOutsidePython:
     @pytest.mark.parametrize("language", ["node", "go", "rust"])
     def test_non_python_lint_runs_validation_alone(self, tmp_path: Path, language: str) -> None:
         target = tmp_path / "p"
-        scaffold(
+        scaffold_recorded(
             target,
-            load_preset("core"),
+            "core",
             make_variables(language=language, python="", **{language: "true"}),
         )
         just = (target / "justfile").read_text()
@@ -155,7 +154,7 @@ class TestScaffoldRunsIt:
 
     def test_scaffold_lint_goes_red_on_a_planted_nonzero_assertion(self, tmp_path: Path) -> None:
         target = tmp_path / "p"
-        scaffold(target, load_preset("core"), make_variables())
+        scaffold_recorded(target, "core", make_variables())
         assert (target / ".agents" / "scripts" / "check-test-contract.py").is_file()
         (target / "tests").mkdir(exist_ok=True)
         planted = target / "tests" / "test_planted.py"
@@ -226,7 +225,7 @@ class TestDiscoveryCheck:
 
     def test_scaffold_lint_goes_red_on_a_planted_check_file(self, tmp_path: Path) -> None:
         target = tmp_path / "p"
-        scaffold(target, load_preset("core"), make_variables())
+        scaffold_recorded(target, "core", make_variables())
         (target / "tests").mkdir(exist_ok=True)
         (target / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
         _seed_naming(target)

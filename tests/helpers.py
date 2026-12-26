@@ -200,6 +200,17 @@ def fallback_preset(name: str = "obsidian-only") -> dict:
     return {**preset, "layers": [*preset["layers"], *extra]}
 
 
+def scaffold_recorded(target: Path, preset_name: str, variables: dict[str, str]) -> list[Path]:
+    """Scaffold *target* and record what was delivered, as the CLI does; the shipped drift gate needs it (#1185)."""
+    from project_init.scaffold import load_preset, scaffold
+    from project_init.upgrade import write_scaffold_record
+
+    preset = load_preset(preset_name)
+    created = scaffold(target, preset, variables)
+    write_scaffold_record(target, preset["name"], variables, created)
+    return created
+
+
 # Scaffolded paths that are POSIX `sh` by decision, not bash: the naming gate and the
 # standard's vendored package (byte-identical to its source, pinned by MANIFEST.tsv). They
 # must run under a bare /bin/sh with BSD userland, so they are held to an `env sh` shebang

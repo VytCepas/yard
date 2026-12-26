@@ -28,6 +28,8 @@ compared against the project:
   ``upgrade --adopt-manifest <path>`` is the sibling for a deliberate edit: it
   records the file's current bytes as its manifest hash (no render, nothing else
   touched) so a drift check that compares the tree to the manifest reads clean.
+  The project's own ``gates/drift-check.sh`` compares shared files with the base
+  instead, and takes a ``drift.accepted`` row (#1185).
   It refuses a path with no merge base (run ``--adopt-base`` first), since apply
   would overwrite that edit.
 - edited locally, but the render equals its base -> local edit only (the

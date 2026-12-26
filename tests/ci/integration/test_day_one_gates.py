@@ -31,8 +31,7 @@ from pathlib import Path
 import pytest
 
 from project_init import naming_gate
-from project_init.scaffold import load_preset, scaffold
-from tests.helpers import make_variables
+from tests.helpers import make_variables, scaffold_recorded
 
 
 def _require_just() -> None:
@@ -50,7 +49,7 @@ def _require_just() -> None:
 
 def _scaffold(target: Path, language: str) -> None:
     flags = {"language": language, "python": "", language: "true"}
-    scaffold(target, load_preset("core"), make_variables(**flags))
+    scaffold_recorded(target, "core", make_variables(**flags))
     # The CLI baselines the template's own naming findings right after scaffolding
     # (harbor#967); without that step `just lint`'s naming gate is rightly red.
     for script, _baseline in naming_gate.SEEDED_GATES:

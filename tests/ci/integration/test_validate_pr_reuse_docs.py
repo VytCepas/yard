@@ -54,6 +54,11 @@ def test_ready_pr_with_both_lines_passes(target: Path) -> None:
     assert out.returncode == 0, out.stdout + out.stderr
 
 
+def test_a_long_text_after_both_lines_passes(target: Path) -> None:
+    out = _run(target, "Closes #4\n\nReuse: none\nDocs: n/a\n" + "a long text ė\n" * 8_000)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
 def test_crlf_body_from_the_web_editor_passes(target: Path) -> None:
     body = "Closes #4\r\n\r\nReuse: none\r\nDocs: shipped docs, v16.4\r\n"
     assert _run(target, body).returncode == 0
@@ -109,3 +114,38 @@ def test_agents_md_points_at_a_guide_that_exists(target: Path) -> None:
     assert "## Reuse before you write" in guide
     assert "## Read the docs for the installed version" in guide
     assert "`validate-pr`" in guide  # lifecycle is on in this scaffold
+
+
+_METADATA_STEP = "Validate PR workflow metadata"
+
+
+@pytest.mark.parametrize(
+    ("title", "branch"),
+    [
+        ("feat(PI-7): one thing (PI-9)", "feat/PI-7-one-thing"),
+        ("[PI-7][feat] one thing", "feat/PI-7-one-thing"),
+    ],
+    ids=["conventional", "legacy"],
+)
+def test_a_long_body_after_the_issue_line_passes(
+    target: Path, tmp_path: Path, title: str, branch: str
+) -> None:
+    """#1208: `echo | grep -q` and `grep | head -1` failed under pipefail once the text was long."""
+    bash = shutil.which("bash")
+    if bash is None or shutil.which("jq") is None:
+        pytest.skip("bash and jq are needed to run the step")
+    steps = _workflow(target)["jobs"]["pr-format-and-issue"]["steps"]
+    run = next(s for s in steps if s.get("name") == _METADATA_STEP)["run"]
+    gh = tmp_path / "gh"
+    gh.write_text(
+        '#!/bin/sh\n[ "$3" = 7 ] || exit 9\n'
+        'echo \'{"state": "OPEN", "labels": [{"name": "feature"}]}\'\n'
+    )
+    gh.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    env |= {"PR_TITLE": title, "PR_BRANCH": branch}
+    env["PR_BODY"] = "Closes #7\n" + "closes #8 ė\n" * 9_000
+    out = subprocess.run(
+        [bash, "-c", run], env=env, capture_output=True, text=True, check=False, timeout=60
+    )
+    assert out.returncode == 0, out.stdout + out.stderr

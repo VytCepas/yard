@@ -124,11 +124,12 @@ toolchain:
 docs-check:
     sh -c 'if [ -f gates/doc-check.sh ]; then sh gates/doc-check.sh; else echo "doc gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
 
-# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs) and the memory schema when the auto tier ships it. Guarded like `naming`.
-[doc("baseline-growth + config-check + memory lint (gates/)")]
+# baseline-growth (a baseline only shrinks), config-check (mise keys, release-age hold, allowJs), drift-check (a shared file edited here) and the memory schema when the auto tier ships it. Guarded like `naming`.
+[doc("baseline-growth + config-check + drift-check + memory lint (gates/)")]
 gate-checks:
     sh -c 'if [ -f gates/baseline-growth.sh ]; then sh gates/baseline-growth.sh; else echo "baseline-growth gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
     sh -c 'if [ -f gates/config-check.sh ]; then sh gates/config-check.sh; else echo "config-check gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
+    sh -c 'if [ -f gates/drift-check.sh ]; then sh gates/drift-check.sh; else echo "drift-check gate not installed here (project-init upgrade --apply --accept-new naming-gate)"; fi'
     sh -c 'if [ -f .agents/scripts/lint-memory.sh ]; then bash .agents/scripts/lint-memory.sh; fi'
 
 # what CI runs (the full gate)
