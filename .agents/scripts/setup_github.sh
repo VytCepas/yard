@@ -298,6 +298,37 @@ else
   echo "  $WEB_BASE/$OWNER/$NAME/settings/code_review" >&2
 fi
 
+# Issue labels come from the vendored register, never from a list kept here.
+# Only missing names are created: none is edited or removed.
+# Labels protect nothing, so a refusal is a warning and stops this step only.
+ensure_register_labels() {
+  local pkg out have name description
+  pkg="$SCRIPT_DIR/../../vendor/naming"
+  if [ ! -f "$pkg/lint-name.sh" ]; then
+    echo "NOTE: no vendor/naming/ here, so no labels were created from the register."
+    return 0
+  fi
+  out=$(mktemp -d "${TMPDIR:-/tmp}/setup-github.XXXXXX")
+  if ! sh "$pkg/lint-name.sh" --gen labels --root "$out" --registry "$pkg/registry" >/dev/null 2>"$GH_ERR" ||
+    ! have=$(gh label list --repo "$REPO" --limit 1000 --json name -q '.[].name' 2>"$GH_ERR"); then
+    echo "WARNING: no labels were created from the register: $(gh_error)" >&2
+    rm -rf "$out"
+    return 0
+  fi
+  while IFS=$'\t' read -r name description; do
+    case "$name" in '' | '#'* | name) continue ;; esac
+    grep -Fxiq -- "$name" <<<"$have" && continue
+    if ! gh label create "$name" --repo "$REPO" --description "$description" </dev/null >/dev/null 2>"$GH_ERR"; then
+      echo "WARNING: label '$name' was not created, later ones were not tried; re-run to add them: $(gh_error)" >&2
+      rm -rf "$out"
+      return 0
+    fi
+  done <"$out/build/naming/labels.tsv"
+  echo "Issue labels: the register's set is present"
+  rm -rf "$out"
+}
+ensure_register_labels
+
 # --- GitHub Project board field provisioning ---
 # Creates the single-select metadata fields used by board-automation.yml.
 # Requires a token with 'project' scope (set PROJECT_TOKEN env var, or ensure
