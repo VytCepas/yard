@@ -11,8 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from project_init.scaffold import load_preset, scaffold
-from tests.helpers import make_variables
+from tests.helpers import make_variables, scaffold_recorded
 from tests.policy.contracts.test_test_contract_checks import _seed_naming
 
 STACKS = ("python", "node", "go", "rust")
@@ -62,7 +61,7 @@ def project(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFac
     root = tmp_path_factory.mktemp(language)
     target = root / "p"
     flags = {"python": "", language: "true"}
-    scaffold(target, load_preset("core"), make_variables(language=language, **flags))
+    scaffold_recorded(target, "core", make_variables(language=language, **flags))
     # An existing source file, so its name is baselined (the vendored register lacks go and rs).
     (target / SOURCE[language]).write_text("")
     _seed_naming(target)
@@ -133,7 +132,7 @@ def test_the_job_that_lints_checks_out_full_history(tmp_path: Path, language: st
     """At depth 1 there is no merge-base, so the comment check would judge nothing."""
     target = tmp_path / "p"
     flags = {"python": "", language: "true"}
-    scaffold(target, load_preset("core"), make_variables(language=language, **flags))
+    scaffold_recorded(target, "core", make_variables(language=language, **flags))
     jobs = yaml.safe_load((target / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
     linting = [
         job
@@ -151,7 +150,7 @@ def test_the_job_that_lints_checks_out_full_history(tmp_path: Path, language: st
 
 def test_go_gitignore_keeps_the_vendored_naming_package(tmp_path: Path) -> None:
     target = tmp_path / "p"
-    scaffold(target, load_preset("core"), make_variables(language="go", python="", go="true"))
+    scaffold_recorded(target, "core", make_variables(language="go", python="", go="true"))
     _git(target, "init", "-q")
 
     def ignored(rel: str) -> bool:
@@ -207,7 +206,7 @@ class TestValidationCheck:
 def test_go_ci_runs_the_checks_its_lint_action_skips(tmp_path: Path) -> None:
     """The go job lints through golangci-lint-action, never `just lint`."""
     target = tmp_path / "p"
-    scaffold(target, load_preset("core"), make_variables(language="go", python="", go="true"))
+    scaffold_recorded(target, "core", make_variables(language="go", python="", go="true"))
     ci = (target / ".github" / "workflows" / "ci.yml").read_text()
     assert "check-test-contract.py validation --warn" in ci
     assert "check-comments.py" in ci

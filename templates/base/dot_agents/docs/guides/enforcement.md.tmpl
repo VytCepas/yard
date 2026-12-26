@@ -148,6 +148,15 @@ hold is still in `pyproject.toml`, `bunfig.toml` and `renovate.json`; no
 legacy files are listed in `gates/js.baseline`, which only shrinks). When the
 auto memory tier is on, `lint-memory.sh` runs there as well.
 
+`gates/drift-check.sh` (also in `just gate-checks`) fails when a shared file, one
+the template ships and every project runs alike (gates, hooks, scripts, rules,
+skills, workflows), was edited or deleted here. Change it in the template and
+upgrade, or put it back with `sh gates/drift-check.sh --restore <path>`. A
+difference this project needs is a row under `drift.accepted` in
+`.agents/config.yaml`, with a reason; `--rows` prints the rows. A row holds for
+one exact content, so a later edit is red again. Files a project fills in
+(AGENTS.md, docs, the justfile, tool configs, `ci.yml`, `deploy*.yml`) are never judged.
+
 {{#if other_agents}}## Per-surface wiring matrix
 
 Only the Claude Code path is functionally CI-tested. Agent overlays are
