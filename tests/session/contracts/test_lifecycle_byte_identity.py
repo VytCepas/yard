@@ -282,6 +282,9 @@ and left `_ADDED_SINCE_BASELINE`. Deliberate content change, not move-drift. Onl
 
 Exception (yard#1203): the `audit`, `review` and `github-workflow` skills changed on purpose;
 only their three hashes were re-pinned in the no_plugin combos.
+
+Exception (#1208): the `audit` skill names `just lint` and `just test` for Node. Only that one
+hash was re-pinned, in the no_plugin combos.
 """
 
 from __future__ import annotations

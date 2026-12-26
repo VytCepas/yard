@@ -54,6 +54,11 @@ def test_ready_pr_with_both_lines_passes(target: Path) -> None:
     assert out.returncode == 0, out.stdout + out.stderr
 
 
+def test_a_long_text_after_both_lines_passes(target: Path) -> None:
+    out = _run(target, "Closes #4\n\nReuse: none\nDocs: n/a\n" + "a long text ė\n" * 8_000)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
 def test_crlf_body_from_the_web_editor_passes(target: Path) -> None:
     body = "Closes #4\r\n\r\nReuse: none\r\nDocs: shipped docs, v16.4\r\n"
     assert _run(target, body).returncode == 0
