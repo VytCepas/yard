@@ -1,6 +1,6 @@
 {{#if node}}---
 description: Node.js / Bun environment and tooling
-globs: ["**/*.ts", "**/*.tsx", "**/*.js", "package.json", "bun.lockb"]
+globs: ["**/*.ts", "**/*.tsx", "**/*.js", "package.json", "bun.lock"]
 alwaysApply: false
 ---
 
@@ -12,7 +12,7 @@ Uses [`bun`](https://bun.sh). Never `npm` or `npx`.
 bun install       # install deps
 bun run <script>  # run a package.json script
 bunx <package>    # run a binary (replaces npx)
-bun run lint      # lint
+just lint         # lint; package.json has no scripts, the justfile owns the commands
 bun test          # tests
 just sbom         # CycloneDX SBOM via cdxgen (#574) — release.yml attaches it to Releases
 just license      # dependency license scan (#579) — deny GPL/AGPL; tune the recipe's --failOn list

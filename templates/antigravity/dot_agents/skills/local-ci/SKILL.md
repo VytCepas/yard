@@ -36,7 +36,7 @@ the actual failure.
 ## 2. Immediate unblock — the gate already runs locally
 
 `just ci` runs the **same recipes CI runs** (the justfile is the single
-command surface), and the pre-push git hook already enforces it on every
+command surface), and the pre-push git hook already runs its lint on every
 push. Nothing about correctness is blocked — keep working; only the merge
 gate needs the fix below.
 

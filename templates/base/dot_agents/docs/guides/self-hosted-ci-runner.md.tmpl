@@ -24,7 +24,7 @@ gh api /users/{username}/settings/billing/actions      # included vs used minute
 
 Meanwhile, verification never stops: `just ci` runs the exact same gate
 locally (the recipes are what CI runs), and the pre-push git hook already
-enforces it.
+runs its lint.
 
 ## Set up the runner (once)
 

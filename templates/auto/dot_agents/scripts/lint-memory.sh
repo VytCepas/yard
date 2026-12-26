@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lint-memory.sh — validate memory files against SCHEMA.md conventions.
+# lint-memory.sh — validate memory files against schema.md conventions.
 # Agent-agnostic: any agent or hook can call this directly.
 # Exit 0 on clean, exit 1 with actionable messages.
 

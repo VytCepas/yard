@@ -10,6 +10,7 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
+- *(PI-1208)* The PR check no longer fails at random on a long PR text; the Node rule names `bun.lock` and `just lint`, and the `local-ci` skill says what the pre-push hook runs
 - *(PI-1195)* `upgrade` spells the new script names in an unedited file the template no longer ships, such as `backfill-board-done.sh`, and the DAG guard's comment names the renamed hook
 
 ### Changed
