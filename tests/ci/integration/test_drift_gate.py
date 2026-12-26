@@ -100,6 +100,104 @@ def test_a_crlf_checkout_is_not_an_edit(repo: Path) -> None:
     assert _gate(repo)[0] == 0
 
 
+def test_a_shell_script_with_crlf_is_an_edit(repo: Path) -> None:
+    """It no longer runs, and .gitattributes never checks one out that way."""
+    record = repo / ".agents/.upgrade-base.json"
+    record.write_text(json.dumps({**json.loads(record.read_text()), "gates/x.sh": "a\n"}))
+    (repo / "gates/x.sh").write_bytes(b"a\n")
+    assert _gate(repo)[0] == 0
+    (repo / "gates/x.sh").write_bytes(b"a\r\n")
+    assert "gates/x.sh: edited here" in _gate(repo)[1]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".agents/hooks/../../../out",
+        "/tmp/hooks.json",
+        "C:/hooks.json",
+        ".agents\\hooks\\..\\x",
+        "a//hooks.json",
+    ],
+)
+def test_a_record_that_names_a_path_outside_the_project_is_refused(repo: Path, path: str) -> None:
+    (repo / ".agents/.upgrade-base.json").write_text(json.dumps({path: "x", _RULE: "go\n"}))
+    for args in ([], ["--restore", path]):
+        code, out = _gate(repo, *args)
+        assert code == 1 and "not a plain path inside the project" in out
+    assert not (repo.parent / "out").exists()
+
+
+def test_restore_never_writes_through_a_symlink(repo: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep\n")
+    (repo / _HOOK).unlink()
+    (repo / _HOOK).symlink_to(outside)
+    (repo / _RULE).unlink()
+    code, out = _gate(repo, "--restore", _RULE, _HOOK)
+    assert code == 1 and _HOOK in out
+    assert outside.read_text() == "keep\n" and not (repo / _RULE).exists()
+
+
+def test_a_path_that_cannot_be_written_or_read_is_reported(repo: Path) -> None:
+    (repo / _HOOK).unlink()
+    (repo / _HOOK).mkdir()
+    code, out = _gate(repo, "--restore", _HOOK)
+    assert code == 1 and "not restored" in out and "Traceback" not in out
+    code, out = _gate(repo, "--rows")
+    assert code == 1 and f"# {_HOOK}: unreadable" in out
+    assert _gate(repo)[0] == 1
+
+
+def test_control_characters_in_a_path_are_escaped(repo: Path) -> None:
+    name = ".agents/hooks/a\x1b[2J.py"
+    record = repo / ".agents/.upgrade-base.json"
+    record.write_text(json.dumps({name: "x"}))
+    config = repo / ".agents/config.yaml"
+    config.write_text(
+        config.read_text().replace('"manifest"', "").replace("{", f"{{{json.dumps(name)}: 1, ", 1)
+    )
+    code, out = _gate(repo)
+    assert code == 1 and "\x1b" not in out and "\\x1b[2J" in out
+
+
+def test_no_python_is_unchecked_and_wrong_usage_is_two(repo: Path) -> None:
+    assert _gate(repo, "--bogus")[0] == 2
+    resolver = repo / ".agents/hooks/python-resolve.sh"
+    resolver.write_text("exit 127\n")
+    code, out = _gate(repo)
+    assert code == 3 and "UNCHECKED" in out
+
+
+def test_a_second_block_and_an_inline_list_are_red(repo: Path) -> None:
+    config = repo / ".agents/config.yaml"
+    plain = config.read_text()
+    config.write_text("drift:\n  accepted: {}\ndrift:\n  accepted: {}\n" + plain)
+    code, out = _gate(repo)
+    assert code == 1 and "more than one drift: block" in out
+    config.write_text('drift:\n  accepted: {"gates/x.sh": 1}\n' + plain)
+    code, out = _gate(repo)
+    assert code == 1 and "on its own line" in out
+    config.write_text("drift:\n  accepted: {}  # none\n" + plain)
+    assert _gate(repo)[0] == 0
+
+
+def test_every_stack_runs_the_gate_in_lint_and_go_runs_it_in_ci() -> None:
+    root = _TEMPLATES.parent
+    recipes = sorted((root / "tools/justfile-recipes").glob("*.tmpl"))
+    stacks = [p for p in recipes if "\ngate-checks:" in p.read_text()]
+    assert [p.stem for p in stacks] == ["go", "node", "python", "rust"]
+    for path in stacks:
+        body = path.read_text().split("\ngate-checks:", 1)[1].split("\n\n", 1)[0]
+        assert "then sh gates/drift-check.sh; else" in body, path.name
+    ci = (_TEMPLATES / "base/dot_github/workflows/ci.yml.tmpl").read_text()
+    assert (
+        ci.count("run: sh gates/drift-check.sh\n")
+        == ci.count("run: sh gates/naming-check.sh\n")
+        == 1
+    )
+
+
 def test_a_row_accepts_one_exact_content(repo: Path) -> None:
     (repo / _HOOK).write_text("print(2)\n")
     (repo / _RULE).unlink()
@@ -134,6 +232,9 @@ def test_an_unusable_row_is_red(repo: Path, row: str, message: str) -> None:
     good = f'"{_HOOK}": {{sha256: {_sha("mine")}, reason: "x y"}}  # note'
     _config(repo, good)
     assert _gate(repo)[0] == 0
+    config = repo / ".agents/config.yaml"
+    config.write_text(re.sub(r"(?m)^( +)(?=accepted|\")", r"\1\1", config.read_text()))
+    assert _gate(repo)[0] == 0, "any indentation YAML allows"
     _config(repo, *([good] if _CI in row else []), row)
     code, out = _gate(repo)
     assert code == 1 and message in out
@@ -263,4 +364,5 @@ def test_every_template_file_is_judged_or_the_projects_own() -> None:
         ".github/hooks/pre-push",
     } <= judged
     assert not judged & {".github/workflows/ci.yml", ".github/workflows/deploy.yml"}
+    assert not [name for name in judged if name.endswith("README.md")]
     assert not undecided, f"judge these or name them as the project's own: {sorted(undecided)}"

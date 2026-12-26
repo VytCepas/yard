@@ -18,10 +18,13 @@ EXCEPTIONS are rows in ``.agents/config.yaml``, above the scaffold record, one l
 
 A row holds for one exact content. It is red once its file changes again or needs no row.
 A deleted file counts only while the scaffold record lists it: `project-init remove` and a
-template that retires a file take it off that list.
+template that retires a file take it off that list, so an edited leftover is settled by deleting it.
 
-LIMIT: a change that edits a file and its recorded text together passes. CODEOWNERS and the
-review of a change to ``.agents/.upgrade-base.json`` outside an upgrade hold that line.
+AFTER A CONFLICT resolved by hand, the recorded text is still the old one: run
+`project-init upgrade --adopt-base PATH`, which records the new one, and do not --restore.
+
+LIMIT: the gate runs from the tree it judges. A change that also edits the recorded text, this
+script or .agents/hooks/python-resolve.sh can pass; CODEOWNERS and review hold that line.
 """
 
 from __future__ import annotations
@@ -58,7 +61,9 @@ _VALUE = re.compile(
     r"""^\{\s*(?:sha256:\s*["']?([0-9a-fA-F]{64})["']?|deleted:\s*(true))\s*,"""
     r"""\s*reason:\s*("(?:[^"\\]|\\.)*")\s*\}(?:\s+\#.*)?$"""
 )
-_NO_REASON = re.compile(r"^\W*(todo|tbd|why)?\W*$", re.IGNORECASE)
+_NO_REASON = ("", "todo", "tbd", "why")
+# .gitattributes checks these out with LF everywhere; any other text may be CRLF on Windows.
+_ALWAYS_LF = ("*.sh", ".github/hooks/*")
 
 
 class UnreadableError(Exception):
@@ -72,9 +77,16 @@ def is_judged(path: str) -> bool:
     )
 
 
-def digest(data: bytes) -> str:
-    """SHA-256 of *data* with LF line ends, so a CRLF checkout reads the same."""
-    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+def digest(path: str, data: bytes) -> str:
+    """SHA-256 of *data*, read with LF line ends unless *path* must have them on disk."""
+    if not any(fnmatch.fnmatchcase(path, p) for p in _ALWAYS_LF):
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+def say(text: str) -> None:
+    """Print one line; a control character in a path or a row shows as its escape."""
+    print("".join(c if c.isprintable() else ascii(c)[1:-1] for c in text))
 
 
 def read_base() -> dict[str, str]:
@@ -85,6 +97,10 @@ def read_base() -> dict[str, str]:
         raise UnreadableError(f"{BASE} cannot be read ({type(exc).__name__})") from exc
     if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
         raise UnreadableError(f"{BASE} is not a map of path to text")
+    for path in raw:
+        parts = path.replace("\\", "/").split("/")
+        if ":" in parts[0] or not {"", ".", ".."}.isdisjoint(parts):
+            raise UnreadableError(f"{BASE} names {path}, not a plain path inside the project")
     base = {path: text for path, text in raw.items() if is_judged(path)}
     if not base:
         raise UnreadableError(f"{BASE} records no shared file")
@@ -123,7 +139,7 @@ def read_accepted(own: str, record: str, red: list[str]) -> dict[str, str]:
             continue
         if not line[0].isspace():
             in_drift, in_rows = line.startswith("drift:"), False
-        elif in_drift and re.match(r"^  accepted:", line):
+        elif in_drift and not in_rows and re.match(r"^\s+accepted:", line):
             in_rows = True
             if line.split("#")[0].split(":", 1)[1].strip() not in ("", "{}"):
                 red.append(f"{CONFIG}:{number}: write each accepted file on its own line")
@@ -144,7 +160,7 @@ def _read_row(line: str, number: int, accepted: dict[str, str], red: list[str]) 
     path = row[1] or row[2] or row[3]
     if path in accepted:
         red.append(f"{CONFIG}:{number}: a second row for {path}")
-    if _NO_REASON.match(value[3]):
+    if re.sub(r"[\W_]", "", value[3]).lower() in _NO_REASON:
         red.append(f"{CONFIG}:{number}: {path} has no reason")
     accepted[path] = value[1].lower() if value[1] else "deleted"
 
@@ -152,7 +168,7 @@ def _read_row(line: str, number: int, accepted: dict[str, str], red: list[str]) 
 def current(path: str) -> str:
     """The state of *path* in the tree, in the terms an exception row uses."""
     try:
-        return digest(Path(path).read_bytes())
+        return digest(path, Path(path).read_bytes())
     except FileNotFoundError:
         return "deleted"
     except OSError as exc:
@@ -168,14 +184,16 @@ def find_drift(
     for path, text in sorted(base.items()):
         state = current(path)
         row = accepted.get(path)
-        if state == digest(text.encode()) or (state == "deleted" and path not in shipped):
+        if state == digest(path, text.encode()) or (state == "deleted" and path not in shipped):
             if row is not None:
                 red.append(f"{path}: needs no exception any more; delete its row in {CONFIG}")
         elif state != row:
             drifted[path] = state
             what = state if state.startswith(("deleted", "unreadable")) else "edited"
             again = " again since its row was written" if row is not None else ""
-            red.append(f"{path}: {what} here{again}, and the template ships it")
+            red.append(
+                f"{path}: {what} here{again}; it differs from the text the template delivered"
+            )
     red += [
         f"{path}: has a row in {CONFIG}, but is not a file this gate judges"
         for path in sorted(set(accepted) - set(base))
@@ -183,30 +201,44 @@ def find_drift(
     return drifted, red
 
 
-def print_rows(drifted: dict[str, str]) -> None:
+def print_rows(drifted: dict[str, str]) -> int:
     """Print the rows *drifted* needs, for a person to add with a reason each."""
     print("drift:\n  accepted:")
+    code = 0
     for path, state in drifted.items():
-        if not state.startswith("unreadable"):
-            key = "deleted: true" if state == "deleted" else f"sha256: {state}"
-            print(f'    {path}: {{{key}, reason: ""}}')
+        if state.startswith("unreadable"):
+            say(f"    # {path}: {state}, so it has no row")
+            code = 1
+            continue
+        key = "deleted: true" if state == "deleted" else f"sha256: {state}"
+        say(f'    {path}: {{{key}, reason: ""}}')
+    return code
 
 
 def restore(base: dict[str, str], paths: list[str]) -> int:
-    """Write the recorded template text back to each of *paths*; all or none."""
-    unknown = [path for path in paths if path not in base]
-    if unknown or not paths:
-        print(f"[check:drift] cannot restore: {', '.join(unknown) or 'no path given'}")
+    """Write the recorded template text back to each of *paths*, or refuse before writing any."""
+    root = Path.cwd().resolve()
+    refused = [path for path in paths if path not in base]
+    # A symlink on the way would send the write to another file, perhaps outside the project.
+    refused += [p for p in paths if p in base and (root / p).resolve() != root / p]
+    if refused or not paths:
+        say(f"[check:drift] cannot restore: {', '.join(refused) or 'no path given'}")
         return 1
+    code = 0
     for path in paths:
         target = Path(path)
         is_new = not target.exists()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(base[path].encode())
-        if is_new and base[path].startswith("#!"):
-            target.chmod(0o755)
-        print(f"[check:drift] restored {path}")
-    return 0
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base[path].encode())
+            if is_new and base[path].startswith("#!"):
+                target.chmod(0o755)
+        except OSError as exc:
+            say(f"[check:drift] RED {path}: not restored ({type(exc).__name__})")
+            code = 1
+        else:
+            say(f"[check:drift] restored {path}")
+    return code
 
 
 def main(argv: list[str]) -> int:
@@ -225,15 +257,14 @@ def main(argv: list[str]) -> int:
             raise UnreadableError(f"{CONFIG} has no scaffold record")
         accepted = read_accepted(own, record, red)
     except UnreadableError as exc:
-        print(f"[check:drift] RED {exc}; `project-init upgrade --apply` writes it")
+        say(f"[check:drift] RED {exc}; `project-init upgrade --apply` writes it")
         return 1
     drifted, findings = find_drift(base, shipped, accepted)
     if argv:
-        print_rows(drifted)
-        return 0
+        return print_rows(drifted)
     red += findings
     for finding in red:
-        print(f"[check:drift] RED {finding}")
+        say(f"[check:drift] RED {finding}")
     if drifted:
         print(
             "[check:drift] fix: change it in the template and upgrade, or put it back with\n"
