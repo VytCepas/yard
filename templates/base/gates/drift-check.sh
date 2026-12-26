@@ -9,11 +9,16 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+if [ ! -f .agents/scripts/drift-check.py ]; then
+  printf '[check:drift] RED .agents/scripts/drift-check.py is missing, so nothing was judged\n'
+  exit 1
+fi
+# -I: a file beside the script cannot stand in for a standard module such as json.
 rc=0
 if [ -f .agents/hooks/python-resolve.sh ] && command -v bash >/dev/null 2>&1; then
-  bash .agents/hooks/python-resolve.sh .agents/scripts/drift-check.py "$@" || rc=$?
+  bash .agents/hooks/python-resolve.sh -I .agents/scripts/drift-check.py "$@" || rc=$?
 else
-  python3 .agents/scripts/drift-check.py "$@" || rc=$?
+  python3 -I .agents/scripts/drift-check.py "$@" || rc=$?
 fi
 if [ "$rc" -eq 127 ]; then
   printf '[check:drift] UNCHECKED: no Python 3 found\n' >&2

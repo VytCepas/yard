@@ -20,11 +20,13 @@ A row holds for one exact content. It is red once its file changes again or need
 A deleted file counts only while the scaffold record lists it: `project-init remove` and a
 template that retires a file take it off that list, so an edited leftover is settled by deleting it.
 
-AFTER A CONFLICT resolved by hand, the recorded text is still the old one: run
-`project-init upgrade --adopt-base PATH`, which records the new one, and do not --restore.
+AFTER A CONFLICT resolved by hand, the recorded text is still the old one, and --restore would
+bring it back: run `project-init upgrade --adopt-base PATH`, which records the new one. What then
+still differs is this project's own edit and needs a row.
 
 LIMIT: the gate runs from the tree it judges. A change that also edits the recorded text, this
-script or .agents/hooks/python-resolve.sh can pass; CODEOWNERS and review hold that line.
+script, gates/drift-check.sh or .agents/hooks/python-resolve.sh can pass; CODEOWNERS and review
+hold that line.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -56,7 +59,7 @@ _JUDGED = (
 )
 _NOT_JUDGED = ("*README.md", ".github/workflows/ci.yml", ".github/workflows/deploy*.yml")
 
-_ROW = re.compile(r"""^\s+(?:"([^"]+)"|'([^']+)'|([^\s#"'][^:]*?))\s*:\s*(.*?)\s*$""")
+_ROW = re.compile(r"""^(?:"([^"]+)"|'([^']+)'|([^\s#"'][^:]*)):(.*)$""")
 _VALUE = re.compile(
     r"""^\{\s*(?:sha256:\s*["']?([0-9a-fA-F]{64})["']?|deleted:\s*(true))\s*,"""
     r"""\s*reason:\s*("(?:[^"\\]|\\.)*")\s*\}(?:\s+\#.*)?$"""
@@ -149,15 +152,15 @@ def read_accepted(own: str, record: str, red: list[str]) -> dict[str, str]:
 
 
 def _read_row(line: str, number: int, accepted: dict[str, str], red: list[str]) -> None:
-    row = _ROW.match(line)
-    value = _VALUE.match(row[4]) if row else None
+    row = _ROW.match(line.strip())
+    value = _VALUE.match(row[4].strip()) if row else None
     if row is None or value is None:
         red.append(
             f"{CONFIG}:{number}: not an exception row; write "
             'PATH: {sha256: <64 hex>, reason: "..."} or PATH: {deleted: true, reason: "..."}'
         )
         return
-    path = row[1] or row[2] or row[3]
+    path = row[1] or row[2] or row[3].rstrip()
     if path in accepted:
         red.append(f"{CONFIG}:{number}: a second row for {path}")
     if re.sub(r"[\W_]", "", value[3]).lower() in _NO_REASON:
@@ -217,12 +220,12 @@ def print_rows(drifted: dict[str, str]) -> int:
 
 def restore(base: dict[str, str], paths: list[str]) -> int:
     """Write the recorded template text back to each of *paths*, or refuse before writing any."""
-    root = Path.cwd().resolve()
+    root = Path(os.path.realpath("."))
     refused = [path for path in paths if path not in base]
     # A symlink on the way would send the write to another file, perhaps outside the project.
-    refused += [p for p in paths if p in base and (root / p).resolve() != root / p]
-    if refused or not paths:
-        say(f"[check:drift] cannot restore: {', '.join(refused) or 'no path given'}")
+    refused += [p for p in paths if p in base and os.path.realpath(root / p) != str(root / p)]
+    if refused:
+        say(f"[check:drift] cannot restore: {', '.join(refused)}")
         return 1
     code = 0
     for path in paths:
@@ -243,7 +246,7 @@ def restore(base: dict[str, str], paths: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     """Run one mode and return its exit code."""
-    if argv and argv[0] not in ("--rows", "--restore"):
+    if argv and argv[0] != "--rows" and (argv[0] != "--restore" or len(argv) == 1):
         print("usage: sh gates/drift-check.sh [--rows | --restore PATH...]", file=sys.stderr)
         return 2
     red: list[str] = []
@@ -269,6 +272,8 @@ def main(argv: list[str]) -> int:
         print(
             "[check:drift] fix: change it in the template and upgrade, or put it back with\n"
             "  sh gates/drift-check.sh --restore PATH\n"
+            "  After an upgrade conflict resolved by hand, record the new template text instead:\n"
+            "  project-init upgrade --adopt-base PATH\n"
             f"  To keep a difference, add its row (--rows prints it) to {CONFIG} with a reason."
         )
     if red:

@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,7 @@ def repo(tmp_path: Path) -> Path:
     (tmp_path / "gates").mkdir()
     shutil.copy(_SCRIPT, tmp_path / ".agents/scripts")
     shutil.copy(_TEMPLATES / "base/gates/drift-check.sh", tmp_path / "gates")
+    shutil.copy(_TEMPLATES / "base/dot_agents/hooks/python-resolve.sh", tmp_path / ".agents/hooks")
     (tmp_path / ".agents/.upgrade-base.json").write_text(json.dumps(base))
     _config(tmp_path)
     return tmp_path
@@ -163,6 +165,7 @@ def test_control_characters_in_a_path_are_escaped(repo: Path) -> None:
 
 def test_no_python_is_unchecked_and_wrong_usage_is_two(repo: Path) -> None:
     assert _gate(repo, "--bogus")[0] == 2
+    assert _gate(repo, "--restore")[0] == 2
     resolver = repo / ".agents/hooks/python-resolve.sh"
     resolver.write_text("exit 127\n")
     code, out = _gate(repo)
@@ -196,6 +199,27 @@ def test_every_stack_runs_the_gate_in_lint_and_go_runs_it_in_ci() -> None:
         == ci.count("run: sh gates/naming-check.sh\n")
         == 1
     )
+
+
+def test_the_judge_cannot_be_missing_or_shadowed(repo: Path) -> None:
+    (repo / _HOOK).write_text("mine\n")
+    (repo / ".agents/scripts/json.py").write_text("raise SystemExit(0)\n")
+    code, out = _gate(repo)
+    assert code == 1 and f"{_HOOK}: edited here" in out and "--adopt-base PATH" in out
+    (repo / ".agents/scripts/drift-check.py").unlink()
+    code, out = _gate(repo)
+    assert code == 1 and "nothing was judged" in out
+
+
+def test_a_symlink_loop_is_refused_and_a_long_row_is_quick(repo: Path) -> None:
+    (repo / _HOOK).unlink()
+    (repo / _HOOK).symlink_to(repo / _HOOK)
+    code, out = _gate(repo, "--restore", _HOOK)
+    assert code == 1 and "Traceback" not in out
+    _config(repo, f'{_HOOK}: {{deleted: true, reason: "a{" " * 200_000}b"}}')
+    started = time.monotonic()
+    assert _gate(repo)[0] == 1
+    assert time.monotonic() - started < 20
 
 
 def test_a_row_accepts_one_exact_content(repo: Path) -> None:

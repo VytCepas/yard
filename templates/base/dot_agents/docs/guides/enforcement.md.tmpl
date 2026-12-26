@@ -155,7 +155,7 @@ upgrade, or put it back with `sh gates/drift-check.sh --restore <path>`. A
 difference this project needs is a row under `drift.accepted` in
 `.agents/config.yaml`, with a reason; `--rows` prints the rows. A row holds for
 one exact content, so a later edit is red again. After an upgrade conflict resolved by
-hand, run `project-init upgrade --adopt-base <path>` first. Files a project fills in
+hand, run `project-init upgrade --adopt-base <path>` first; what still differs needs a row. Files a project fills in
 (AGENTS.md, docs, the justfile, tool configs, `ci.yml`, `deploy*.yml`) are never judged.
 
 {{#if other_agents}}## Per-surface wiring matrix
