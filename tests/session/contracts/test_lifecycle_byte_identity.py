@@ -285,6 +285,10 @@ only their three hashes were re-pinned in the no_plugin combos.
 
 Exception (#1208): the `audit` skill names `just lint` and `just test` for Node. Only that one
 hash was re-pinned, in the no_plugin combos.
+
+Exception (#1185): the drift gate adds `.agents/scripts/drift-check.py` and one line about it
+in that folder's README. Only those two keys were re-pinned, in all four fixtures, by a re-pin
+that refused to write if any other key had drifted.
 """
 
 from __future__ import annotations

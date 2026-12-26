@@ -8,6 +8,11 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ## [Unreleased]
 
+### Added
+
+- *(PI-1185)* `gates/drift-check.sh`, part of `just lint`: a shared file that a project edited or deleted is red, unless `drift.accepted` in `.agents/config.yaml` lists it with a reason
+- After `upgrade`: run `sh gates/drift-check.sh`; restore each file it names with `--restore <path>`, or add the row `--rows` prints
+
 ### Bug Fixes
 
 - *(PI-1208)* The PR and issue checks no longer fail at random on a long text; the Node rule and the `audit` skill name `just lint`, and the `local-ci` skill says what the pre-push hook runs

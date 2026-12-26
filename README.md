@@ -370,6 +370,11 @@ project-init upgrade --adopt-base justfile                  # only when the file
 project-init upgrade --adopt-manifest justfile .gitignore   # paths relative to the project
 ```
 
+A shared file (a gate script, hook, script, rule, skill or workflow) also needs a row with
+a reason under `drift.accepted` in `.agents/config.yaml`: the project's own
+`gates/drift-check.sh`, part of `just lint`, compares it with the merge base, not with the
+manifest. `sh gates/drift-check.sh --rows` prints the row.
+
 A scaffold file the project removed or renamed on purpose reads as `missing` drift
 instead. `--forget-manifest` drops its manifest entry, and only that: it refuses a
 path the manifest does not list or that still exists (a symlink counts, dangling or

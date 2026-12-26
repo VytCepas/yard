@@ -115,6 +115,11 @@ hooks:
 {{#if memory}}# memory/{{#if obsidian}} and vault/{{/if obsidian}} are always preserved.
 {{/if memory}}# preserve: ["ci.yml", "justfile", "docs/*.md"]
 
+drift:
+  # Files the template ships that this project changes on purpose, one per line
+  # with a reason; `sh gates/drift-check.sh --rows` prints the lines (yard#1185).
+  accepted: {}
+
 updates:
   # Addition-group consent state (#249): IDs the owner has declined are stored
   # here and suppressed on future `upgrade --apply` unless the upstream addition
