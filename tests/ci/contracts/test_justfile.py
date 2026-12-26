@@ -408,5 +408,5 @@ def test_gate_checks_says_so_when_a_gate_script_is_missing() -> None:
     """yard#1154: a deleted baseline-growth.sh passed silently; say "not installed" like toolchain."""
     for path in (_REPO_ROOT / "tools" / "justfile-recipes").glob("*.tmpl"):
         for line in path.read_text().splitlines():
-            if "gates/baseline-growth.sh ]" in line or "gates/config-check.sh ]" in line:
+            if re.search(r"gates/(baseline-growth|config-check|drift-check)\.sh \]", line):
                 assert "not installed here" in line, f"{path.name}: {line.strip()}"

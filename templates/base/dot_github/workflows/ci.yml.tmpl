@@ -500,6 +500,10 @@ jobs:
       - name: Toolchain gate
         run: sh gates/toolchain-check.sh
 
+      # A file the template ships was edited here, same reason: part of `just lint`.
+      - name: Shared files gate
+        run: sh gates/drift-check.sh
+
       - name: Task validation blocks and comment length
         run: |
           python3 .agents/scripts/check-test-contract.py validation --warn
