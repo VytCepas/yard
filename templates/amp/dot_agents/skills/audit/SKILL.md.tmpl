@@ -85,7 +85,7 @@ For every SKILL.md in `.agents/skills/*/`:
 
 1. **Language match** — CI commands must match the project language from config.yaml:
    - Python: `uv run ruff`, `uv run pytest`
-   - Node: `bun run lint`, `bun test`
+   - Node: `just lint`, `just test`
    - Go: `golangci-lint run`, `go test`
    - None: no lint/test steps expected
 2. **PR validation workflow** — if `validate-pr.yml` exists, check its title regex matches the format in project-init.md

@@ -15,6 +15,7 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
+- *(PI-1208)* The PR and issue checks no longer fail at random on a long text; the Node rule and the `audit` skill name `just lint`, and the `local-ci` skill says what the pre-push hook runs
 - *(PI-1195)* `upgrade` spells the new script names in an unedited file the template no longer ships, such as `backfill-board-done.sh`, and the DAG guard's comment names the renamed hook
 
 ### Changed
