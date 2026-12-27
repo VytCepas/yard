@@ -83,8 +83,7 @@ PATHS = [
     # Not the start of a statement, so another folder or another reader.
     "env -C certs python3 - <<'EOF'\nx = server.key\nEOF",
     _write("a;xargs cat<b.py", "f(server.key)"),
-    # On its own this call only writes: test_prod_admission_hook_written_text.py.
-    _write("list.txt", "(server.key)", "\nxargs cat < list.txt"),
+    _write("list.txt", "(server.key)"),
     _write("k.js", "show(fs.readFileSync(conf.key))", "\nnode k.js"),
     # A source file that a shell then reads, in every spelling of a shell.
     *(
@@ -239,15 +238,15 @@ class TestAttributesPI1182:
 
 
 class TestTextForAFilePI1182:
-    """The SQL rules read code written beside other commands, and name the other way."""
+    """The SQL rules read code written to a file as before, and name the other way."""
 
     HINT = "write it with your file-writing tool, if you have one"
 
     @pytest.mark.parametrize(
         "command",
         [
-            _write("app.py", 'db.execute("DELETE FROM notes WHERE id = ?", (1,))', "\nmake"),
-            _write("schema.sql", "DROP TABLE notes;", "\nmake"),
+            _write("app.py", 'db.execute("DELETE FROM notes WHERE id = ?", (1,))'),
+            _write("schema.sql", "DROP TABLE notes;"),
             "psql <<'EOF'\nTRUNCATE TABLE notes;\nEOF",
         ],
     )

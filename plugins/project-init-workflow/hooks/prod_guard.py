@@ -1918,61 +1918,9 @@ def _exposes_secret(command: str) -> str | None:
     return None
 
 
-_JQ_FILTER = re.compile(r"'(?:[.\[{(]|\w+[\[( ])[^']*'")
-_JQ_READS = re.compile(r"\\\(|#|\b(?:import|include|input_filename)\b")
-#: An argument that is an option of `jq`, or that the shell may turn into one.
-_JQ_OPTION = re.compile(r"[-*?{\[]|\"?\$(?!HOME\b|TMPDIR\b)")
-
-
-def _without_jq_filters(command: str) -> str:
-    """*command* with the quoted filters of `jq` blank: `.key` in one is a field, not a file."""
-    known = "jq" in command and not re.search(r"\bPATH\b|\bpath\+?=", command)
-    simples, _comments = (known and _lex(command)) or ([], [])
-    chars = list(command)
-    for words in (simple.words for simple in simples):
-        i = 1
-        while i < len(words) and re.fullmatch(r"-[rcesnSMj]+|--arg|--argjson", words[i].text):
-            i += 3 if words[i].text.startswith("--") else 1
-        if i >= len(words) or words[0].text != "jq" or not _JQ_FILTER.fullmatch(words[i].text):
-            continue
-        # A string in the filter can name a file for the next command, so it is still read.
-        text = re.sub(r"\\\([^()\"]*\)", "_", words[i].text)
-        strings = " ".join(re.sub(r"\\[^(]", "_", text).split('"')[1::2])
-        options = any(_JQ_OPTION.match(word.text) for word in words[i + 1 :])
-        if not (options or _JQ_READS.search(text) or _SECRET_PATH.search(f" {strings}")):
-            chars[words[i].start : words[i].start + len(words[i].text)] = "_" * len(words[i].text)
-    return command if any(map(_ends_analysis, simples)) else "".join(chars)
-
-
-#: What may stand before `--exclude` so that it is an option, not the value of one: a word that
-#: is no option, or options of `rsync`, `tar` and `grep` that take no value.
-_BEFORE_EXCLUDE = re.compile(r"[^-].*|-[avzrhnPutlpoqcx]*|--[\w-]+=.*|--(?:archive|delete|dry-run)")
-#: A name that the shell hands over as one word: from two, the second would be read.
-_ONE_NAME = r"(?:'[^']*'|\"[^\"$`\\]*\"|[\w./-]+)"
-_EXCLUDES = re.compile(rf"--exclude={_ONE_NAME}")
-
-
-def _without_excluded(command: str) -> str:
-    """*command* with the names blank that `rsync`, `tar` or `grep` is told to leave out."""
-    known = "--exclude" in command and not re.search(r"\bPATH\b|\bpath\+?=", command)
-    simples, _comments = (known and _lex(command)) or ([], [])
-    chars = list(command)
-    for words in (simple.words for simple in simples):
-        if not words or words[0].text not in ("rsync", "tar", "grep"):
-            continue
-        if any(word.text == "--" for word in words):
-            continue
-        for before, word, name in zip(words, words[1:], [*words[2:], words[0]]):  # noqa: B905
-            alone = word.text == "--exclude" and _BEFORE_EXCLUDE.fullmatch(before.text)
-            if alone and re.fullmatch(_ONE_NAME, name.text):
-                chars[name.start : name.start + len(name.text)] = "_" * len(name.text)
-            elif _EXCLUDES.fullmatch(word.text):
-                chars[word.start : word.start + len(word.text)] = "_" * len(word.text)
-    return command if any(map(_ends_analysis, simples)) else "".join(chars)
-
-
 #: The authorities that the system trusts are public.
 _PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
+_PLAIN_NAME = re.compile(r"[\w./~@+-]+")
 
 
 def _statement_exposes(statement: list[str]) -> str | None:
@@ -2044,7 +1992,8 @@ def _statement_exposes(statement: list[str]) -> str | None:
             if rest:
                 tokens = [t for t in tokens if t is not rest[0]]
         if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
-            tokens = [t for k, t in enumerate(tokens) if tokens[k - 1] != "-in"]
+            pairs = zip(["", *tokens], tokens)  # noqa: B905
+            tokens = [t for before, t in pairs if before != "-in" or not _PLAIN_NAME.fullmatch(t)]
         tokens = [t for t in tokens if not _PUBLIC_CERTIFICATE.fullmatch(t)]
         if _SECRET_PATH.search(" " + " ".join(tokens)):
             return "read of a secret-bearing file"
@@ -2413,57 +2362,18 @@ def _verdict(reason: str, permission_mode: str, problems: list[str] | None = Non
     }
 
 
-# ── A command that only writes text ─────────────────────────────────────────
-# Nothing in it runs. The WHOLE command has to be such blocks, because anything else in it
-# could run the text. A shell script, and a file obeyed by its name, stay judged.
-_PATH = r"(?:\$(?:HOME|TMPDIR|\{HOME\}|\{TMPDIR\})(?:/[\w./~@+-]*)?|[\w./~@+][\w./~@+-]*)"
-_PATH = rf"(?P<path>\"{_PATH}\"|'{_PATH}'|{_PATH})[ \t]*"
-_ENTERS = re.compile(rf"[ \t]*(?:mkdir[ \t]+-p|(?P<cd>cd))[ \t]+{_PATH}", re.ASCII)
-_FEEDS = re.compile(r"<<[ \t]*(['\"])([A-Za-z_][A-Za-z0-9_]*)\1")
-_WRITES = re.compile(
-    rf"[ \t]*(?:cat[ \t]*>>?[ \t]*|(?P<tee>tee)[ \t]+(?:-a[ \t]+)?){_PATH}"
-    r"(?(tee)(?:>[ \t]*/dev/null[ \t]*)?)",
-    re.ASCII,
-)
-_OBEYED_BY_NAME = re.compile(
-    r"(?i)^/dev/|(?:^|/)(?:\.config/git/|\.git(?:/|config|attributes|modules)|\.venv/|s?bin/[^/.]*$)"
-)
-_SHELL_SCRIPT = re.compile(
-    r"(?i)\.(?:(?:ba|z|k|c|fi)?sh|command|profile|\w*rc|env)$|(?:^|/)(?!\.\w*ignore$)\.?[^/.]*$"
-)
-_SHEBANG = re.compile(r"\s*#!.*sh\b")
-
-
-def _without_written_text(command: str, cwd: Path | None) -> str:
-    """*command* without the text of its heredocs, where it does nothing but write them."""
-    lines, kept, folder, i = command.split("\n"), [], f"{cwd}/", 0
-    while i < len(lines):
-        parts = lines[i].split("&&")
-        kept.append(lines[i])
-        i += 1
-        for n, part in enumerate(parts, 1):
-            enters, fed = _ENTERS.fullmatch(part), _FEEDS.search(part)
-            file = fed and _WRITES.fullmatch(f"{part[: fed.start()]} {part[fed.end() :]}")
-            if enters:
-                folder += enters["path"].strip("\"'") + "/" if enters["cd"] else ""
-            elif file and n == len(parts) and len(folder) < 1024:
-                name = file["path"].strip("\"'")
-                end = next((k for k in range(i, len(lines)) if lines[k] == fed[2]), None)
-                script = _SHELL_SCRIPT.search(name) or _SHEBANG.match("".join(lines[i : i + 1]))
-                if end is None or script or any(map(_OBEYED_BY_NAME.search, (name, folder + name))):
-                    return command
-                kept.append(fed[2])
-                i = end + 1
-            elif part.strip(" \t") or len(parts) > 1:
-                return command
-    return command if "\r" in command or "\0" in command else "\n".join(kept)
-
-
 # ── A wildcard in the temp folder that all sessions share ───────────────────
 # Not read here: `find -delete`, `xargs rm`, and a loop over the names.
 _TEMP_VARIABLE = re.compile(r"\$(?:TMPDIR(?!\w)|\{TMPDIR[^}]*\})")
 _RM_HARD = re.compile(r"-(?=[A-Za-z]*[rRf])[A-Za-z]+|--recursive|--force")
-_BLOCK_WORDS = frozenset({"do", "then", "else", "{", "!", "if", "while", "until"})
+#: What may stand before `rm`. Behind anything else, such as `ssh` or `docker`, it is another
+#: machine's folder, or only text.
+_BEFORE_RM = frozenset(
+    {
+        *("do", "then", "else", "{", "!", "if", "while", "until", "time", "sudo", "command"),
+        *("env", "exec", "nohup", "eval", "sh", "bash", "zsh"),
+    }
+)
 _MKTEMP = r"\"?\$\(mktemp -d\w*(?:[ \t]+[^\s;&|()<>`]+)*\)\"?"
 #: TMPDIR is a folder of one's own when the command starts by making it so.
 _OWN_TMPDIR = re.compile(
@@ -2487,15 +2397,21 @@ def _deletes_shared_temp(text: str, cwd: Path | None, *, own: bool) -> bool:
         rest = word[found.end() :] if found else "-"
         return posixpath.normpath(f"//{rest}").strip("/").partition("/")[0]
 
-    here = not below(str(cwd))
-    for part in re.split(r"[;&|\n()`]", text):
+    here, outside = not below(str(cwd)), []
+    for part in re.split(r"([;&|\n)`]|(?<![\w.])\()", text):
+        if part == "(":
+            outside.append(here)
+        elif part == ")" and outside:
+            here = outside.pop()  # a `cd` in a subshell ends with it
         words = part.split()
-        first = next((k for k, word in enumerate(words) if word not in _BLOCK_WORDS), 0)
-        if words[first : first + 1] == ["cd"]:
-            here = not below(next((w for w in words[first + 1 :] if w[0] != "-"), ""))
-        rm = next((k for k, w in enumerate(words) if w.rsplit("/", 1)[-1] == "rm"), len(words))
-        if any(_RM_HARD.fullmatch(word) for word in words[rm:]):
-            for word in words[rm + 1 :]:
+        before = (w in _BEFORE_RM or re.match(r"-|\w+=", w) for w in words)
+        words = words[next((k for k, skipped in enumerate(before) if not skipped), len(words)) :]
+        if words[:1] == ["cd"]:
+            here = not below(next((w for w in words[1:] if w[0] != "-"), ""))
+        if not words or words[0].rsplit("/", 1)[-1] != "rm":
+            continue
+        if any(_RM_HARD.fullmatch(word) for word in words):
+            for word in words[1:]:
                 if here and word[0] not in "/~$-":
                     word = f"/tmp/{word}"  # noqa: S108 — read, not used
                 name = below(word)
@@ -2504,10 +2420,10 @@ def _deletes_shared_temp(text: str, cwd: Path | None, *, own: bool) -> bool:
     return False
 
 
-#: What a refusal names passes this guard: test_prod_admission_hook_written_text.py.
+#: What a refusal names passes this guard: test_prod_admission_hook_ways.py.
 _FILE_WAY = (
-    "If this is text for a file, write it with your file-writing tool, if you have one, or in a "
-    "call that is only `cat > FILE <<'END'` with the text (not for a shell script). "
+    "If the text is only meant to go into a file, write it with your "
+    "file-writing tool, if you have one, instead of a shell command. "
 )
 
 
@@ -2521,7 +2437,6 @@ def evaluate(
     """Return the hook verdict for *command*, run in *cwd*, or None to let it through."""
     if any(p.search(command) for p in allow):
         return None
-    command = _without_written_text(command, cwd)
     way = _FILE_WAY if "<<" in command else ""
     # Computed once, not per rule: 20-odd rules over the same string.
     prose_free = _without_prose(command)
@@ -2576,8 +2491,7 @@ def evaluate(
             permission_mode,
             problems,
         )
-    reads = _without_excluded(_without_jq_filters(command))
-    exposure = _exposes_secret(_without_attributes(reads, cwd))
+    exposure = _exposes_secret(_without_attributes(command, cwd))
     if exposure is not None:
         return _verdict(
             f"prod_guard: '{exposure}' — its contents would enter the transcript "
