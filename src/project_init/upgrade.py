@@ -2795,7 +2795,8 @@ def _print_report(
             report.conflicts,
             "locally edited — would be written as .new siblings"
             if not applied
-            else "locally edited — rendered as .new siblings",
+            else "locally edited — rendered as .new siblings; one made by a merge holds"
+            " <<<<<<< markers, so resolve them before you copy it over the file",
         ),
         ("skipped", report.skipped, "left drifted by interactive choice — re-offered next upgrade"),
         ("removed", report.removed, "no longer rendered (left in place)"),

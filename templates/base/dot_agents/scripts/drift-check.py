@@ -64,7 +64,10 @@ _VALUE = re.compile(
     r"""^\{\s*(?:sha256:\s*["']?([0-9a-fA-F]{64})["']?|deleted:\s*(true))\s*,"""
     r"""\s*reason:\s*("(?:[^"\\]|\\.)*")\s*\}(?:\s+\#.*)?$"""
 )
+# What git and `project-init upgrade` write around a merge nobody has resolved yet.
+_UNMERGED = re.compile(rb"^<{7} .*^>{7} ", re.MULTILINE | re.DOTALL)
 _NO_REASON = ("", "todo", "tbd", "why")
+_NO_ROW = ("unreadable", "unresolved merge")
 # .gitattributes checks these out with LF everywhere; any other text may be CRLF on Windows.
 _ALWAYS_LF = ("*.sh", ".github/hooks/*")
 
@@ -168,10 +171,12 @@ def _read_row(line: str, number: int, accepted: dict[str, str], red: list[str]) 
     accepted[path] = value[1].lower() if value[1] else "deleted"
 
 
-def current(path: str) -> str:
+def current(path: str, delivered: str) -> str:
     """The state of *path* in the tree, in the terms an exception row uses."""
     try:
-        return digest(path, Path(path).read_bytes())
+        data = Path(path).read_bytes()
+        state = digest(path, data)
+        return "unresolved merge" if state != delivered and _UNMERGED.search(data) else state
     except FileNotFoundError:
         return "deleted"
     except OSError as exc:
@@ -185,14 +190,15 @@ def find_drift(
     drifted: dict[str, str] = {}
     red: list[str] = []
     for path, text in sorted(base.items()):
-        state = current(path)
+        delivered = digest(path, text.encode())
+        state = current(path, delivered)
         row = accepted.get(path)
-        if state == digest(path, text.encode()) or (state == "deleted" and path not in shipped):
+        if state == delivered or (state == "deleted" and path not in shipped):
             if row is not None:
                 red.append(f"{path}: needs no exception any more; delete its row in {CONFIG}")
         elif state != row:
             drifted[path] = state
-            what = state if state.startswith(("deleted", "unreadable")) else "edited"
+            what = state if state.startswith(("deleted", *_NO_ROW)) else "edited"
             again = " again since its row was written" if row is not None else ""
             red.append(
                 f"{path}: {what} here{again}; it differs from the text the template delivered"
@@ -209,7 +215,7 @@ def print_rows(drifted: dict[str, str]) -> int:
     print("drift:\n  accepted:")
     code = 0
     for path, state in drifted.items():
-        if state.startswith("unreadable"):
+        if state.startswith(_NO_ROW):
             say(f"    # {path}: {state}, so it has no row")
             code = 1
             continue

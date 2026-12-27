@@ -1080,11 +1080,12 @@ jobs:
           version: "0.11.7"
 
       # --offline: the same verdict here and in `just lint`, with no token.
+      # --strict-collection: a file that does not parse fails instead of being skipped.
       - name: Run zizmor
         env:
           # renovate: datasource=pypi depName=zizmor
           ZIZMOR_VERSION: 1.33.1
-        run: uvx "zizmor@${ZIZMOR_VERSION}" --offline .github/workflows
+        run: uvx "zizmor@${ZIZMOR_VERSION}" --offline --strict-collection .github/workflows
 
   # Dependency license compliance (#579): flag copyleft (GPL/AGPL) dependencies
   # pulled in transitively — a permissive-licensed project (MIT/Apache-2.0)

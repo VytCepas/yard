@@ -15,6 +15,10 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
+- *(PI-1212)* The drift gate refuses a shared file with unresolved merge markers, even one with a row, and `upgrade` says when a `.new` file holds them
+- *(PI-1212)* zizmor fails on a workflow it cannot parse, in `just lint` and in CI; before, it skipped the file and passed
+- *(PI-1212)* `setup-environment-protection.sh` shows why a branch policy was refused instead of "may already exist"
+- *(PI-1212)* `AGENTS.md` and the Node rule no longer name a wrong place or a missing `scripts` block, the code map leaves out mutmut's mutants, and `pre-push` is in `shfmt -i 2` style
 - *(PI-1208)* The PR and issue checks no longer fail at random on a long text; the Node rule and the `audit` skill name `just lint`, and the `local-ci` skill says what the pre-push hook runs
 - *(PI-1195)* `upgrade` spells the new script names in an unedited file the template no longer ships, such as `backfill-board-done.sh`, and the DAG guard's comment names the renamed hook
 

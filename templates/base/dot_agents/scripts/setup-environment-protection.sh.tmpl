@@ -77,11 +77,13 @@ trap 'rm -f "$BODY"' EXIT
 
 # Each environment's cloud account is only as safe as the branches that may use it.
 restrict_to_base() { # <environment>
-  if gh api "repos/$OWNER/$NAME/environments/$1/deployment-branch-policies" \
-    -X POST -f name="$BASE" >/dev/null 2>&1; then
+  local policies="repos/$OWNER/$NAME/environments/$1/deployment-branch-policies" why
+  if why=$(gh api "$policies" -X POST -f name="$BASE" 2>&1 >/dev/null); then
     echo "  $1 restricted to '$BASE'"
+  elif gh api "$policies" --jq '.branch_policies[].name' 2>/dev/null | grep -Fx -- "$BASE" >/dev/null; then
+    echo "  $1 already restricted to '$BASE'"
   else
-    echo "  (branch policy for '$BASE' on $1 may already exist)"
+    echo "WARNING: $1 is not restricted to '$BASE': $why" >&2
   fi
 }
 

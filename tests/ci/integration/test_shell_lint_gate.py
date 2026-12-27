@@ -23,9 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from project_init.scaffold import load_preset, overlay_layers, scaffold
+from project_init.scaffold import _render, load_preset, overlay_layers, scaffold
 from tests.helpers import make_variables
 
+_HOOKS = Path(__file__).resolve().parents[3] / "templates/base/dot_github/hooks"
 _SHFMT = shutil.which("shfmt")
 _SHELLCHECK = shutil.which("shellcheck")
 
@@ -45,6 +46,19 @@ def _require(tool: str | None, name: str) -> str:
     if os.environ.get("CI"):
         pytest.fail(f"{msg} — required in CI so the {name} scaffold-lint gate can't silently skip")
     pytest.skip(msg)
+
+
+@pytest.mark.parametrize("lifecycle", ["true", ""])
+@pytest.mark.parametrize("hook", ["commit-msg", "pre-commit", "pre-push.tmpl"])
+def test_the_git_hooks_are_shfmt_clean(hook: str, lifecycle: str) -> None:
+    """yard#1212: they have no .sh name, so the recipe's `shfmt -d -i 2` never saw them."""
+    shfmt = _require(_SHFMT, "shfmt")
+    text = (_HOOKS / hook).read_text(encoding="utf-8")
+    if hook.endswith(".tmpl"):
+        flags = {"lifecycle": lifecycle, "lifecycle_off": "" if lifecycle else "true"}
+        text = _render(text, make_variables(**flags))
+    done = subprocess.run([shfmt, "-d", "-i", "2"], input=text, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def _service_deploy_lifecycle(target: Path) -> Path:
