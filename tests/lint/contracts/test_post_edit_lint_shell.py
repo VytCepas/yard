@@ -121,6 +121,20 @@ def test_sed_really_run_is_seen(project: Path):
     assert "F821" in _fire(project, "Bash", {"command": _WRITES["sed-suffix"]})
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "# don't lose this\necho 'print(missing)' > mod.py",
+        "echo 'print(missing)' > mod.py # it's the module",
+        "echo \"$#\" 'a # b' > mod.py",
+    ],
+    ids=["line", "trailing", "no-comment"],
+)
+def test_an_apostrophe_in_a_comment_hides_no_write(project: Path, command: str):
+    _write(project / "mod.py")
+    assert "F821" in _fire(project, "Bash", {"command": command})
+
+
 def test_cd_then_relative_path(project: Path):
     _write(project / "pkg" / "mod.py")
     command = "cd pkg && sed -i 's/ok/missing/' mod.py"

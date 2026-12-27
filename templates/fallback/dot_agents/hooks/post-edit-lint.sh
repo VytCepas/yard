@@ -56,14 +56,14 @@ while lines:
         if re.search(r'\bpython', line):
             code.append('\n'.join(body))
 
-lex = shlex.shlex('\n'.join(shell), posix=True, punctuation_chars='();<>|&\n')
+# Comments go first: an apostrophe in one is no quote to the shell.
+QUOTED = r'''('[^']*'|"(?:\\.|[^"\\])*"|\\.)'''
+text = re.sub(QUOTED + r'|(?<![^\s;&|()])#[^\n]*', lambda m: m.group(1) or '', '\n'.join(shell), flags=re.S)
+lex = shlex.shlex(text, posix=True, punctuation_chars='();<>|&\n')
 lex.whitespace, lex.whitespace_split, lex.commenters = ' \t\r', True, ''
-segments, words, redirect, comment = [], [], '', False
+segments, words, redirect = [], [], ''
 for tok in list(lex) + ['\n']:
     punct = bool(tok) and not tok.strip('();<>|&\n')
-    if comment and '\n' not in tok:
-        continue
-    comment = False
     if punct:
         redirect = tok if ('>' in tok or '<' in tok) else ''
         if not redirect:
@@ -73,8 +73,6 @@ for tok in list(lex) + ['\n']:
         if '>' in redirect:
             targets.append(tok)
         redirect = ''
-    elif tok.startswith('#'):
-        comment = True
     else:
         words.append(tok)
 
