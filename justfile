@@ -28,7 +28,7 @@ lint:
 # scaffold ships (templates/base), pointed at this root, its naming-exemptions.tsv and gates/naming.baseline.
 [doc("naming standard ratchet over this repo's own tree (the shipped gate, NAMING_ROOT=.)")]
 naming:
-    NAMING_ROOT=. sh templates/base/gates/naming-check.sh
+    NAMING_ROOT=. NAMING_TEST_PATH=1 sh templates/base/gates/naming-check.sh
 
 # this repo's copies of fresh-checks.tsv, decision-reach.tsv and doc-folders.tsv against the schema Harbor owns (the vendored schemas.tsv row)
 [doc("contracts/*.tsv columns match the vendored schema; Harbor owns the schema, this repo the rows (ADR-033)")]
