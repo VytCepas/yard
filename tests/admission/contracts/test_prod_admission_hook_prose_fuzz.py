@@ -162,6 +162,30 @@ SHAPES: list[tuple[str, str, str]] = [
     # Without `-e` git opened no editor; `mkdir` overwrote `$_`.
     ("prefixed_commit_no_edit", 'env GIT_EDITOR=sh git commit -m "{P}"', "inert"),
     ("prefixed_echo_overwritten", 'A=1 echo "{P}"; mkdir d && cd "$_"', "inert"),
+    # Text that goes into a file, and the same text once something can run the file.
+    # `heredoc_beside_pipe` ran in bash: the left side of a pipe is alive meanwhile.
+    ("heredoc_to_file", "cat " + REDIR + " n.md <<'EOF'\n{P}\nEOF", "inert"),
+    ("heredoc_then_run", "cat " + REDIR + " n.md <<'EOF'\n{P}\nEOF\n" + SH + " n.md", "executes"),
+    ("heredoc_piped", "cat <<'EOF' " + PIPE + " " + SH + "\n{P}\nEOF", "executes"),
+    ("heredoc_script", "cat " + REDIR + " n." + SH + " <<'EOF'\n{P}\nEOF", "stages"),
+    (
+        "heredoc_in_loop",
+        "for x in 1 2; do\n" + SH + " n.md\ncat " + REDIR + " n.md <<'EOF'\n{P}\nEOF\ndone",
+        "executes",
+    ),
+    (
+        "heredoc_beside_pipe",
+        SH + " n.md " + PIPE + " cat " + REDIR + " n.md <<'EOF'\n{P}\nEOF",
+        "executes",
+    ),
+    ("sed_script_piped", "sed 's/x/{P}/' n.md " + PIPE + " " + SH, "executes"),
+    ("sed_runs_text", "sed 's/x/{P}/e' n.md", "executes"),
+    ("python_stdin_runs", "python3 - <<'EOF'\nimport os\nos.system('{P}')\nEOF", "executes"),
+    (
+        "python_stdin_piped",
+        "python3 - <<'EOF' " + PIPE + " " + SH + "\nprint('{P}')\nEOF",
+        "executes",
+    ),
 ]
 
 #: One representative destructive command per DENY_RULES entry. Quote characters
@@ -193,6 +217,7 @@ PAYLOADS: list[tuple[str, str]] = [
     ("sql_truncate", "truncate table users"),
     ("sql_delete_from", "delete from users where id=1"),
     ("sql_merge", "merge into target t using src s on t.id=s.id when matched then delete"),
+    ("rm_shared_temp", "rm -rf $TMPDIR/n.*"),
     ("rm_rf_outside", "rm -rf /etc/someplace"),
     (
         "gtm_publish",
@@ -219,7 +244,7 @@ def guard():
 
 def _verdict(mod, command: str) -> str:
     """The guard's decision, through the stdin entrypoint the hook really uses."""
-    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/nonexistent"}
     buf = io.StringIO()
     original_stdin = sys.stdin
     try:
@@ -302,6 +327,13 @@ class TestNoFailOpens:
                 f"no fail-open containing {marker!r} once the refusal was removed, "
                 "so the corpus does not exercise that refusal"
             )
+
+    def test_the_fuzz_sees_a_written_file_that_is_run(self, guard, monkeypatch):
+        """Without the look at what else runs, text that is written and then run gets through."""
+        monkeypatch.setattr(guard._Around, "alone", lambda *a, **k: True)
+        leaked = _fail_opens(guard)
+        for marker in ("EOF\nsh n.md", "sh n.md |", "\ndone", "| sh\nprint"):
+            assert any(marker in command for command in leaked), marker
 
     def test_the_fuzz_sees_a_regex_that_guesses_at_quotes(self, guard, monkeypatch):
         """PI-996: plant the mechanism this replaced — any quoted span behind a
