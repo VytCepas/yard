@@ -24,6 +24,8 @@ without embedding (and maintaining) a large static list.
 Fail-open by design, in two senses: a network failure never blocks an
 install (better to skip the check than to wedge the agent when offline),
 and any internal error lets the command proceed, same as prod_guard.py.
+It reads the text of a command and runs none of it: what is piped into a
+shell, or a tool name the shell puts together, is not seen.
 This is a guardrail, not the security boundary (ADR-007) — lockfile pinning
 and hash verification are what actually stop a compromised dependency.
 """
