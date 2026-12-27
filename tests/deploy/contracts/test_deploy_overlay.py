@@ -4,6 +4,7 @@ deploy/environments.yaml; registry → publish-only; none/non-service → nothin
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ import pytest
 from project_init.__main__ import resolve_deploy
 from project_init.scaffold import load_preset, scaffold
 from tests.helpers import make_variables
+
+_TEMPLATES = Path(__file__).resolve().parents[3] / "templates/base/dot_agents/scripts"
 
 
 def _scaffold(target: Path, **overrides: str) -> Path:
@@ -145,6 +148,32 @@ class TestDeployGateScripts:
         assert "reviewers" in text
         assert "wait_timer" in text  # individual/standalone: advisory
         assert "PUBLIC repo" in text  # plan caveat documented
+
+    @pytest.mark.parametrize(
+        ("listed", "said"),
+        [("main", "already restricted to 'main'"), ("", "WARNING: staging is not restricted")],
+    )
+    def test_a_refused_branch_policy_is_not_called_existing(
+        self, tmp_path: Path, listed: str, said: str
+    ):
+        """yard#1212: every failure read "may already exist", a refused call too."""
+        source = (_TEMPLATES / "setup-environment-protection.sh.tmpl").read_text(encoding="utf-8")
+        body = source[source.index("restrict_to_base() {") :]
+        (tmp_path / "gh").write_text(
+            '#!/bin/sh\ncase "$*" in *POST*) echo "HTTP 403: refused" >&2; exit 1 ;; esac\n'
+            f"echo '{listed}'\n"
+        )
+        (tmp_path / "gh").chmod(0o755)
+        script = body[: body.index("\n}\n") + 3] + "restrict_to_base staging\n"
+        done = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env={"PATH": f"{tmp_path}:/usr/bin:/bin", "OWNER": "o", "NAME": "n", "BASE": "main"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0 and said in done.stdout + done.stderr
+        assert ("HTTP 403" in done.stderr) == (not listed)
 
     def test_absent_for_registry_none_and_prototype(self, tmp_path: Path):
         reg = _service_deploy(tmp_path / "reg", "registry")

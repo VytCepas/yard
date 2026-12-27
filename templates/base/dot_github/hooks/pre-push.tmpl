@@ -17,7 +17,7 @@ ZERO_SHA="0000000000000000000000000000000000000000"
 # does `gate-push check` before the lint gate.
 PUSH_IN="$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")"
 trap 'rm -f "$PUSH_IN"' EXIT
-cat > "$PUSH_IN"
+cat >"$PUSH_IN"
 
 # THE REVIEW. Asked for only when `gate-review` is on PATH and .agents/ship.config says
 # `agent-review required`, in the pushed commit or on origin's default branch (so the commit
@@ -107,7 +107,7 @@ while read -r _ local_sha remote_ref _; do
     exit 1
   fi
 {{/if lifecycle}}  require_review "$local_sha" "$branch_name" || exit 1
-done < "$PUSH_IN"
+done <"$PUSH_IN"
 
 # GIT EXPORTS ITS REPO POINTERS INTO EVERY HOOK, AND A TEST SUITE INHERITS THEM.
 # `GIT_DIR` (plus `GIT_WORK_TREE`/`GIT_INDEX_FILE` in a worktree) is set by git
@@ -150,7 +150,7 @@ if [[ "$PUSHING_BRANCH" == "1" ]]; then
     # The branch rules above always run; only the lint gate is skipped. No gate-push on
     # PATH, or any mismatch: lint runs exactly as before.
     # gate-push: cmd just --show lint
-    if command -v gate-push >/dev/null 2>&1 && gate-push check "$@" < "$PUSH_IN"; then
+    if command -v gate-push >/dev/null 2>&1 && gate-push check "$@" <"$PUSH_IN"; then
       :
     elif [ -n "$(git status --porcelain 2>/dev/null)" ]; then
       echo "pre-push: working tree is dirty — skipping the 'just lint' gate" >&2

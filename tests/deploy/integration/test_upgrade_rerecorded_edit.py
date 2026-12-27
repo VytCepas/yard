@@ -79,7 +79,8 @@ def _sections(out: str) -> dict[str, list[str]]:
             current = m.group(1)
             sections[current] = []
         elif current and line.startswith("  ") and line.strip():
-            sections[current].append(line.strip())
+            # a conflict line may end in " (why; merge by hand)"
+            sections[current].append(line.strip().partition(" (")[0])
         else:
             current = None
     return sections

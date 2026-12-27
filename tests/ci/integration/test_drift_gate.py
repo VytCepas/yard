@@ -242,6 +242,24 @@ def test_a_row_accepts_one_exact_content(repo: Path) -> None:
     assert code == 1 and out.count("needs no exception any more") == 2
 
 
+def test_an_unresolved_merge_is_red_even_with_a_row(repo: Path) -> None:
+    """yard#1212: a `.new` sibling copied over its file brought the markers along."""
+    text = "<<<<<<< current\nprint(2)\n=======\nprint(1)\n>>>>>>> upgrade\n"
+    (repo / _HOOK).write_text(text)
+    _config(repo, f'{_HOOK}: {{sha256: {_sha(text)}, reason: "ticket 7: it differs"}}')
+    code, out = _gate(repo)
+    assert code == 1 and f"{_HOOK}: unresolved merge here" in out
+    code, out = _gate(repo, "--rows")
+    assert code == 1 and "sha256" not in out
+
+    (repo / _HOOK).write_text("print(2)  # <<<<<<< is only quoted\n")
+    assert "edited here" in _gate(repo)[1]
+    (repo / _HOOK).write_text("<<<<<<< never closed\n" * 50_000)
+    started = time.monotonic()
+    assert "edited here" in _gate(repo)[1]
+    assert time.monotonic() - started < 20
+
+
 @pytest.mark.parametrize(
     ("row", "message"),
     [

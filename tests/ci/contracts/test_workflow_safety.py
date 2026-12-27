@@ -29,6 +29,7 @@ _PUBLISHING = {
     ("release.yml", "publish"),
 }
 _LANGUAGES = ("python", "node", "go", "rust")
+_ZIZMOR_FLAGS = "--offline --strict-collection"
 
 
 def _service(target: str) -> dict[str, str]:
@@ -207,7 +208,8 @@ def test_ci_runs_a_pinned_zizmor_and_the_gate_needs_it():
         assert "zizmor" in jobs["ci-gate"]["needs"], variant
         run = [s for s in _steps(jobs["zizmor"]) if "uvx" in s.get("run", "")]
         assert run[0]["env"]["ZIZMOR_VERSION"] == _dev_pin()
-        assert 'uvx "zizmor@${ZIZMOR_VERSION}" --offline .github/workflows' in run[0]["run"]
+        command = f'uvx "zizmor@${{ZIZMOR_VERSION}}" {_ZIZMOR_FLAGS} .github/workflows'
+        assert command in run[0]["run"]
     assert "# renovate: datasource=pypi depName=zizmor" in _rendered("python-library")["ci.yml"]
 
 
@@ -218,7 +220,7 @@ def test_just_lint_runs_zizmor_when_installed(lang: str):
         (_ROOT / "templates/base/justfile.tmpl").read_text(encoding="utf-8"), variables
     )
     lint = justfile.split("\nlint:", 1)[1].split("\n\n", 1)[0]
-    assert "command -v zizmor" in lint and "zizmor --offline .github/workflows" in lint
+    assert "command -v zizmor" in lint and f"zizmor {_ZIZMOR_FLAGS} .github/workflows" in lint
 
 
 @pytest.mark.parametrize("variant", sorted(_variants()))
@@ -230,12 +232,25 @@ def test_rendered_workflows_pass_zizmor(tmp_path: Path, variant: str):
     for name, text in _rendered(variant).items():
         (workflows / name).write_text(text, encoding="utf-8")
     result = subprocess.run(
-        [zizmor, "--offline", "--no-progress", "--format=plain", str(workflows)],
+        [zizmor, *_ZIZMOR_FLAGS.split(), "--no-progress", "--format=plain", str(workflows)],
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_zizmor_flags_fail_a_workflow_that_does_not_parse(tmp_path: Path):
+    """yard#1212: without --strict-collection zizmor warns, skips the file and exits 0."""
+    zizmor = shutil.which("zizmor")
+    assert zizmor, "zizmor is a dev dependency: run under `uv run`"
+    good = "name: a\non: push\npermissions: {}\njobs:\n  a:\n    runs-on: x\n    steps: []\n"
+    (tmp_path / "good.yml").write_text(good, encoding="utf-8")
+    (tmp_path / "broken.yml").write_text(good + "<<<<<<< current\n", encoding="utf-8")
+    files = [str(tmp_path / "good.yml"), str(tmp_path / "broken.yml")]
+    command = [zizmor, *_ZIZMOR_FLAGS.split(), "--no-progress"]
+    assert subprocess.run([*command, files[0]], capture_output=True, check=False).returncode == 0
+    assert subprocess.run([*command, *files], capture_output=True, check=False).returncode == 1
 
 
 def test_every_zizmor_ignore_says_why():

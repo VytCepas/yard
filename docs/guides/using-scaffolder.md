@@ -141,7 +141,7 @@ Agents read `CLAUDE.md` first. It links to:
 
 - `.agents/project-init.md` — workflow conventions, GitHub issue/PR patterns
 - `.agents/memory/MEMORY.md` — memory index (context without loading every file)
-- `.agents/docs/` — ADRs and development guides
+- `.agents/docs/` — development guides; decision records are in `docs/decisions/`
 
 Keep `CLAUDE.md` updated with project-specific rules as conventions emerge.
 

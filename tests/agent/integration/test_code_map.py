@@ -90,7 +90,8 @@ class TestGeneratorOutput:
             '"""Widget module — does widget things."""\n\n'
             'def public_fn():\n    """Do a public thing."""\n\n'
             'def _private():\n    """Hidden."""\n\n'
-            'class Gadget:\n    """A gadget."""\n',
+            'class Gadget:\n    """A gadget."""\n\n'
+            'def x_public_fn__mutmut_1():\n    """A generated mutant."""\n',
             encoding="utf-8",
         )
         out = self._run(target, src)
@@ -100,6 +101,7 @@ class TestGeneratorOutput:
         assert "`def public_fn` — Do a public thing." in text
         assert "`class Gadget` — A gadget." in text
         assert "_private" not in text  # private surface excluded
+        assert "__mutmut_" not in text  # mutmut's generated mutants are no source (#1212)
 
     def test_map_is_a_fraction_of_source_size(self, tmp_path: Path):
         """The whole point: the map answers structural questions at a fraction of
