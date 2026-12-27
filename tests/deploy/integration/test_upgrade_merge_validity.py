@@ -5,6 +5,7 @@ A line merge is blind to structure, so these drive the same classifier ``upgrade
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from project_init.scaffold import _render
 from project_init.upgrade import (
     DriftReport,
     _Callers,
@@ -297,3 +299,22 @@ def test_a_negation_under_an_excluded_directory_is_reported(tmp_path: Path, caps
     assert Path(".gitignore") in report.merged
     err = capsys.readouterr().err
     assert "!.vscode/mcp.json" in err and ".vscode/" in err
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["unedited", "own-setting"])
+def test_an_existing_settings_json_gets_the_shell_lint_matcher(edited: bool) -> None:
+    """Upgrade's classifier on the rendered settings: the matcher widens, an own key stays."""
+    template = Path(__file__).resolve().parents[3] / "templates/base/dot_agents/settings.json.tmpl"
+    new = _render(template.read_text(), {"no_plugin": "true", "lifecycle": "true"})
+    head, post = new.split('"PostToolUse"')
+    old = head + '"PostToolUse"' + post.replace("MultiEdit|Bash", "MultiEdit")
+    ours = old.replace("{\n", '{\n  "cleanupPeriodDays": 7,\n', 1) if edited else old
+    rel = ".agents/settings.json"
+    report = _classify(rel, old, ours, new)
+    assert not report.conflicts
+    merged = report.merge_results[Path(rel)] if edited else new
+    assert Path(rel) in (report.merged if edited else report.changed + report.merged)
+    groups = json.loads(merged)["hooks"]["PostToolUse"]
+    lint = [g["matcher"] for g in groups if "post-edit-lint" in json.dumps(g)]
+    assert lint == ["Edit|Write|MultiEdit|Bash"]
+    assert json.loads(merged).get("cleanupPeriodDays") == (7 if edited else None)
