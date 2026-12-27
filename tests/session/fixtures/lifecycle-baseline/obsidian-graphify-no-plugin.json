@@ -125,5 +125,5 @@
   "mypy.ini": "48c37ee46288f049031f72fb0c662d89038405057fa434158b11cf7d706ed687",
   "renovate.json": "78b75a146a1d7a1d0b5077cc2c4cbf3bd207398099b0e3a2d1887ad08c47ba4b",
   "ruff.toml": "2352a252fd6e22a7bef9294ab2f983ef2dd387908a1d4e732b30dc5cb385cdf1",
-  ".agents/scripts/drift-check.py": "9eadf3a5f1a024b41fc0bb75c2bf673945ed73505be82bc937fb3dc81dddcf96"
+  ".agents/scripts/drift-check.py": "753ac902e73a7b97e4539ba3ce4b618c76d25233c455b383ff41edc28f6a4de9"
 }

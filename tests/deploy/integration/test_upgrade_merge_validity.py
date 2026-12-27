@@ -18,6 +18,7 @@ from project_init.upgrade import (
     _Callers,
     _classify_conflict,
     _move_renamed,
+    _print_report,
 )
 
 
@@ -51,6 +52,18 @@ def test_a_toml_that_cannot_be_folded_is_still_a_conflict() -> None:
     report = _classify("bunfig.toml", base, "b = 2\n" + base, base + "b = 3\n")
     assert Path("bunfig.toml") in report.conflicts and not report.merged
     assert "TOML" in report.conflict_reasons[Path("bunfig.toml")]
+
+
+def test_the_report_names_the_new_file_that_holds_markers(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """yard#1212: three `.new` files were copied over workflows with the markers in them."""
+    marked = _classify("a.sh", "1\n", "2\n", "3\n")
+    unmarked = DriftReport(conflicts=[Path("b.sh")])
+    for report, is_named in ((marked, True), (unmarked, False)):
+        assert len(report.conflicts) == 1
+        _print_report(report, applied=True)
+        assert ("holds <<<<<<< markers" in " ".join(capsys.readouterr().out.split())) is is_named
 
 
 def test_a_clean_toml_merge_still_merges() -> None:

@@ -2795,8 +2795,7 @@ def _print_report(
             report.conflicts,
             "locally edited — would be written as .new siblings"
             if not applied
-            else "locally edited — rendered as .new siblings; one made by a merge holds"
-            " <<<<<<< markers, so resolve them before you copy it over the file",
+            else "locally edited — rendered as .new siblings",
         ),
         ("skipped", report.skipped, "left drifted by interactive choice — re-offered next upgrade"),
         ("removed", report.removed, "no longer rendered (left in place)"),
@@ -2806,7 +2805,7 @@ def _print_report(
             continue
         console.print(f"\n[bold]{label}[/bold] ({len(paths)}) — {note}:")
         for rel in paths:
-            why = report.conflict_reasons.get(rel) if label == "conflicts" else None
+            why = _why_by_hand(report, rel) if label == "conflicts" else None
             console.print(f"  {rel}" + (f" [red]({why}; merge by hand)[/red]" if why else ""))
 
     _print_local_only(console, report)
@@ -2815,6 +2814,14 @@ def _print_report(
 
     if not applied:
         console.print("\nRun [bold]project-init upgrade --apply[/bold] to apply.")
+
+
+def _why_by_hand(report: DriftReport, rel: Path) -> str | None:
+    """What a person must know before moving *rel*'s ``.new`` file over the project's own."""
+    if reason := report.conflict_reasons.get(rel):
+        return reason
+    is_marked = re.search(r"^<{7} ", report.merge_results.get(rel, ""), re.MULTILINE)
+    return "the .new holds <<<<<<< markers" if is_marked else None
 
 
 def _print_diffs(console: Console, report: DriftReport) -> None:

@@ -17,6 +17,7 @@ EXCEPTIONS are rows in ``.agents/config.yaml``, above the scaffold record, one l
         .agents/rules/go.md: {deleted: true, reason: "no Go here"}
 
 A row holds for one exact content. It is red once its file changes again or needs no row.
+No row covers a file that still holds the markers of an unresolved merge.
 A deleted file counts only while the scaffold record lists it: `project-init remove` and a
 template that retires a file take it off that list, so an edited leftover is settled by deleting it.
 
@@ -65,7 +66,8 @@ _VALUE = re.compile(
     r"""\s*reason:\s*("(?:[^"\\]|\\.)*")\s*\}(?:\s+\#.*)?$"""
 )
 # What git and `project-init upgrade` write around a merge nobody has resolved yet.
-_UNMERGED = re.compile(rb"^<{7} .*^>{7} ", re.MULTILINE | re.DOTALL)
+_OPENED = re.compile(rb"^<{7} ", re.MULTILINE)
+_CLOSED = re.compile(rb"^>{7} ", re.MULTILINE)
 _NO_REASON = ("", "todo", "tbd", "why")
 _NO_ROW = ("unreadable", "unresolved merge")
 # .gitattributes checks these out with LF everywhere; any other text may be CRLF on Windows.
@@ -176,7 +178,8 @@ def current(path: str, delivered: str) -> str:
     try:
         data = Path(path).read_bytes()
         state = digest(path, data)
-        return "unresolved merge" if state != delivered and _UNMERGED.search(data) else state
+        opened = _OPENED.search(data) if state != delivered else None
+        return "unresolved merge" if opened and _CLOSED.search(data, opened.end()) else state
     except FileNotFoundError:
         return "deleted"
     except OSError as exc:

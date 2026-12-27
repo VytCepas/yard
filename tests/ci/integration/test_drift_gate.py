@@ -254,6 +254,10 @@ def test_an_unresolved_merge_is_red_even_with_a_row(repo: Path) -> None:
 
     (repo / _HOOK).write_text("print(2)  # <<<<<<< is only quoted\n")
     assert "edited here" in _gate(repo)[1]
+    (repo / _HOOK).write_text("<<<<<<< never closed\n" * 50_000)
+    started = time.monotonic()
+    assert "edited here" in _gate(repo)[1]
+    assert time.monotonic() - started < 20
 
 
 @pytest.mark.parametrize(

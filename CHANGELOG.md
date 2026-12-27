@@ -15,7 +15,7 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
-- *(PI-1212)* The drift gate refuses a shared file with unresolved merge markers, even one with a row, and `upgrade` says when a `.new` file holds them
+- *(PI-1212)* The drift gate refuses a shared file with unresolved merge markers, even one with a row, and `upgrade` names each `.new` file that holds them
 - *(PI-1212)* zizmor fails on a workflow it cannot parse, in `just lint` and in CI; before, it skipped the file and passed
 - *(PI-1212)* `setup-environment-protection.sh` shows why a branch policy was refused instead of "may already exist"
 - *(PI-1212)* `AGENTS.md` and the Node rule no longer name a wrong place or a missing `scripts` block, the code map leaves out mutmut's mutants, and `pre-push` is in `shfmt -i 2` style
