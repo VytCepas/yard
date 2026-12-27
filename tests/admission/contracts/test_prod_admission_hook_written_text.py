@@ -57,7 +57,7 @@ SILENT = {
     "authorities, exported": "export SSL_CERT_FILE=/private/etc/ssl/cert.pem; make",
     "certificate shown": "openssl x509 -in certs/server.pem -noout -dates",
     # A name that a copy or a search leaves out is not read.
-    "left out of a copy": "rsync -avz --exclude .env --exclude server.key --exclude='.env*' src/ out/",
+    "left out of a copy": "rsync -avz --exclude '.env*' --exclude server.key --exclude=\".env*\" src/ out/",
     "left out of an archive": "tar -cf - --exclude .env . | wc -c; tar czf a.tgz --exclude=.env src",
     "left out of a search": "grep -rn --exclude=.env --exclude server.key TODO src",
 }
@@ -67,6 +67,7 @@ ASKS = {
     "left out, then copied": "rsync -a --exclude .env .env out/",
     "left out, one of several": "rsync -a --exclude .env* src/ out/",
     "left out, one of a list": "rsync -a --exclude .env{,.local} out/",
+    "left out by a variable": 'rsync -a --exclude "$X .env" out/',
     "a value, not an option": "rsync -e --exclude .env out/",
     "a value of the first": "rsync --exclude --exclude .env out/",
     "a file after --": "grep -n -- TODO --exclude .env",

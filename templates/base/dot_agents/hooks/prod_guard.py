@@ -1947,21 +1947,28 @@ def _without_jq_filters(command: str) -> str:
 #: What may stand before `--exclude` so that it is an option, not the value of one: a word that
 #: is no option, or options of `rsync`, `tar` and `grep` that take no value.
 _BEFORE_EXCLUDE = re.compile(r"[^-].*|-[avzrhnPutlpoqcx]*|--[\w-]+=.*|--(?:archive|delete|dry-run)")
+#: A name that the shell hands over as one word: from two, the second would be read.
+_ONE_NAME = r"(?:'[^']*'|\"[^\"$`\\]*\"|[\w./-]+)"
+_EXCLUDES = re.compile(rf"--exclude={_ONE_NAME}")
 
 
-def _without_excluded(tokens: list[str]) -> list[str]:
-    """*tokens* without the names that `rsync`, `tar` or `grep` is told to leave out."""
-    if tokens[:1] not in (["rsync"], ["tar"], ["grep"]) or "--" in tokens:
-        return tokens
-    kept, i = [], 0
-    while i < len(tokens):
-        plain = re.fullmatch(r"[\w./-]+", "".join(tokens[i + 1 : i + 2]))  # one word, never many
-        if tokens[i] == "--exclude" and plain and _BEFORE_EXCLUDE.fullmatch(tokens[i - 1]):
-            tokens[i + 1] = "excluded"  # and so the next `--exclude` follows a plain word
-        elif not tokens[i].startswith("--exclude="):
-            kept.append(tokens[i])
-        i += 1
-    return kept
+def _without_excluded(command: str) -> str:
+    """*command* with the names blank that `rsync`, `tar` or `grep` is told to leave out."""
+    known = "--exclude" in command and not re.search(r"\bPATH\b|\bpath\+?=", command)
+    simples, _comments = (known and _lex(command)) or ([], [])
+    chars = list(command)
+    for words in (simple.words for simple in simples):
+        if not words or words[0].text not in ("rsync", "tar", "grep"):
+            continue
+        if any(word.text == "--" for word in words):
+            continue
+        for before, word, name in zip(words, words[1:], [*words[2:], words[0]]):  # noqa: B905
+            alone = word.text == "--exclude" and _BEFORE_EXCLUDE.fullmatch(before.text)
+            if alone and re.fullmatch(_ONE_NAME, name.text):
+                chars[name.start : name.start + len(name.text)] = "_" * len(name.text)
+            elif _EXCLUDES.fullmatch(word.text):
+                chars[word.start : word.start + len(word.text)] = "_" * len(word.text)
+    return command if any(map(_ends_analysis, simples)) else "".join(chars)
 
 
 #: The authorities that the system trusts are public.
@@ -2038,7 +2045,7 @@ def _statement_exposes(statement: list[str]) -> str | None:
                 tokens = [t for t in tokens if t is not rest[0]]
         if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
             tokens = [t for k, t in enumerate(tokens) if tokens[k - 1] != "-in"]
-        tokens = [t for t in _without_excluded(tokens) if not _PUBLIC_CERTIFICATE.fullmatch(t)]
+        tokens = [t for t in tokens if not _PUBLIC_CERTIFICATE.fullmatch(t)]
         if _SECRET_PATH.search(" " + " ".join(tokens)):
             return "read of a secret-bearing file"
     return None
@@ -2569,7 +2576,8 @@ def evaluate(
             permission_mode,
             problems,
         )
-    exposure = _exposes_secret(_without_attributes(_without_jq_filters(command), cwd))
+    reads = _without_excluded(_without_jq_filters(command))
+    exposure = _exposes_secret(_without_attributes(reads, cwd))
     if exposure is not None:
         return _verdict(
             f"prod_guard: '{exposure}' — its contents would enter the transcript "
