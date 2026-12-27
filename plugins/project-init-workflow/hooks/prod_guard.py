@@ -2378,7 +2378,8 @@ _MKTEMP = r"\"?\$\(mktemp -d\w*(?:[ \t]+[^\s;&|()<>`]+)*\)\"?"
 #: TMPDIR is a folder of one's own when the command starts by making it so.
 _OWN_TMPDIR = re.compile(
     rf"\s*(?:(?P<name>[A-Za-z_]\w*)={_MKTEMP}[ \t]*(?:&&|;|\n)\s*)?(?:export[ \t]+)?TMPDIR="
-    rf"(?:{_MKTEMP}|\"?\$(?:(?P=name)|\{{(?P=name)\}})\"?)[ \t]*(?:&&|;|\n)"
+    rf"(?:{_MKTEMP}|"
+    r"\"?\$(?:(?P=name)|\{(?P=name)\})\"?)[ \t]*(?:&&|;|\n)"  # apart: a doubled brace reads as a placeholder
 )
 _SETS_TMPDIR = re.compile(r"(?<!\$)(?<!\$\{)(?<!export )TMPDIR|export TMPDIR\+?=")
 
