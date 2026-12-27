@@ -372,7 +372,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         re.compile(r"\bgh\s+pr\s+merge\b"),
         "pr.merged",
-        "Use .agents/scripts/watch-pr.sh <pr> --merge instead of `gh pr merge` so CI, review waits, and review cycles are handled.",
+        "Use .agents/scripts/watch-pr.sh <pr> --merge instead of `gh pr merge` so CI, review waits, and review cycles are handled. Where the repository has a merge gate, it prints that gate's command instead of merging: run exactly that.",
     ),
     (
         re.compile(r"\bgh\s+pr\s+checks\b.*--watch"),

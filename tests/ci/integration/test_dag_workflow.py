@@ -241,6 +241,15 @@ class TestGuardSteering:
         assert _denied(out)
         assert _deny_reason(out).startswith("Use .agents/scripts/watch-pr.sh <pr> instead of")
 
+    def test_the_way_to_merge_names_the_gate_that_owns_it(self, tmp_path: Path):
+        """watch-pr.sh hands over to the repository's merge gate: one moment, one order."""
+        hook = self._with_wrappers(tmp_path)
+        out = _run_guard_hook(hook, {"tool_input": {"command": "gh pr merge 42"}}, cwd=tmp_path)
+        assert _denied(out)
+        assert "prints that gate's command instead of merging: run exactly that" in _deny_reason(
+            out
+        )
+
     @staticmethod
     def _with_wrappers(root: Path) -> Path:
         hook = _project_with_hook(root)
