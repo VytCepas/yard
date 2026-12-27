@@ -1944,6 +1944,26 @@ def _without_jq_filters(command: str) -> str:
     return command if any(map(_ends_analysis, simples)) else "".join(chars)
 
 
+#: What may stand before `--exclude` so that it is an option, not the value of one: a word that
+#: is no option, or options of `rsync`, `tar` and `grep` that take no value.
+_BEFORE_EXCLUDE = re.compile(r"[^-].*|-[avzrhnPutlpoqcx]*|--[\w-]+=.*|--(?:archive|delete|dry-run)")
+
+
+def _without_excluded(tokens: list[str]) -> list[str]:
+    """*tokens* without the names that `rsync`, `tar` or `grep` is told to leave out."""
+    if tokens[:1] not in (["rsync"], ["tar"], ["grep"]) or "--" in tokens:
+        return tokens
+    kept, i = [], 0
+    while i < len(tokens):
+        plain = re.fullmatch(r"[\w./-]+", "".join(tokens[i + 1 : i + 2]))  # one word, never many
+        if tokens[i] == "--exclude" and plain and _BEFORE_EXCLUDE.fullmatch(tokens[i - 1]):
+            tokens[i + 1] = "excluded"  # and so the next `--exclude` follows a plain word
+        elif not tokens[i].startswith("--exclude="):
+            kept.append(tokens[i])
+        i += 1
+    return kept
+
+
 #: The authorities that the system trusts are public.
 _PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
 
@@ -2018,7 +2038,7 @@ def _statement_exposes(statement: list[str]) -> str | None:
                 tokens = [t for t in tokens if t is not rest[0]]
         if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
             tokens = [t for k, t in enumerate(tokens) if tokens[k - 1] != "-in"]
-        tokens = [t for t in tokens if not _PUBLIC_CERTIFICATE.fullmatch(t)]
+        tokens = [t for t in _without_excluded(tokens) if not _PUBLIC_CERTIFICATE.fullmatch(t)]
         if _SECRET_PATH.search(" " + " ".join(tokens)):
             return "read of a secret-bearing file"
     return None

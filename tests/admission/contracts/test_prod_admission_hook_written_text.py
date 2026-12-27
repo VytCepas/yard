@@ -56,9 +56,22 @@ SILENT = {
     "authorities": "SSL_CERT_FILE=/etc/ssl/cert.pem uvx ruff check .",
     "authorities, exported": "export SSL_CERT_FILE=/private/etc/ssl/cert.pem; make",
     "certificate shown": "openssl x509 -in certs/server.pem -noout -dates",
+    # A name that a copy or a search leaves out is not read.
+    "left out of a copy": "rsync -avz --exclude .env --exclude server.key --exclude='.env*' src/ out/",
+    "left out of an archive": "tar -cf - --exclude .env . | wc -c; tar czf a.tgz --exclude=.env src",
+    "left out of a search": "grep -rn --exclude=.env --exclude server.key TODO src",
 }
 
 ASKS = {
+    # Left out once, and read all the same.
+    "left out, then copied": "rsync -a --exclude .env .env out/",
+    "left out, one of several": "rsync -a --exclude .env* src/ out/",
+    "left out, one of a list": "rsync -a --exclude .env{,.local} out/",
+    "a value, not an option": "rsync -e --exclude .env out/",
+    "a value of the first": "rsync --exclude --exclude .env out/",
+    "a file after --": "grep -n -- TODO --exclude .env",
+    "another tool": "cat --exclude .env",
+    "the list in a file": "tar --exclude-from .env -cf a.tar src",
     # Anything beside the heredocs, wherever it stands.
     **{
         f"after it: {rest}": _fed("cat > q.sql", DROP, rest=rest)
