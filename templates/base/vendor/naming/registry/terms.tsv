@@ -210,7 +210,7 @@ statusline	concept	status line	observability	alg	experimental	-	research/02: CC-
 freshness	concept	freshness	observability	S3*	experimental	-	research/02: data engineering (source freshness)	staleness; harbor fresh; contract freshness	-	Whether an artifact was regenerated or re-verified recently enough to trust
 deploy	family,moment	deploy	control-plane	S3	stable	-	research/02: software delivery; standard §3 (D-17)	deploy.sh; the one live entry; harbor deploy; install	-	Install source artifacts at their point of use on the live host, through one entry with preflight, snapshot and verify
 installer	concept	installer	deploy	S3	experimental	-	research/02: software delivery	*-install.sh; payload	-	The component that writes one payload to a target
-target	concept	deploy target	deploy	S3	experimental	-	research/02: software delivery	--live; live dir; CLAUDE_CONFIG_DIR	-	The configuration directory an installer writes, always named (--live or --dir)
+target	concept,extension	deploy target	deploy	S3	experimental	-	research/02: software delivery	--live; live dir; CLAUDE_CONFIG_DIR	-	The configuration directory an installer writes, always named (--live or --dir); as an extension, a prove.sh target file (contracts/prove-targets.md)
 dry-run	concept	dry run	deploy	S3	experimental	-	research/02: software delivery	plan (without --apply)	-	Print what would change and change nothing
 restore	concept	restore	deploy	S3	experimental	-	research/02: operations (backup and restore)	deploy-restore.sh; backups/	-	Put the configuration back from a deploy snapshot
 bootstrap	concept	bootstrap	deploy	S3	experimental	-	research/02: operations	deploy-bootstrap.sh; a fresh machine	-	Bring a fresh host to a deployable state
