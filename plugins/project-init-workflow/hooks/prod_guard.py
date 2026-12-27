@@ -31,20 +31,16 @@ Fail-open by design: any internal error lets the command proceed.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
 import time
-import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
+from typing import NamedTuple
 
 # (pattern, label) — matched against the full command string. ``_SEG``
 # tolerates global flags between the CLI name and the destructive verb
@@ -56,14 +52,6 @@ _SEG = r"[^|;&]*?"
 # false spelling is the default written out, and flagging it would nag on a
 # command that is explicitly asking NOT to overwrite.
 _REPLACE = r"--replace(?:=true)?(?![\w=-])"
-# The temp folder that all sessions on the machine share, however it is spelled. A name
-# below it is one session's own; a glob directly in it takes from every session.
-_TEMP_ROOT = (
-    r"(?:\$(?:TMPDIR\b|\{TMPDIR[^}\s]*\})|(?:/private)?/tmp"
-    r"|(?:/private)?/var/folders/[^/\s]+/[^/\s]+/T)"
-)
-_RM_HARD = r"(?<![\w-])rm\b(?=[^|;&\n]*\s(?:-[A-Za-z]*[rRf][A-Za-z]*|--recursive|--force)(?![\w-]))"
-_TEMP_WILDCARD = "wildcard delete in the shared temp folder"
 DENY_RULES: list[tuple[re.Pattern[str], str]] = [
     # OpenTofu (`tofu`) is a CLI-identical Terraform fork — guard both the same
     # way (PI-488). `(?:-\S+\s+)*` tolerates global options before the verb
@@ -302,16 +290,6 @@ DENY_RULES: list[tuple[re.Pattern[str], str]] = [
         ),
         "SQL MERGE",
     ),
-    # `rm -rf $TMPDIR/n.*` took the files of every session on the machine. The folder
-    # itself counts too. Before the rule below, whose message names no other way.
-    (
-        re.compile(
-            rf"{_RM_HARD}[^|;&\n]*?\s{_TEMP_ROOT}(?:/+\.?)*(?:[^\s/|;&]*[*?\[]|(?=[\s;&|)]|$))"
-            rf"|\bcd\s+{_TEMP_ROOT}/?\s*(?:&&|;|\n)(?:(?!\bcd\b)[\s\S])*?"
-            rf"{_RM_HARD}[^|;&\n]*?\s(?:\./)*(?![-/~$])[^\s/|;&]*[*?\[]"
-        ),
-        _TEMP_WILDCARD,
-    ),
     (
         # Recursive + force can be bundled (-rf/-fr) OR split across separate
         # args in any order (rm -r -f /, rm --force --recursive /) — the old
@@ -499,43 +477,7 @@ class _Simple(NamedTuple):
     then: str
 
 
-class _Body(NamedTuple):
-    """One heredoc: the simple command it is fed to, its text, and how the shell reads it."""
-
-    step: int
-    start: int
-    end: int
-    #: The delimiter was quoted, so the shell expands nothing in the text.
-    literal: bool
-    #: `<<-`: the shell strips leading tabs.
-    tabs: bool
-
-
-class _Script:
-    """What the lexer notes down where it may also read heredocs and `$(…)`."""
-
-    def __init__(self) -> None:
-        self.bodies: list[_Body] = []
-        #: Commands inside a `$(…)`, each with the index of the one that holds it.
-        self.inner: list[tuple[int, _Simple]] = []
-        self.at = 0
-
-
-def _expansion_end(command: str, i: int, script: _Script | None) -> int | None:
-    """Where the `$(…)` or `${…}` at *i* ends, or None when it is not modelled."""
-    if script is None or command.startswith("$((", i):
-        return None
-    if command.startswith("$(", i):
-        inside = _lex_at(command, i + 2, script, inside=True)
-        if inside is None or inside[1]:
-            return None
-        script.inner.extend((script.at, simple) for simple in inside[0])
-        return inside[2]
-    plain = _PLAIN_PARAM.match(command, i)
-    return plain.end() if plain else None
-
-
-def _read_word(command: str, i: int, script: _Script | None = None) -> tuple[_Word, int] | None:
+def _read_word(command: str, i: int) -> tuple[_Word, int] | None:
     """The shell word starting at *i*, or None when its quoting is not resolvable."""
     start, n = i, len(command)
     quoted: list[tuple[int, int]] = []
@@ -563,14 +505,8 @@ def _read_word(command: str, i: int, script: _Script | None = None) -> tuple[_Wo
                     continue
                 # A substitution can nest quotes of its own, so where this
                 # string ends is no longer something a scan can know.
-                if command[j] == "`":
+                if command[j] == "`" or command.startswith(("$(", "${"), j):
                     return None
-                if command.startswith(("$(", "${"), j):
-                    after = _expansion_end(command, j, script)
-                    if after is None:
-                        return None
-                    j = after
-                    continue
                 j += 1
             if j >= n:
                 return None
@@ -591,12 +527,6 @@ def _read_word(command: str, i: int, script: _Script | None = None) -> tuple[_Wo
             i = j + 1
         elif ch == "`" or command.startswith('$"', i):
             return None
-        elif script is not None and command.startswith(("$(", "${"), i):
-            after = _expansion_end(command, i, script)
-            if after is None:
-                return None
-            plain = False
-            i = after
         else:
             plain = plain and ch != "$"
             i += 1
@@ -606,48 +536,17 @@ def _read_word(command: str, i: int, script: _Script | None = None) -> tuple[_Wo
 def _lex(command: str) -> tuple[list[_Simple], list[tuple[int, int]]] | None:
     """*command* as its simple commands plus recognised comment spans, in order,
     or None when any part is unmodelled."""
-    lexed = _lex_at(command, 0, None)
-    return None if lexed is None else lexed[:2]
-
-
-def _read_bodies(
-    command: str, i: int, pending: list[tuple[int, _Word, bool]], script: _Script
-) -> int | None:
-    """Note the heredocs whose text starts on the line at *i*; the offset after the last."""
-    for step, word, tabs in pending:
-        lead = r"\t*" if tabs else ""
-        close = re.compile(rf"^{lead}{re.escape(_dequote(word.text))}$", re.MULTILINE)
-        end = close.search(command, i)
-        # Without quotes a backslash at the end of a line joins the next one to it, and
-        # that one may be the delimiter.
-        if end is None or (word.plain and "\\\n" in command[i : end.start()]):
-            return None
-        script.bodies.append(_Body(step, i, end.start(), not word.plain, tabs))
-        i = end.end() + 1
-    return i
-
-
-def _lex_at(
-    command: str, i: int, script: _Script | None, *, inside: bool = False
-) -> tuple[list[_Simple], list[tuple[int, int]], int] | None:
-    """`_lex` from *i* on, plus where it ended. With *script* it also reads heredocs and
-    `$(…)`; *inside* one it ends at the closing parenthesis."""
     simples: list[_Simple] = []
     comments: list[tuple[int, int]] = []
     words: list[_Word] = []
     redirects: list[tuple[str, str, _Word]] = []
-    pending: list[tuple[int, _Word, bool]] = []
-    n = len(command)
+    i, n = 0, len(command)
     while i < n:
         ch = command[i]
-        if script is not None and not inside:
-            script.at = len(simples)
         if ch in " \t":
             i += 1
             continue
         if command.startswith("\\\n", i):
-            if pending:
-                return None
             i += 2
             continue
         if ch == "#":
@@ -658,9 +557,6 @@ def _lex_at(
             comments.append((i, n if end < 0 else end))
             i = n if end < 0 else end
             continue
-        if ch == ")" and inside:
-            simples.append(_Simple(words, redirects, ""))
-            return simples, comments, i + 1
         if ch in "()`":
             return None
         op = ""
@@ -676,36 +572,17 @@ def _lex_at(
             simples.append(_Simple(words, redirects, op))
             words, redirects = [], []
             i += len(op)
-            if op == "\n" and pending and script is not None:
-                after = _read_bodies(command, i, pending, script)
-                if after is None:
-                    return None
-                i, pending = after, []
             continue
         io = ""
         if ch not in "<>&":
-            read = _read_word(command, i, script)
-            if read is None or (pending and "\n" in read[0].text):
+            read = _read_word(command, i)
+            if read is None:
                 return None
             word, i = read
             if not (word.plain and word.text.isdigit() and command[i : i + 1] in ("<", ">")):
                 words.append(word)
                 continue
             io = word.text
-        if script is not None and command.startswith("<<", i) and command[i + 2 : i + 3] != "<":
-            tabs = command.startswith("<<-", i)
-            i += 2 + tabs
-            while i < n and command[i] in " \t":
-                i += 1
-            read = _read_word(command, i, script)
-            if inside or io not in ("", "0") or read is None:
-                return None
-            target, i = read
-            if not re.fullmatch(r"[\w.-]+", _dequote(target.text)):
-                return None
-            pending.append((script.at, target, tabs))
-            redirects.append((io, "<<", target))
-            continue
         redirect = next(
             (candidate for candidate in _REDIRECT_OPS if command.startswith(candidate, i)), ""
         )
@@ -714,18 +591,16 @@ def _lex_at(
         i += len(redirect)
         while i < n and command[i] in " \t":
             i += 1
-        read = _read_word(command, i, script)
+        read = _read_word(command, i)
         # An operator with no word after it is refused, and this is also what
         # refuses a heredoc: `<<` is not in `_REDIRECT_OPS`, so it reads as `<`
         # whose target would start with the second `<`.
-        if read is None or not read[0].text or (pending and "\n" in read[0].text):
+        if read is None or not read[0].text:
             return None
         target, i = read
         redirects.append((io, redirect, target))
-    if inside or pending:
-        return None  # the `)` or the text never came
     simples.append(_Simple(words, redirects, ""))
-    return simples, comments, i
+    return simples, comments
 
 
 def _dequote(text: str) -> str:
@@ -803,7 +678,7 @@ def _flows_onward(simple: _Simple) -> bool:
     for io, op, target in simple.redirects:
         value = target.text if target.plain else ""
         dest = "null" if value == "/dev/null" else "file"
-        if op in ("<<<", "<<"):
+        if op == "<<<":
             continue
         if op in ("<", "<>"):
             if (io or "0") in where:
@@ -1819,34 +1694,6 @@ def _verb_index(leaf: list[str]) -> int:
     return i if i < len(leaf) else 0
 
 
-#: `jq` options with values in words of their own.
-_JQ_VALUES = {"--indent": 1, "-L": 1, "--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2}
-
-
-def _jq_filter(tokens: list[str], at: int) -> int | None:
-    """Index of the filter given to the `jq` at *at*: `.key` in it is a field, not a file.
-
-    None when there is none to find: with `-f` the filter comes from a file.
-    """
-    i = at + 1
-    while i < len(tokens):
-        word = tokens[i]
-        if word == "--from-file" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", word):
-            return None
-        if not word.startswith("-"):
-            return i
-        i += 1 + _JQ_VALUES.get(word, 0)
-    return None
-
-
-#: The authorities a system trusts, where its packages install them: public by definition.
-_PUBLIC_CERTIFICATE = re.compile(
-    r"(?<![\w./~$}-])(?:(?:/private)?/etc/ssl"
-    r"|/(?:opt/homebrew|usr/local)/etc/(?:openssl(?:@[\d.]+)?|ca-certificates))"
-    r"/cert\.pem(?![\w./-])"
-)
-
-
 def _strip_comments(command: str) -> str:
     """Remove the comments a SHELL would remove, and only those.
 
@@ -2071,6 +1918,36 @@ def _exposes_secret(command: str) -> str | None:
     return None
 
 
+_JQ_FILTER = re.compile(r"'(?:[.\[{(]|\w+[\[( ])[^']*'")
+_JQ_READS = re.compile(r"\\\(|#|\b(?:import|include|input_filename)\b")
+#: An argument that is an option of `jq`, or that the shell may turn into one.
+_JQ_OPTION = re.compile(r"[-*?{\[]|\"?\$(?!HOME\b|TMPDIR\b)")
+
+
+def _without_jq_filters(command: str) -> str:
+    """*command* with the quoted filters of `jq` blank: `.key` in one is a field, not a file."""
+    known = "jq" in command and not re.search(r"\bPATH\b|\bpath\+?=", command)
+    simples, _comments = (known and _lex(command)) or ([], [])
+    chars = list(command)
+    for words in (simple.words for simple in simples):
+        i = 1
+        while i < len(words) and re.fullmatch(r"-[rcesnSMj]+|--arg|--argjson", words[i].text):
+            i += 3 if words[i].text.startswith("--") else 1
+        if i >= len(words) or words[0].text != "jq" or not _JQ_FILTER.fullmatch(words[i].text):
+            continue
+        # A string in the filter can name a file for the next command, so it is still read.
+        text = re.sub(r"\\\([^()\"]*\)", "_", words[i].text)
+        strings = " ".join(re.sub(r"\\[^(]", "_", text).split('"')[1::2])
+        options = any(_JQ_OPTION.match(word.text) for word in words[i + 1 :])
+        if not (options or _JQ_READS.search(text) or _SECRET_PATH.search(f" {strings}")):
+            chars[words[i].start : words[i].start + len(words[i].text)] = "_" * len(words[i].text)
+    return command if any(map(_ends_analysis, simples)) else "".join(chars)
+
+
+#: The authorities that the system trusts are public.
+_PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
+
+
 def _statement_exposes(statement: list[str]) -> str | None:
     """The original per-segment check, scoped to one statement's pipeline.
 
@@ -2135,607 +2012,16 @@ def _statement_exposes(statement: list[str]) -> str | None:
             pass  # an action or a pipe turns it into a reader's argument list
         elif head in _EXPOSURE_SAFE_VERBS and producers_are_safe:
             continue
-        if head == "openssl" and tokens[verb_at + 1 : verb_at + 2] == ["x509"]:
-            continue  # prints the certificate in a file and nothing else that is in it
         if head in _PATTERN_FIRST_ARG:
             rest = [t for t in tokens[verb_at + 1 :] if not t.startswith("-")]
             if rest:
                 tokens = [t for t in tokens if t is not rest[0]]
-        if head == "jq":
-            fields = _jq_filter(tokens, verb_at)
-            tokens = [t for k, t in enumerate(tokens) if k != fields]
-        if _SECRET_PATH.search(_PUBLIC_CERTIFICATE.sub("", " " + " ".join(tokens))):
+        if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
+            tokens = [t for k, t in enumerate(tokens) if tokens[k - 1] != "-in"]
+        tokens = [t for t in tokens if not _PUBLIC_CERTIFICATE.fullmatch(t)]
+        if _SECRET_PATH.search(" " + " ".join(tokens)):
             return "read of a secret-bearing file"
     return None
-
-
-# ── Text that a command only writes is not what the command does ────────────
-# `cat > notes.sql <<E` runs none of its lines, and a `sed` script that replaces one
-# line of code by another runs neither. This finds such text so that `evaluate` can judge
-# the command again without it. Subtractive and fail-closed: it is asked only when a rule
-# already matched, everything that runs after the text has to be on an allow-list, and a
-# construct the lexer does not model keeps the question.
-
-#: Words of compound commands. The command stands after them, so they are looked past.
-_OPENS_BLOCK = frozenset({"for", "while", "until", "if", "{"})
-_CLOSES_BLOCK = frozenset({"done", "fi", "}"})
-_IN_BLOCK = frozenset({"do", "then", "else", "elif", "!"})
-
-#: Tools that print, compare, copy or edit text and start no other program, unless one of
-#: `_STARTS_A_PROGRAM` is among their arguments.
-_TEXT_TOOLS = frozenset(
-    {
-        *("cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "ls", "cut", "sort"),
-        *("uniq", "tr", "diff", "cmp", "comm", "paste", "column", "fold", "nl", "tee", "stat"),
-        *("file", "du", "echo", "printf", "true", "false", ":", "pwd", "cd", "mkdir", "touch"),
-        *("cp", "mv", "rm", "chmod", "basename", "dirname", "date", "sleep", "wait", "test"),
-        *("[", "jq", "find", "shasum", "sha256sum", "md5", "mktemp", "ruff"),
-    }
-)
-#: A number test can expand a name in what it compares, and that runs a `$(…)` in it.
-_NUMBER_TEST = re.compile(r"-(?:eq|ne|lt|le|gt|ge|v)")
-_STARTS_A_PROGRAM = {
-    "sort": re.compile(r"--(?:co|files0).*"),  # --compress-program, abbreviated or not
-    "find": re.compile(r"-(?:exec|execdir|ok|okdir)"),
-    "test": _NUMBER_TEST,
-    "[": _NUMBER_TEST,
-}
-_GIT_TEXT = frozenset(
-    {"diff", "status", "log", "show", "ls-files", "check-ignore", "rev-parse", "blame", "add"}
-)
-#: Assignments in front of a command that cannot make it start something else.
-_HARMLESS_ASSIGN = re.compile(r"(?:LC_ALL|LANG|TZ|COLUMNS|NO_COLOR)=")
-#: Assignments on their own that steer a later command when the name is exported.
-_STEERING_ASSIGN = re.compile(
-    r"(?i)(?:\w*(?:PATH|PAGER|EDITOR|CONFIG|PRELOAD|LIBRARIES|ENV|HOME|IFS)\w*|(?:GIT|PYTHON)\w*)"
-    r"(?:\[[^\]]*\])?\+?="
-)
-#: A file that a program runs or obeys by its name, whatever its text looks like.
-_OBEYED_BY_NAME = re.compile(
-    r"^/dev/(?!null$)|(?:^|/)(?:\.config/git/|\.git(?:/|config$|attributes$|modules$)|\.venv/"
-    r"|s?bin/[^/.]*$)"
-)
-#: The deny table reads shell, so a shell script stays judged: a script name, or no suffix
-#: to tell by.
-_SCRIPT_SUFFIX = r"\.(?:(?:ba|z|k|c|fi)?sh|command|profile|\w*rc|env)$"
-_SHELL_SCRIPT = re.compile(rf"{_SCRIPT_SUFFIX}|(?:^|/)(?!\.\w*ignore$)\.?[^/.]*$")
-_SHEBANG = re.compile(r"\s*#!.*sh\b")
-
-_VENV_PYTHON = frozenset({".venv/bin/python", ".venv/bin/python3"})
-_PYTHON_NAME = re.compile(r"python(?:3(?:\.\d+)?)?")
-_PYTHON_FLAGS = frozenset({"-I", "-B", "-E", "-s", "-S", "-u"})
-
-
-def _value(word: _Word, command: str) -> str | None:
-    """What *word* holds once the shell removed its quotes, or None when it expands something."""
-    out, at = [], word.start
-    stop = word.start + len(word.text)
-    for start, end in (*word.quoted, (stop, stop)):
-        bare = command[at:start]
-        if re.search(r"[$`]", re.sub(r"\\.", "", bare, flags=re.DOTALL)):
-            return None
-        out.append(re.sub(r"\\(.)", r"\1", bare, flags=re.DOTALL))
-        text = command[start:end]
-        if text.startswith("'"):
-            out.append(text[1:-1])
-        elif text.startswith("$'"):
-            out.append(_ANSI_C_ESCAPE.sub(_ansi_c_escape, text[2:-1]))
-        elif text:
-            if re.search(r"\$[\w{(@*#?!-]|`", re.sub(r"\\.", "", text, flags=re.DOTALL)):
-                return None
-            out.append(re.sub(r'\\([\\"$`])', r"\1", text[1:-1]))
-        at = end
-    return "".join(out)
-
-
-# A `sed` command this can read: addresses, then one that prints, deletes or changes text.
-# `e` (in GNU sed: run it), `w`, `r` and every other letter are not here.
-_SED_WHERE = r"(?:\d+|\$|/(?:[^/\\\n]|\\.)*/[IM]?)"
-_SED_COMMAND = re.compile(
-    rf"\s*(?P<where>{_SED_WHERE}(?:\s*,\s*(?:{_SED_WHERE}|[+~]\d+))?)?\s*(?P<not>!\s*)?(?:"
-    r"(?P<plain>[dDpPnNgGhHx=]|q\d*)"
-    r"|s(?P<d>[/|#,!@%:~+])(?P<old>(?:(?!(?P=d))[^\\\n]|\\.)*)(?P=d)"
-    r"(?P<new>(?:(?!(?P=d))[^\\]|\\[\s\S])*)(?P=d)[gpIi\d]*"
-    r"|[aic](?:\\\n|\\)?(?P<text>[^\n]*(?:(?<=\\)\n[^\n]*)*))"
-    r"[ \t]*(?:[;\n]\s*|$)"
-)
-_SED_OPTION = re.compile(r"-[Enrsuz]*(?P<e>e)?|--?(?:i|in-place)(?:[.=][\w.]+)?|-[Enrsuz]+i")
-# `s/old/new/` alone. `e` and `ee` run the new text, and so does code inside `$h{…}`.
-_PERL_COMMAND = re.compile(
-    r"\s*s(?P<d>[/|#,!])(?P<old>(?:(?!(?P=d))[^\\]|\\[\s\S])*)(?P=d)"
-    r"(?P<new>(?:(?!(?P=d))[^\\]|\\[\s\S])*)(?P=d)[gimsx]*\s*(?:;\s*|$)"
-)
-_PERL_OPTION = re.compile(r"-(?:0\d*)?p?(?:(?P<e>e)|i(?:\.\w+)?)?")
-#: What is left of a regex or a new text once its escapes, groups and anchors are gone may
-#: hold no variable: an index such as `$h{…}` is code.
-_PERL_GROUP = r"\\[^\d]|\$(?:\d+|&)(?![\[{]|->)"
-_PERL_ANCHOR = r"|\$(?=[)|\n]|$)"
-_PERL_CODE = re.compile(r"\$|@(?![\s.,;)\"']|$)|\(\?\??p?\{|\(\*\{")
-
-
-def _patch(simple: _Simple, command: str) -> tuple[list[_Word], str, list[_Word]] | None:
-    """The script words of a `sed` or `perl` patch, the text that stays in its output, and
-    the files it is for.
-
-    None when *simple* is something else or its script could do more than change text.
-    A line it deletes and a text it replaces are gone from the output, unless `&` or `\\1`
-    puts them back.
-    """
-    if not simple.words or _head(simple.words[0]) not in ("sed", "perl"):
-        return None
-    sed = _head(simple.words[0]) == "sed"
-    option, grammar = (_SED_OPTION, _SED_COMMAND) if sed else (_PERL_OPTION, _PERL_COMMAND)
-    scripts: list[_Word] = []
-    words = simple.words[1:]
-    given = False
-    while words and words[0].text.startswith("-"):
-        text = _dequote(words[0].text)
-        found = option.fullmatch(text)
-        if found is None or text == "-":
-            return None
-        in_place = re.fullmatch(r"-[Enrsuz]*i", text)
-        words = words[1:]
-        if found["e"]:
-            if not words:
-                return None
-            given = True
-            scripts.append(words[0])
-            words = words[1:]
-        elif sed and in_place and words and words[0].text in ("''", '""'):
-            words = words[1:]  # BSD: the suffix of the backup, a word of its own
-    if not given:
-        if not sed or not words:
-            return None
-        scripts.append(words[0])
-        words = words[1:]
-    if any(_dequote(word.text).startswith("-") for word in words):
-        return None  # an option after the files, such as another script
-    kept = []
-    for word in scripts:
-        script = _value(word, command)
-        if script is None or not script:
-            return None
-        at = 0
-        while at < len(script):
-            step = grammar.match(script, at)
-            if step is None or step.end() == at:
-                return None
-            at = step.end()
-            old = step["old"] or ""
-            if not sed:
-                pattern = re.sub(_PERL_GROUP + _PERL_ANCHOR, "", old, flags=re.DOTALL)
-                text = re.sub(_PERL_GROUP, "", step["new"], flags=re.DOTALL)
-                if _PERL_CODE.search(pattern) or _PERL_CODE.search(text):
-                    return None
-            elif step["not"] or (step["plain"] or "") not in ("", "d"):
-                kept.append(step["where"] or "")
-            elif step["plain"] is None:
-                kept.append(step["where"] or "")
-                kept.append(step["text"] or "")
-            new = step["new"] or ""
-            kept.append(new)
-            if re.search(r"&|\\\d|\$\d", new):
-                kept.append(old)
-    outputs = [target for _io, op, target in simple.redirects if op in (">", ">>", ">|")]
-    return scripts, "\n".join(kept), words + outputs
-
-
-# ── Python on stdin runs, so its text is read as a program ──────────────────
-# Cleared only when nothing in it can start a program, open a connection or load code this
-# cannot see: an allow-list of modules, and no name that leads from one of them to the rest
-# of the interpreter. Its strings are then data for files, or SQL for `sqlite3`, whose
-# database is a local file.
-_PURE_MODULES = frozenset(
-    {
-        *("re", "json", "math", "time", "datetime", "random", "string", "textwrap", "difflib"),
-        *("itertools", "functools", "collections", "dataclasses", "enum", "typing", "abc"),
-        *("operator", "copy", "heapq", "bisect", "decimal", "fractions", "statistics", "hashlib"),
-        *("base64", "binascii", "struct", "uuid", "fnmatch", "glob", "pprint", "unicodedata"),
-        *("contextlib", "tokenize", "keyword", "ast", "csv", "html", "tomllib", "traceback"),
-        *("pathlib", "sqlite3", "os", "sys"),
-    }
-)
-#: Modules that write files in ways `_python_writes` does not follow.
-_FILE_MODULES = frozenset({"shutil", "tempfile", "io", "gzip", "zipfile", "tarfile"})
-_OS_NAMES = frozenset(
-    {
-        *("path", "environ", "getenv", "sep", "linesep", "getcwd", "listdir", "walk", "scandir"),
-        *("stat", "fspath", "makedirs", "mkdir", "remove", "unlink", "rename", "replace", "rmdir"),
-        *("getpid", "cpu_count", "utime"),
-    }
-)
-_SYS_NAMES = frozenset(
-    {
-        *("argv", "stdin", "stdout", "stderr", "exit", "version", "version_info", "maxsize"),
-        *("platform", "setrecursionlimit", "getsizeof", "byteorder"),
-    }
-)
-_PYTHON_RUNS_TEXT = frozenset(
-    {"eval", "exec", "compile", "getattr", "vars", "globals", "locals", "breakpoint", "help"}
-)
-#: Attributes that lead out of an allowed module, from any object.
-_PYTHON_LEADS_OUT = frozenset(
-    {
-        *("os", "sys", "posix", "modules", "subprocess", "socket", "builtins", "bltns"),
-        *("importlib", "ctypes", "runpy", "pty", "multiprocessing", "asyncio", "types"),
-        *("inspect", "urllib", "http", "pickle", "eval", "exec", "getattr", "system", "popen"),
-        *("Popen", "fork", "attrgetter", "methodcaller", "get_type_hints", "singledispatch"),
-        *("FunctionType", "Formatter", "get_field", "enable_load_extension", "load_extension"),
-        *("f_globals", "f_builtins", "f_locals", "f_back"),
-        *("gi_frame", "cr_frame", "ag_frame", "tb_frame"),
-    }
-)
-_PYTHON_DUNDERS = frozenset(
-    {"__init__", "__name__", "__doc__", "__enter__", "__exit__", "__new__", "__file__"}
-)
-#: Calls that put text into a file or a database.
-_PYTHON_WRITES = frozenset(
-    {
-        *("write", "writelines", "write_text", "write_bytes", "open", "dump", "backup"),
-        *("connect", "Connection", "FileType", "symlink_to"),
-    }
-)
-_SQL_WRITES_A_FILE = re.compile(r"(?i)\b(?:attach|vacuum)\b")
-#: A file that Python would import instead of a module of its own.
-_SHADOWS_A_MODULE = re.compile(
-    rf"(?:^|/)(?:(?:{'|'.join(sorted(_PURE_MODULES | _FILE_MODULES))}|sitecustomize|usercustomize)"
-    r"\.py|[\w.-]+\.pth)$"
-)
-_PYTHON_LIMIT = 256 * 1024
-#: Another encoding can make code of what reads as a comment here (PEP 263).
-_PYTHON_ENCODING = re.compile(r"(?:[^\n]*\n)?[ \t\f]*#[^\n]*coding[:=]")
-#: A name in a program for a file that is a shell script, or that `git` or `.venv` obeys.
-_OBEYED_IN_TEXT = re.compile(rf"\.git/(?:hooks|config)|\.venv|^\S*{_SCRIPT_SUFFIX}")
-
-
-def _python_reach(source: str, folders: list[Path]) -> str:
-    """How far *source* reaches: "output", "files", or "" when that cannot be told."""
-    if len(source) > _PYTHON_LIMIT or "\r" in source or _PYTHON_ENCODING.match(source):
-        return ""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            nodes = list(ast.walk(ast.parse(source)))
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return ""
-    modules: dict[str, str] = {}
-    used: set[str] = set()
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            for name in node.names:
-                top = name.name.partition(".")[0]
-                used.add(top)
-                if name.name not in (top, "os.path"):
-                    return ""
-                if modules.setdefault(name.asname or top, top) != top:
-                    return ""
-        elif isinstance(node, ast.ImportFrom):
-            top = (node.module or "").partition(".")[0]
-            used.add(top)
-            if node.level or node.module not in (top, "os.path", "collections.abc"):
-                return ""
-            origin = "" if node.module == "os.path" else top
-            if not all(_python_name_allowed(origin, name.name) for name in node.names):
-                return ""
-    if not used <= _PURE_MODULES | _FILE_MODULES:
-        return ""
-    local = [file for name in used for file in (f"{name}.py", f"{name}/__init__.py")]
-    if any((folder / file).exists() for folder in folders for file in local):
-        return ""  # Python imports that one, not its own
-    named = {id(node.value) for node in nodes if isinstance(node, ast.Attribute)}
-    for node in nodes:
-        if isinstance(node, ast.Name):
-            if node.id in _PYTHON_RUNS_TEXT or (node.id in modules and id(node) not in named):
-                return ""  # also a module handed on under another name
-            if node.id.startswith("__") and node.id not in _PYTHON_DUNDERS:
-                return ""
-        elif isinstance(node, ast.Attribute):
-            base = modules.get(node.value.id, "") if isinstance(node.value, ast.Name) else ""
-            if not _python_name_allowed(base, node.attr):
-                return ""
-        elif type(node).__name__ == "MatchClass":  # by name: `ast` has it since Python 3.10
-            return ""  # `case object(name=x)` reads an attribute as well
-        elif (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and (_SHADOWS_A_MODULE.search(node.value) or _OBEYED_IN_TEXT.search(node.value))
-        ):
-            return ""
-    return "files" if used & _FILE_MODULES or _python_writes(nodes) else "output"
-
-
-def _python_name_allowed(module: str, name: str) -> bool:
-    """True when *name*, taken from *module* or from any object (""), leads nowhere new."""
-    if name == "*" or name in _PYTHON_LEADS_OUT:
-        return False
-    if name.startswith("__"):
-        return name in _PYTHON_DUNDERS
-    if module in ("os", "sys"):
-        return name in (_OS_NAMES if module == "os" else _SYS_NAMES)
-    return not (module and name.startswith("_"))
-
-
-def _python_writes(nodes: list[ast.AST]) -> bool:
-    """True unless a program puts text only on its standard output and error."""
-    reads: set[int] = set()  # calls that open a file to read it, or a database in memory
-    for node in nodes:
-        if not isinstance(node, ast.Call):
-            continue
-        given = {word.arg: word.value for word in node.keywords}
-        if isinstance(node.func, ast.Name) and node.func.id == "open" and None not in given:
-            mode = node.args[1] if len(node.args) > 1 else given.get("mode", ast.Constant("r"))
-            if isinstance(mode, ast.Constant) and mode.value in ("r", "rb", "rt"):
-                reads.add(id(node.func))
-        elif isinstance(node.func, ast.Attribute) and node.func.attr == "connect":
-            base = node.args[0] if node.args else None
-            if isinstance(base, ast.Constant) and base.value == ":memory:":
-                reads.add(id(node.func))
-    for node in nodes:
-        if id(node) in reads:
-            continue
-        if isinstance(node, ast.ImportFrom):
-            wrote = any(name.name in _PYTHON_WRITES for name in node.names)
-        elif isinstance(node, ast.Attribute) and node.attr == "write":
-            stream = node.value
-            wrote = not (isinstance(stream, ast.Attribute) and stream.attr in ("stdout", "stderr"))
-        elif isinstance(node, ast.Attribute):
-            wrote = node.attr in _PYTHON_WRITES
-        elif isinstance(node, ast.Constant):
-            wrote = isinstance(node.value, str) and _SQL_WRITES_A_FILE.search(node.value)
-        else:
-            wrote = isinstance(node, ast.Name) and node.id == "open"
-        if wrote:
-            return True
-    return False
-
-
-# ── What stands around the text ─────────────────────────────────────────────
-
-
-def _past_block_words(simple: _Simple) -> tuple[_Simple, int]:
-    """*simple* without the `do`, `then`, `{`… it starts with, and by how much they nest."""
-    words, depth = simple.words, 0
-    while words and words[0].plain:
-        text = words[0].text
-        if text in _OPENS_BLOCK:
-            depth += 1
-        elif text in _CLOSES_BLOCK:
-            depth -= 1
-        elif text not in _IN_BLOCK:
-            break
-        words = [] if text == "for" else words[1:]  # a list of words, no command
-    return simple._replace(words=words), depth
-
-
-def _starts_nothing(simple: _Simple, command: str) -> bool:
-    """True when *simple* only prints, copies or edits text, so no file it meets can run."""
-    words, assigned = simple.words, []
-    while words and _ASSIGN_PREFIX.match(words[0].text):
-        assigned.append(words[0].text)
-        words = words[1:]
-    if not words:
-        return not any(_STEERING_ASSIGN.match(text) for text in assigned)
-    if not all(_HARMLESS_ASSIGN.match(text) for text in assigned):
-        return False
-    head = _head(words[0])
-    args = [_dequoted(word.text) for word in words[1:]]
-    files = [_dequoted(target.text) for _io, _op, target in simple.redirects]
-    if head in ("cp", "mv", "tee"):
-        files += args
-        if head != "tee" and _SHELL_SCRIPT.search(files[-1]) and files[-1][-1:] != "/":
-            return False
-    if any(_OBEYED_BY_NAME.search(name) or re.search(_SCRIPT_SUFFIX, name) for name in files):
-        return False
-    if words[0].text == ".venv/bin/ruff":
-        return True
-    if head == "sed":
-        return _patch(simple._replace(words=words), command) is not None
-    if head == "git":
-        while args and (args[0] in ("--no-pager", "-P") or (args[0] == "-C" and len(args) > 1)):
-            args = args[2:] if args[0] == "-C" else args[1:]
-        return bool(args) and args[0] in _GIT_TEXT
-    unsafe = _STARTS_A_PROGRAM.get(head)
-    return head in _TEXT_TOOLS and not (unsafe and any(unsafe.fullmatch(arg) for arg in args))
-
-
-def _written_file(simple: _Simple) -> str | None:
-    """The file that a heredoc on *simple* goes into as it is: `cat > FILE`, `tee FILE`."""
-    words = simple.words
-    head = _head(words[0]) if words else ""
-    outputs = []
-    for io, op, target in simple.redirects:
-        if op == "<<" or (io == "2" and op.startswith(">")):
-            continue
-        if io not in ("", "1") or op not in (">", ">>", ">|"):
-            return None
-        outputs.append(target)
-    if head == "cat" and all(word.text == "-" for word in words[1:]):
-        files = outputs
-    elif head == "tee":
-        files = [word for word in words[1:] if word.text != "-a"]
-    else:
-        return None
-    if len(files) != 1 or files[0].text.startswith("-"):
-        return None
-    name = _dequoted(files[0].text)
-    return None if _OBEYED_BY_NAME.search(name) or _SHELL_SCRIPT.search(name) else name
-
-
-def _python_on_stdin(simple: _Simple) -> bool:
-    """True for `python3 - <<E` with nothing in front and no option this does not know."""
-    words = simple.words
-    if not words or any(op != "<<" and op.startswith("<") for _io, op, _to in simple.redirects):
-        return False
-    rest = words[1:]
-    while rest and rest[0].text in _PYTHON_FLAGS:
-        rest = rest[1:]
-    named = _PYTHON_NAME.fullmatch(_head(words[0])) or words[0].text in _VENV_PYTHON
-    return bool(named) and (not rest or rest[0].text == "-")
-
-
-def _stays_on_terminal(simple: _Simple) -> bool:
-    """True when neither output of *simple* goes to a file or another command."""
-    return simple.then not in ("|", "|&") and all(
-        op == "<<" or to.text == "/dev/null" or (op == ">&" and to.text in ("1", "2"))
-        for _io, op, to in simple.redirects
-    )
-
-
-def _folders(steps: list[_Simple], cwd: Path | None) -> list[Path] | None:
-    """Every folder *steps* may run in, and those Python imports from; None if one is unknown."""
-    if cwd is None or not cwd.is_absolute():
-        return None
-    folders = [cwd]
-    words = [word.text for step in steps for word in step.words]
-    assigned = {word.partition("=")[0].rstrip("+") for word in words if _ASSIGN_PREFIX.match(word)}
-    if any(name.startswith("PYTHON") for name in assigned):
-        return None
-    for step in steps:
-        head = _head(step.words[0]) if step.words else ""
-        if head in ("pushd", "popd"):
-            return None
-        if head != "cd" or (len(step.words) == 2 and step.words[1].text == "-"):
-            continue
-        given = _dequoted(step.words[1].text) if len(step.words) == 2 else "~"
-        if assigned & set(re.findall(r"\$\{?(\w+)", given)):
-            return None
-        into = os.path.expandvars(os.path.expanduser(given))  # noqa: PTH111 — never raises
-        if len(step.words) > 2 or re.search(r"[$`]|^~", into) or len(folders) > 32:
-            return None
-        folders += [folder / into for folder in folders]
-    inherited = os.environ.get("PYTHONPATH", "").split(os.pathsep)
-    return folders + [cwd / entry for entry in inherited if entry]
-
-
-#: The hook has 10 seconds, and no answer in time is no question at all: a command that
-#: took this long to judge once, or that has more parts than this, keeps its verdict.
-_SECONDS_TO_JUDGE_AGAIN = 3
-_PARTS_LIMIT = 400
-
-
-def _without_written_text(command: str, cwd: Path | None) -> tuple[str, str]:
-    """*command* as the deny rules and as the secret check should read it.
-
-    Text that only goes into a file is blank for both. A Python program on stdin that reaches
-    nothing but files is blank for the deny rules; the names of the files it opens stay for
-    the secret check.
-    """
-    script = _Script()
-    lexed = None
-    if re.search(r"<<|\b(?:sed|perl)\b", command):
-        lexed = _lex_at(command, 0, script)
-    # A shell that reads `#` as a word would run what follows an operator (#1063).
-    if lexed is None or any(_COMMENT_CAN_RUN.search(command, *span) for span in lexed[1]):
-        return command, command
-    if len(lexed[0]) + len(script.inner) > _PARTS_LIMIT:
-        return command, command
-    around = _Around(command, lexed[0], script, cwd)
-    acts, reads = list(command), list(command)
-    for body in script.bodies:
-        blank = re.sub(r"[^\n]", " ", command[body.start : body.end])
-        for view in (acts, reads)[: around.inert_body(body)]:
-            view[body.start : body.end] = blank
-    for word, views in around.inert_scripts():
-        for view in (acts, reads)[:views]:  # one word still: the file after it stays a file
-            view[word.start : word.start + len(word.text)] = "_" * len(word.text)
-    return "".join(acts), "".join(reads)
-
-
-class _Around:
-    """The commands around a text, and what they could do with it."""
-
-    def __init__(
-        self, command: str, simples: list[_Simple], script: _Script, cwd: Path | None
-    ) -> None:
-        self.command = command
-        self.steps: list[_Simple] = []
-        self.depths: list[int] = []
-        for simple in simples:
-            step, change = _past_block_words(simple)
-            self.steps.append(step)
-            self.depths.append((self.depths[-1] if self.depths else 0) + change)
-        self.inner = [(at, _past_block_words(simple)[0]) for at, simple in script.inner]
-        #: The first command after which `cat` or `python3` may be another program.
-        self.trusted = next(
-            (
-                k
-                for k, step in enumerate(self.steps)
-                if _ends_analysis(step)
-                or self.depths[k] < 0
-                or any(_STEERING_ASSIGN.match(word.text) for word in step.words)
-            ),
-            len(self.steps),
-        )
-        self.known: dict[tuple[int, bool], bool] = {}
-        self.fed = [body.step for body in script.bodies]
-        self.names_venv = any(".venv" in command[body.start : body.end] for body in script.bodies)
-        folders = _folders(self.steps, cwd)
-        #: How far each Python program on stdin reaches, by the index of its command.
-        self.reach: dict[int, str] = {}
-        for body in script.bodies:
-            text = command[body.start : body.end]
-            changed = body.tabs or not (body.literal or not re.search(r"[$`\\]", text))
-            if folders and not changed and _python_on_stdin(self.steps[body.step]):
-                self.reach[body.step] = _python_reach(text, folders)
-
-    def harmless(self, k: int, *, names: bool) -> bool:
-        """`_harmless`, worked out once."""
-        if (k, names) not in self.known:
-            self.known[k, names] = self._harmless(k, names=names)
-        return self.known[k, names]
-
-    def _harmless(self, k: int, *, names: bool) -> bool:
-        """True when command *k* can run nothing that a file holds.
-
-        With *names* it cannot take the name of a file to read from there either, as
-        `cat $(cat list.txt)` and a Python program can.
-        """
-        step = self.steps[k]
-        if self.names_venv and step.words and step.words[0].text.startswith(".venv/"):
-            return False
-        inner = [simple for at, simple in self.inner if at == k]
-        if names:
-            return not inner and _starts_nothing(step, self.command)
-        return all(_starts_nothing(simple, self.command) for simple in inner) and bool(
-            self.reach.get(k) or _starts_nothing(step, self.command)
-        )
-
-    def alone(self, k: int, *, names: bool = False) -> bool:
-        """True when nothing that runs once *k* has started can run what *k* wrote."""
-        before = [step.then for step in self.steps[:k]]
-        # A loop comes round again; a job in the background and the left side of a pipe
-        # are still running.
-        again = self.depths[k] > 0 or "&" in before or before[-1:] in (["|"], ["|&"])
-        others = [i for i in range(len(self.steps)) if i != k and (again or i > k)]
-        return all(self.harmless(i, names=names) for i in others)
-
-    def inert_body(self, body: _Body) -> int:
-        """In how many views *body* is blank: 0, 1 for the deny rules, 2 for the secrets too."""
-        k, text = body.step, self.command[body.start : body.end]
-        if k >= self.trusted or self.fed.count(k) != 1:
-            return 0
-        name = _written_file(self.steps[k])
-        if name is not None:
-            expands = not body.literal and _HAS_SUBSTITUTION.search(text)
-            imported = self.reach and _SHADOWS_A_MODULE.search(name)
-            if expands or imported or _SHEBANG.match(text) or not self.alone(k):
-                return 0
-            return 2 if self.alone(k, names=True) else 1
-        reach = self.reach.get(k)
-        shown = self.depths[k] == 0 and _stays_on_terminal(self.steps[k])
-        return int(bool(reach) and ((reach == "output" and shown) or self.alone(k)))
-
-    def inert_scripts(self) -> Iterator[tuple[_Word, int]]:
-        """The script words of `sed` and `perl` that only change text, as `inert_body` counts."""
-        for k, step in enumerate(self.steps[: self.trusted]):
-            words, kept, files = _patch(step, self.command) or ([], "", [])
-            runs = any(rule.search(kept) for rule, _label in DENY_RULES)
-            secret = _SECRET_PATH.search(kept)
-            script = any(_SHELL_SCRIPT.search(_dequoted(file.text)) for file in files)
-            if (runs or secret) and (script or not self.alone(k)):
-                continue
-            views = 1 if secret and not self.alone(k, names=True) else 2
-            yield from ((word, views) for word in words)
 
 
 # Fully autonomous mode: no human is watching the prompt, so "ask" is
@@ -3100,86 +2386,102 @@ def _verdict(reason: str, permission_mode: str, problems: list[str] | None = Non
     }
 
 
-# What a refusal over text or form offers instead. Each way passes this guard: see
-# test_prod_admission_hook_written_text.py.
+# ── A command that only writes text ─────────────────────────────────────────
+# Nothing in it runs. The WHOLE command has to be such blocks, because anything else in it
+# could run the text. A shell script, and a file obeyed by its name, stay judged.
+_PATH = r"(?:\$(?:HOME|TMPDIR|\{HOME\}|\{TMPDIR\})(?:/[\w./~@+-]*)?|[\w./~@+][\w./~@+-]*)"
+_PATH = rf"(?P<path>\"{_PATH}\"|'{_PATH}'|{_PATH})[ \t]*"
+_ENTERS = re.compile(rf"[ \t]*(?:mkdir[ \t]+-p|(?P<cd>cd))[ \t]+{_PATH}", re.ASCII)
+_FEEDS = re.compile(r"<<[ \t]*(['\"])([A-Za-z_][A-Za-z0-9_]*)\1")
+_WRITES = re.compile(
+    rf"[ \t]*(?:cat[ \t]*>>?[ \t]*|(?P<tee>tee)[ \t]+(?:-a[ \t]+)?){_PATH}"
+    r"(?(tee)(?:>[ \t]*/dev/null[ \t]*)?)",
+    re.ASCII,
+)
+_OBEYED_BY_NAME = re.compile(
+    r"(?i)^/dev/|(?:^|/)(?:\.config/git/|\.git(?:/|config|attributes|modules)|\.venv/|s?bin/[^/.]*$)"
+)
+_SHELL_SCRIPT = re.compile(
+    r"(?i)\.(?:(?:ba|z|k|c|fi)?sh|command|profile|\w*rc|env)$|(?:^|/)(?!\.\w*ignore$)\.?[^/.]*$"
+)
+_SHEBANG = re.compile(r"\s*#!.*sh\b")
+
+
+def _without_written_text(command: str, cwd: Path | None) -> str:
+    """*command* without the text of its heredocs, where it does nothing but write them."""
+    lines, kept, folder, i = command.split("\n"), [], f"{cwd}/", 0
+    while i < len(lines):
+        parts = lines[i].split("&&")
+        kept.append(lines[i])
+        i += 1
+        for n, part in enumerate(parts, 1):
+            enters, fed = _ENTERS.fullmatch(part), _FEEDS.search(part)
+            file = fed and _WRITES.fullmatch(f"{part[: fed.start()]} {part[fed.end() :]}")
+            if enters:
+                folder += enters["path"].strip("\"'") + "/" if enters["cd"] else ""
+            elif file and n == len(parts) and len(folder) < 1024:
+                name = file["path"].strip("\"'")
+                end = next((k for k in range(i, len(lines)) if lines[k] == fed[2]), None)
+                script = _SHELL_SCRIPT.search(name) or _SHEBANG.match("".join(lines[i : i + 1]))
+                if end is None or script or any(map(_OBEYED_BY_NAME.search, (name, folder + name))):
+                    return command
+                kept.append(fed[2])
+                i = end + 1
+            elif part.strip(" \t") or len(parts) > 1:
+                return command
+    return command if "\r" in command or "\0" in command else "\n".join(kept)
+
+
+# ── A wildcard in the temp folder that all sessions share ───────────────────
+# Not read here: `find -delete`, `xargs rm`, and a loop over the names.
+_TEMP_VARIABLE = re.compile(r"\$(?:TMPDIR(?!\w)|\{TMPDIR[^}]*\})")
+_RM_HARD = re.compile(r"-(?=[A-Za-z]*[rRf])[A-Za-z]+|--recursive|--force")
+_BLOCK_WORDS = frozenset({"do", "then", "else", "{", "!", "if", "while", "until"})
+_MKTEMP = r"\"?\$\(mktemp -d\w*(?:[ \t]+[^\s;&|()<>`]+)*\)\"?"
+#: TMPDIR is a folder of one's own when the command starts by making it so.
+_OWN_TMPDIR = re.compile(
+    rf"\s*(?:(?P<name>[A-Za-z_]\w*)={_MKTEMP}[ \t]*(?:&&|;|\n)\s*)?(?:export[ \t]+)?TMPDIR="
+    rf"(?:{_MKTEMP}|\"?\$(?:(?P=name)|\{{(?P=name)\}})\"?)[ \t]*(?:&&|;|\n)"
+)
+_SETS_TMPDIR = re.compile(r"(?<!\$)(?<!\$\{)(?<!export )TMPDIR|export TMPDIR\+?=")
+
+
+def _deletes_shared_temp(text: str, cwd: Path | None, *, own: bool) -> bool:
+    """True when *text*, without quotes, deletes a wildcard of the shared temp folder."""
+    mine = posixpath.normpath(f"//{os.environ.get('TMPDIR', '')}").removeprefix("/private")
+    folder = rf"(?:/private)?(?:{re.escape(mine)}|/tmp|/var/folders/[^/]+/[^/]+/T)(?![^/*?\[])"
+
+    def below(word: str) -> str:
+        """The first name of *word* in that folder: "" is the folder itself, "-" elsewhere."""
+        found = _TEMP_VARIABLE.match(word)
+        if not found or (own and found[0] in ("$TMPDIR", "${TMPDIR}") and ".." not in word):
+            word = posixpath.normpath(f"//{word}") if word.startswith("/") else ""
+            found = re.match(folder, word)
+        rest = word[found.end() :] if found else "-"
+        return posixpath.normpath(f"//{rest}").strip("/").partition("/")[0]
+
+    here = not below(str(cwd))
+    for part in re.split(r"[;&|\n()`]", text):
+        words = part.split()
+        first = next((k for k, word in enumerate(words) if word not in _BLOCK_WORDS), 0)
+        if words[first : first + 1] == ["cd"]:
+            here = not below(next((w for w in words[first + 1 :] if w[0] != "-"), ""))
+        rm = next((k for k, w in enumerate(words) if w.rsplit("/", 1)[-1] == "rm"), len(words))
+        if any(_RM_HARD.fullmatch(word) for word in words[rm:]):
+            for word in words[rm + 1 :]:
+                if here and word[0] not in "/~$-":
+                    word = f"/tmp/{word}"  # noqa: S108 — read, not used
+                name = below(word)
+                if not name or re.search(r"[*?\[]", name):
+                    return True
+    return False
+
+
+#: What a refusal names passes this guard: test_prod_admission_hook_written_text.py.
 _FILE_WAY = (
-    "Text for a file: write it with your file tool or, unless it is a shell script, in a "
-    "call that only writes it. "
+    "If this is text for a file, write it with your file-writing tool, if you have one, or in a "
+    "call that is only `cat > FILE <<'END'` with the text (not for a shell script). "
 )
-_TEMP_WAY = 'Make a folder of your own, d=$(mktemp -d), and delete only that: rm -rf "$d". '
-#: `TMPDIR=$(mktemp -d)` makes the name mean a folder of one's own.
-_OWN_TMPDIR_SET = re.compile(r"(?<!\w)TMPDIR=\"?\$\(mktemp -d")
-_OWN_TMPDIR = re.compile(r"\$(?:TMPDIR\b|\{TMPDIR\})")
-_ALLOW_WAY = (
-    "If it is intended, run it yourself or add its regex to safety.allow in .agents/config.yaml."
-)
-
-
-def _judge(
-    command: str,
-    reads: str,
-    permission_mode: str,
-    problems: list[str] | None,
-    cwd: Path | None,
-) -> dict | None:
-    """The verdict on *command*; *reads* is the same command as the secret check sees it."""
-    # Computed once, not per rule: 20-odd rules over the same string.
-    prose_free = _without_prose(command)
-    # #1043: every check also reads the command after quote removal, so
-    # `terraform "destroy"` is the verb it runs. Only the checks that consume
-    # `views` below — config-env and PS4 — read the prose-blanked forms.
-    views = (prose_free, _dequoted(prose_free))
-    pairs = ((command, views[0]), (_dequoted(command), views[1]))
-    for pattern, label in DENY_RULES:
-        # #965: the verb is real only if it survives blanking the prose. A rule
-        # that matches ONLY inside a commit message or a grep pattern was
-        # reading documentation, not an operation.
-        if any(pattern.search(whole) and pattern.search(bare) for whole, bare in pairs):
-            if label == _TEMP_WILDCARD:
-                own = _OWN_TMPDIR.sub("$own", command) if _OWN_TMPDIR_SET.search(command) else ""
-                if own and not pattern.search(_dequoted(own)):
-                    continue
-                return _verdict(
-                    f"prod_guard: '{label}' also removes what other sessions keep there. "
-                    f"{_TEMP_WAY}{_ALLOW_WAY}",
-                    permission_mode,
-                    problems,
-                )
-            way = _FILE_WAY if label.startswith("SQL ") or "<<" in command else ""
-            return _verdict(
-                f"prod_guard: '{label}' is a destructive operation. {way}{_ALLOW_WAY} "
-                "(A guardrail; the protection is credential separation.)",
-                permission_mode,
-                problems,
-            )
-    runner = _search_runs_program(command) or _config_env_runs_program(views)
-    if runner is not None:
-        return _verdict(
-            f"prod_guard: '{runner}' makes a search tool run another program, which no deny "
-            "rule can inspect. Search without it, and run that program in a call of its own. "
-            f"{_ALLOW_WAY}",
-            permission_mode,
-            problems,
-        )
-    tracer = _trace_runs_program(views)
-    if tracer is not None:
-        return _verdict(
-            f"prod_guard: '{tracer}' runs a PS4 command substitution on every traced command, "
-            f"which no deny rule can inspect. Set PS4 to plain text. {_ALLOW_WAY}",
-            permission_mode,
-            problems,
-        )
-    exposure = _exposes_secret(_without_attributes(reads, cwd))
-    if exposure is not None:
-        way = _FILE_WAY if "<<" in command else ""
-        return _verdict(
-            f"prod_guard: '{exposure}' — its contents would stay in the transcript. "
-            "Read the .example file, show a certificate with openssl x509, "
-            f"or have the value injected as an environment variable. {way}{_ALLOW_WAY}",
-            permission_mode,
-            problems,
-        )
-    return None
 
 
 def evaluate(
@@ -3192,17 +2494,76 @@ def evaluate(
     """Return the hook verdict for *command*, run in *cwd*, or None to let it through."""
     if any(p.search(command) for p in allow):
         return None
-    started = time.monotonic()
-    verdict = _judge(command, command, permission_mode, problems, cwd)
-    if verdict is None or time.monotonic() - started > _SECONDS_TO_JUDGE_AGAIN:
-        return verdict
-    try:
-        acts, reads = _without_written_text(command, cwd)
-        if acts == command and reads == command:
-            return verdict
-        return _judge(acts, reads, permission_mode, problems, cwd)
-    except Exception:  # noqa: BLE001 — an error in what clears a verdict must not clear it
-        return verdict
+    command = _without_written_text(command, cwd)
+    way = _FILE_WAY if "<<" in command else ""
+    # Computed once, not per rule: 20-odd rules over the same string.
+    prose_free = _without_prose(command)
+    # #1043: every check also reads the command after quote removal, so
+    # `terraform "destroy"` is the verb it runs. Only the checks that consume
+    # `views` below — config-env and PS4 — read the prose-blanked forms.
+    views = (prose_free, _dequoted(prose_free))
+    pairs = ((command, views[0]), (_dequoted(command), views[1]))
+    own = bool(m := _OWN_TMPDIR.match(command)) and not _SETS_TMPDIR.search(command, m.end())
+    if _deletes_shared_temp(views[1], cwd, own=own):
+        return _verdict(
+            "prod_guard: 'wildcard delete in the shared temp folder' also removes what other "
+            "sessions keep there. Make a folder of your own, d=$(mktemp -d), and delete only "
+            'that: rm -rf "$d". Or add a matching regex to safety.allow in .agents/config.yaml, '
+            "or run it yourself.",
+            permission_mode,
+            problems,
+        )
+    for pattern, label in DENY_RULES:
+        # #965: the verb is real only if it survives blanking the prose. A rule
+        # that matches ONLY inside a commit message or a grep pattern was
+        # reading documentation, not an operation.
+        if any(pattern.search(whole) and pattern.search(bare) for whole, bare in pairs):
+            # #1182: these rules also match SQL in code that a command writes to a file.
+            hint = _FILE_WAY if label.startswith("SQL ") else way
+            return _verdict(
+                f"prod_guard: '{label}' is a destructive operation. {hint}"
+                "If this is intentional and safe, add a matching regex to "
+                "safety.allow in .agents/config.yaml, or run it yourself. "
+                "(Guardrail only — real protection is credential separation, "
+                "see .agents/docs/guides/secrets.md.)",
+                permission_mode,
+                problems,
+            )
+    runner = _search_runs_program(command) or _config_env_runs_program(views)
+    if runner is not None:
+        return _verdict(
+            f"prod_guard: '{runner}' makes a search tool run another program, "
+            "which no deny rule can inspect. Run that program directly so it is "
+            "checked, add a matching regex to safety.allow in .agents/config.yaml, "
+            "or run the command yourself.",
+            permission_mode,
+            problems,
+        )
+    tracer = _trace_runs_program(views)
+    if tracer is not None:
+        return _verdict(
+            f"prod_guard: '{tracer}' runs a PS4 command substitution on every "
+            "traced command, which no deny rule can inspect. Drop the substitution "
+            "from PS4, add a matching regex to safety.allow in .agents/config.yaml, "
+            "or run the command yourself.",
+            permission_mode,
+            problems,
+        )
+    exposure = _exposes_secret(_without_attributes(_without_jq_filters(command), cwd))
+    if exposure is not None:
+        return _verdict(
+            f"prod_guard: '{exposure}' — its contents would enter the transcript "
+            "and be re-sent on every following turn. Read the .example file, show "
+            "a certificate with `openssl x509 -in FILE`, or have the value injected as an "
+            f"environment variable. {way}If the read is "
+            "genuinely needed, add a matching regex to safety.allow in "
+            ".agents/config.yaml, or run the command yourself. "
+            "(Guardrail only — real protection is credential separation, "
+            "see .agents/docs/guides/secrets.md.)",
+            permission_mode,
+            problems,
+        )
+    return None
 
 
 def main() -> int:

@@ -83,7 +83,7 @@ PATHS = [
     # Not the start of a statement, so another folder or another reader.
     "env -C certs python3 - <<'EOF'\nx = server.key\nEOF",
     _write("a;xargs cat<b.py", "f(server.key)"),
-    # Only written, a list reads nothing: see test_prod_admission_hook_written_text.py.
+    # On its own this call only writes: test_prod_admission_hook_written_text.py.
     _write("list.txt", "(server.key)", "\nxargs cat < list.txt"),
     _write("k.js", "show(fs.readFileSync(conf.key))", "\nnode k.js"),
     # A source file that a shell then reads, in every spelling of a shell.
@@ -173,7 +173,7 @@ class TestAttributesPI1182:
 
     @pytest.mark.parametrize("line", NAMES_OF_A_FILE)
     @pytest.mark.parametrize(
-        "template", ["python3 - <<'EOF'\n{}\nEOF", "cat > k.py <<EOF\n{}\nEOF\npython3 k.py"]
+        "template", ["python3 - <<'EOF'\n{}\nEOF", "cat > k.py <<EOF\n{}\nEOF"]
     )
     def test_a_name_that_is_a_file_here_asks(self, guard, tmp_path, template: str, line: str):
         (tmp_path / "server.key").touch()
@@ -239,9 +239,9 @@ class TestAttributesPI1182:
 
 
 class TestTextForAFilePI1182:
-    """Where the command may also run the text it writes, the refusal names the other way."""
+    """The SQL rules read code written beside other commands, and name the other way."""
 
-    HINT = "write it with your file tool"
+    HINT = "write it with your file-writing tool, if you have one"
 
     @pytest.mark.parametrize(
         "command",

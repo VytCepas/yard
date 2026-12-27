@@ -15,10 +15,9 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
-- The production guard judges what a command does: SQL, a verb or a file name in text that a command only writes into a file, in a `sed` or `perl` patch, or in a Python patch on stdin gets no question. It still asks where something in the same command can run the text or read the file it names, and for shell scripts
-- The production guard reads the filter of `jq` as field names, and the certificate authorities of the system as public
 - The production guard asks before a recursive or forced delete of a wildcard in the shared temp folder, and names the way: a folder of your own from `mktemp -d`
-- Each refusal of the production guard over form or content names a way that passes
+- The production guard gives no question for a command that is nothing but heredocs with a quoted delimiter into files, shell scripts excepted; its refusals name that way beside the file tool
+- The production guard no longer takes a field in a quoted `jq` filter, the system's `/etc/ssl/cert.pem`, or the certificate that `openssl x509` shows for a secret file
 - Lint-on-edit also speaks after an edit made through the shell (redirect, heredoc, `tee`, `sed -i`, Python writing a literal path), not only after the file tools
 - *(PI-1212)* The drift gate refuses a shared file with unresolved merge markers, even one with a row, and `upgrade` names each `.new` file that holds them
 - *(PI-1212)* zizmor fails on a workflow it cannot parse, in `just lint` and in CI; before, it skipped the file and passed

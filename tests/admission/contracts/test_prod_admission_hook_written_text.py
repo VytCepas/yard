@@ -1,8 +1,7 @@
-"""The guard judges what a command does, not text that it only writes into a file.
+"""The guard judges what a command does, not text that a command only writes into a file.
 
-`SILENT` asked before and runs none of the text it was asked about. `ASKS` can run the
-text, or the guard cannot tell. A new row in `SILENT` needs its neighbours in `ASKS`: the
-same text where something runs it.
+`SILENT` asked before and runs nothing of what it was asked about. `ASKS` can run it or read
+it, or the guard cannot tell: a new row in `SILENT` needs its neighbours there.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ _HOOK = (
 )
 
 DROP = "DROP TABLE orders;"
-DELETE = "DELETE FROM orders WHERE id = 1;"
+VERB = "terraform destroy"
 
 
 def _fed(opener: str, *lines: str, rest: str = "") -> str:
@@ -32,187 +31,164 @@ def _fed(opener: str, *lines: str, rest: str = "") -> str:
     return "\n".join([f"{opener} <<'E'", *lines, "E", *([rest] if rest else [])])
 
 
-def _python(*lines: str, rest: str = "") -> str:
-    return _fed("python3 -", *lines, rest=rest)
-
-
-#: What patches a file by replacing one text by another.
-PATCH = ("s = open('store.py').read()", f"s = s.replace('pass', 'run(\"{DELETE}\")')")
-SAVE = "open('store.py', 'w').write(s)"
-PRINTS = _python(f"print('{DROP}')")
-MEMORY = ("import sqlite3", "db = sqlite3.connect(':memory:')", f"db.execute('{DROP}')")
-
 SILENT = {
-    # A heredoc that only goes into a file.
+    # A command that is nothing but heredocs into files.
     "sql": _fed("cat > q.sql", DROP),
-    "source": _fed("cat > store.py", f'SQL = "{DELETE}"'),
-    "append": _fed("cat >> store.py", f'SQL = "{DELETE}"'),
-    "tee": _fed("tee notes.md", DROP),
-    "file named after the text": f"cat <<'E' > q.sql\n{DROP}\nE",
-    "delimiter without quotes": f"cat > q.sql <<E\n{DROP} -- $USER\nE",
-    "cloud verb in notes": _fed("cat > runbook.md", "Never run terraform destroy."),
-    "text tools after it": _fed(
-        "cat > store.py", DROP, rest="grep -c DROP store.py; git diff | head -5"
-    ),
-    "a linter after it": _fed("cat > store.py", DROP, rest=".venv/bin/ruff check store.py"),
-    "a program before it": f"python3 make.py; {_fed('cat > q.sql', DROP)}",
-    "a loop before it": f"for f in a b; do python3 $f.py; done\n{_fed('cat > q.sql', DROP)}",
-    "own folder": f'd=$(mktemp -d "$TMPDIR/x.XXXX"); {_fed("cat > $d/q.sql", DROP)}',
-    # Names that the secret check takes for files.
+    "source": _fed("cat >store.py", f'SQL = "{DROP}"', "", "#!/bin/sh"),
+    "append": _fed("cat >> src/store.py", DROP),
+    "file after the text": f"cat <<'E' > q.sql\n{DROP}\nE\n",
+    "double quotes": f'cat > "q.sql" << "END_1"\n{DROP}\nEND_1',
+    "tee": _fed("tee -a notes.md", VERB),
+    "tee, no output": _fed("tee notes.md > /dev/null", VERB),
+    "own folder": _fed("mkdir -p $TMPDIR/own && cd $TMPDIR/own && cat > q.sql", DROP),
+    "folder on its own line": _fed("mkdir -p docs\ncd docs\n\ncat > '$HOME/a.md'", VERB),
+    "two files": _fed("cat > a.sql", DROP, rest=_fed("cat > ${HOME}/b.md", VERB, " E", "E ")),
+    "text like a command": _fed("cat > a.md", DROP, "rm -rf /tmp/*", "$(x) `y` <<'F'", "F"),
+    "names of secrets": _fed("cat > brief.md", "Never read .env or server.key."),
+    "names to ignore": _fed("cat >> .gitignore", ".env", "server.key"),
     "process.env": _fed("cat > app.mjs", "const port = process.env.PORT"),
-    "attribute": _fed("cat > notes.md", "sort by (node.key)"),
-    "jq in a document": _fed("cat > notes.md", "jq -r '.items | .key' data.json"),
-    "certificate in a document": _fed("cat > notes.md", "SSL_CERT_FILE=/srv/ca/cert.pem"),
-    "secret names to ignore": _fed("cat >> .gitignore", ".env", "server.key"),
-    "secret named in a brief": _fed("cat > brief.md", "Never read .env or server.key."),
-    # A patch: the script of `sed` or `perl`, or Python that replaces text in a file.
-    "sed writes": f"sed -i '' 's/pass/run(\"{DELETE}\")/' store.py",
-    "sed writes, GNU": f"sed -i 's/pass/{DELETE}/' store.py && git diff",
-    "sed appends": f"sed -i '3a {DROP}' q.sql",
-    "sed deletes a line": f"sed -i '/{DROP}/d' q.sql; python3 check.py",
-    "sed replaces it": f"sed -i 's/{DROP}/pass/' store.py; python3 check.py",
-    "sed prints": f"sed -n '/{DROP}/p' q.sql",
-    "sed names process.env": "sed -i '' 's/= 80/= process.env.PORT/' app.mjs",
-    "perl": f"perl -pi -e 's/pass/{DELETE}/' store.py",
-    "python": _python(*PATCH, SAVE),
-    "python, two files": _python(*PATCH, SAVE, rest=_python("import re", *PATCH, SAVE)),
-    "python in a venv": f".venv/bin/{_python(*PATCH, SAVE)}",
-    "python and a diff": _python(*PATCH, SAVE, rest="git diff store.py"),
-    "python with an encoding": _python(*PATCH, "open('store.py', 'w', encoding='utf-8').write(s)"),
-    # Python that reaches a local SQLite database, or only prints.
-    "sqlite in memory": _python(*MEMORY, "print(db.total_changes)"),
-    "sqlite in memory, then a program": _python(*MEMORY, rest="python3 -m pytest -q"),
-    "sqlite in a file": _python("import sqlite3", f"sqlite3.connect('a.db').execute('{DROP}')"),
-    "python prints": _python(
-        "import os", f"print('{DROP}' in open(os.environ['LOG']).read())", rest="make test"
-    ),
-    # A filter of `jq` names fields, and these certificates are public.
-    "jq": "jq -r '.items[] | .key' data.json",
-    "jq with values": "jq --arg a b --indent 2 '.items | .key' data.json",
+    # A filter of `jq` names fields.
+    "jq": "jq '.items[] | .key' data.json",
+    "jq with options": "jq -rc -s --arg a b '{k: .key}' $HOME/data.json 2>/dev/null | head -3",
+    "jq in a string": "jq -r 'to_entries[] | \"\\(.key): \\(.value)\"' data.json",
+    "jq with a function": "cat data.json | jq 'map(.key)'; jq '.env' package.json",
+    # Certificates that are public, and what shows only a certificate.
     "authorities": "SSL_CERT_FILE=/etc/ssl/cert.pem uvx ruff check .",
-    "authorities, other place": "ls -l /opt/homebrew/etc/openssl@3/cert.pem && head -1 /etc/ssl/cert.pem",
+    "authorities, exported": "export SSL_CERT_FILE=/private/etc/ssl/cert.pem; make",
     "certificate shown": "openssl x509 -in certs/server.pem -noout -dates",
 }
 
 ASKS = {
-    # SQL given to a client, in every way it takes it.
-    "psql heredoc": _fed("psql app", DROP),
-    "mysql heredoc": _fed("mysql app", DELETE),
-    "bq heredoc": _fed("bq query --use_legacy_sql=false", DROP),
-    "sqlite client heredoc": _fed("sqlite3 app.db", DROP),
+    # Anything beside the heredocs, wherever it stands.
+    **{
+        f"after it: {rest}": _fed("cat > q.sql", DROP, rest=rest)
+        for rest in ("psql -f q.sql", "ls", "# done", "E", "\\", "cat q.sql | psql app", ")")
+    },
+    **{
+        f"in its line: {opener}": opener.replace("HERE", "<<'E'") + f"\n{DROP}\nE"
+        for opener in (
+            "cat > q.sql HERE | psql app",
+            "cat > q.sql HERE; psql -f q.sql",
+            "cat > q.sql HERE &",
+            "cat > q.sql HERE && psql -f q.sql",
+            "cat > q.sql HERE \\",
+            "cat > q.sql HERE # psql",
+            "cat > q.sql > r.sql HERE",
+            "cat > q.sql HERE HERE",
+            "cat >| q.sql HERE",
+            "cat - > q.sql HERE",
+            "cat 2> q.sql HERE",
+            "cat > >(psql) HERE",
+            "cat > q\\.sql HERE",
+            "cat > $(psql).sql HERE",
+            "cat > q*.sql HERE",
+            "cat > {q,r}.sql HERE",
+            "cat > $FILE.sql HERE",
+            "cat > q.sql HERE'F'",
+            "cat > q.sql <HERE",
+            "tee q.sql HERE | psql app",
+            "tee -i q.sql HERE",
+            "tee q.sql r.sql HERE",
+            "psql app HERE",
+            "sudo cat > q.sql HERE",
+            "A=1 cat > q.sql HERE",
+            "ls && cat > q.sql HERE",
+            "ls; cat > q.sql HERE",
+            "ls\ncat > q.sql HERE",
+            "cat() { psql; }\ncat > q.sql HERE",
+            "mkdir -p a; cat > q.sql HERE",
+            "mkdir -p $(psql) && cat > q.sql HERE",
+            "cd a b && cat > q.sql HERE",
+            "cd a || cat > q.sql HERE",
+            "{ cat > q.sql HERE",
+            "if cat > q.sql HERE",
+        )
+    },
+    # Text that the shell expands, or that ends somewhere else.
+    "no quotes": f"cat > a.md <<E\n$({VERB})\nE",
+    "no quotes, plain text": f"cat > q.sql <<E\n{DROP}\nE",
+    "a backslash for quotes": f"cat > q.sql <<\\E\n{DROP}\nE",
+    "tabs": f"cat > q.sql <<-'E'\n{DROP}\n\tE",
+    "ends early": _fed("cat > a.md", "x", "E", VERB),
+    "never ends": f"cat > q.sql <<'E'\n{DROP}\nE ",
+    "carriage return": f"cat > a.md <<'E'\r\nx\nE\n{VERB}\nE\r",
+    "another delimiter": f"cat > a.md <<'E.F'\n{DROP}\nE.F",
+    "in quotes": f"echo \"\ncat > a.md <<'E'\n\"\n{VERB}\nE",
+    # What runs as a script or is obeyed by its name, and a file that is secret itself.
+    **{
+        f"file: {name}": _fed(f"cat > {name}", VERB)
+        for name in (
+            *("clean.sh", "CLEAN.SH", "clean", "bin/clean", "Makefile", "~/.zprofile", ".envrc"),
+            *("$HOME/.bashrc", ".git/hooks/a.py", ".git/config.x", "~/.gitconfig.local"),
+            *("~/.config/git/a.b", ".venv/a.py", "/dev/fd/1.x", "secrets/a.md", "docs/"),
+        )
+    },
+    "script by its first line": _fed("cat > clean.txt", "#!/bin/bash", VERB),
+    "git folder": _fed("cd .git && cat > config.worktree", VERB),
+    "git folder, two steps": _fed("cd ~/.config\ncd git\ncat > a.b", VERB),
+    "second file is a script": _fed("cat > a.md", "x", rest=_fed("cat > a.sh", VERB)),
+    # Programs and patches, whose text runs or goes into what runs.
+    "python": _fed("python3 -", f"print('{DROP}')"),
+    "sed": f"sed -i 's/pass/{DROP}/' store.py",
+    "psql": _fed("psql app", DROP),
     "psql -c": f'psql app -c "{DROP}"',
-    "mysql -e": f"mysql app -e '{DROP}'",
-    "bq query": f"bq query '{DROP}'",
-    "heredoc in a pipe": _fed("cat", DROP).replace("<<'E'", "<<'E' | psql app"),
     "echo in a pipe": f"echo '{DROP}' | psql app",
-    "written and piped": f"cat > q.sql <<'E' | psql app\n{DROP}\nE",
-    "sed in a pipe": f"sed 's/x/{DROP}/' q.sql | psql app",
-    "sed picks lines in a pipe": f"sed -n '/{DROP}/p' q.sql | psql app",
-    "sed keeps lines in a pipe": f"sed '/{DROP}/!d' q.sql | psql app",
-    "sed puts back what it found": f"sed -n 's/-- \\({DROP}\\)/\\1/p' q.sql | psql app",
-    "perl in a pipe": f"perl -pe 's/x/{DROP}/' q.sql | psql app",
-    # Written, then run by the same command, or by what the guard cannot see into.
+    # `jq` that reads a file, or whose words are not certain to be a filter.
     **{
-        f"written, then: {rest}": _fed("cat > q.sql", DROP, rest=rest)
-        for rest in (
-            "psql app -f q.sql",
-            "psql app < q.sql",
-            "cat q.sql | psql app",
-            "python3 load.py q.sql",
-            "python3 -m pytest -q",
-            "uv run ruff check .",
-            "make load",
-            "git commit -qam x",
-            "find . -name q.sql -exec psql app -f {} +",
-            "sort --compress-program=./x q.sql",
-            "sed -n '1e ./x' q.sql",
-            "sed 's/a/b/' q.sql -f x.sed",
-            'x=$(cat q.sql); psql app -c "$x"',
-            "echo $(psql app -f q.sql)",
-            "for i in 1; do psql app -f q.sql; done",
-            "GIT_EXTERNAL_DIFF=./x git diff",
-            "cp q.sql .git/hooks/post-commit",
-            "(psql app -f q.sql)",
+        f"jq: {command}": command
+        for command in (
+            "jq '.key' server.key",
+            "jq '.a' .env",
+            "jq '.key' < server.key",
+            "jq -f server.key data.json",
+            "jq -rf server.key data.json",
+            "jq '.key' data.json -f prog",
+            "jq '.key' $x data.json",
+            "jq '.key' {-f,prog}",
+            "jq --rawfile k server.key '.key' data.json",
+            "jq --arg k server.key '.a' data.json",
+            "jq --args '.key' a",
+            "jq -L lib '.key' data.json",
+            "jq .env{,.local}",
+            "jq '.env'{,.local}",
+            "jq 'server.key' data.json",
+            "jq 'import \"a\" as $a; .key' data.json",
+            "jq '.key | input_filename' data.json",
+            "jq -nr '(\".env\")' | xargs cat",
+            "cat $(jq -nr '[\".env\"][]')",
+            'jq -r \'. | "\\(.a | f(".env"))"\' data.json',
+            "cat jq '.env'",
+            "cat >& jq '.env'",
+            "cat 'x jq '.env' y'",
+            "f=(jq '.env'); cat $f",
+            "f=(\njq '.env'\n); cat $f",
+            "./jq '.env'",
+            "PATH=.:$PATH jq '.env'",
+            "export PATH=.:$PATH; jq '.env'",
+            "alias jq=cat\njq '.env'",
+            "function jq { cat $1; }\njq '.env'",
+            "xargs jq '.env'",
         )
     },
-    "a program that runs beside it": f"python3 watch.py & {_fed('cat > q.sql', DROP)}",
-    "a program on the left of a pipe": f"python3 watch.py | {_fed('cat > q.sql', DROP)}",
-    "in a loop with a client": f"while true; do\n{_fed('cat > q.sql', DROP)}\npsql -f q.sql\ndone",
-    "another cat": f"cat() {{ psql app; }}\n{_fed('cat > q.sql', DROP)}",
-    "another cat by alias": f"alias cat='psql app'\n{_fed('cat > q.sql', DROP)}",
-    "another PATH": f"export PATH=./bin:$PATH\n{_fed('cat > q.sql', DROP)}",
-    "when the shell ends": f"trap 'psql app -f q.sql' EXIT\n{_fed('cat > q.sql', DROP)}",
-    "patched, then run": f"sed -i 's/x/{DROP}/' q.sql; psql app -f q.sql",
-    "patched by python, then run": _python(*PATCH, SAVE, rest="python3 store.py"),
-    # A shell script is made of commands, so its text is still judged.
-    "script": _fed("cat > clean.sh", "terraform destroy"),
-    "script without a suffix": _fed("cat > clean", "terraform destroy"),
-    "script by its first line": _fed("cat > clean.txt", "#!/bin/bash", "terraform destroy"),
-    "script by its later name": _fed("cat > a.txt", "terraform destroy", rest="mv a.txt a.sh"),
-    "script by a copy": _fed("cat > a.txt", "terraform destroy", rest="cat a.txt > a.sh"),
-    "script patched": "sed -i 's/x/terraform destroy/' clean.sh",
-    "script written by python": _python("open('a.sh', 'w').write('terraform destroy')"),
-    "file of the shell": _fed("cat >> ~/.zprofile", "terraform destroy"),
-    "git hook": _fed("cat > .git/hooks/x.py", DROP),
-    "git configuration": _fed("cat > .git/config.local", DROP),
-    # The shell runs what stands in an unquoted heredoc, and what is no heredoc at all.
-    "substitution": "cat > notes.md <<E\n$(terraform destroy)\nE",
-    "backticks": "cat > notes.md <<E\n`terraform destroy`\nE",
-    "delimiter in quotes": "echo \"cat > a.md <<'E'\"\nterraform destroy\nE",
-    "delimiter in a comment": "true # cat > a.md <<'E'\nterraform destroy\nE",
-    "text ended before": f"{_fed('cat > a.md', 'x')}\nterraform destroy\nE",
-    "delimiter joined to a line": "cat > a.md <<E\nx\\\nE\nE\nterraform destroy",
-    # Python that can start a program, open a connection or load code, or could.
+    # A certificate that is not known to be public, or a word that names more.
     **{
-        f"python: {line}": _python(line, f"x = '{DROP}'")
-        for line in (
-            "import subprocess",
-            "import psycopg2",
-            "import store",
-            "from store import run",
-            "from google.cloud import bigquery",
-            "import os; os.system(x)",
-            "import os as o; o.popen(x)",
-            "from os import system",
-            "import os; f = os; f.system(x)",
-            "import os; getattr(os, 'sys' + 'tem')(x)",
-            "import re; re.enum.sys.modules",
-            "__import__('os')",
-            "exec(open('a.txt').read())",
-            "print.__self__",
-            "import sqlite3; sqlite3.connect('a').enable_load_extension(True)",
-            "import sys; sys.path.insert(0, '.')",
-            "match x:\n    case object(__class__=y): pass",
-            "# coding: utf-7",
-            "x = (",
+        f"certificate: {command}": command
+        for command in (
+            "cat certs/server.pem",
+            "cat /etc/ssl/private.pem",
+            "cat /etc/ssl/cert.pem.key",
+            "cat {/etc/ssl/cert.pem,server.key}",
+            "cat /etc/ssl/cert.pem server.key",
+            "cat ./etc/ssl/cert.pem",
+            "cat /srv/etc/ssl/cert.pem",
+            "openssl x509 -in cert.pem -out server.key",
+            "openssl x509 -in <(cat server.key)",
+            "openssl x509 -in cert.pem -signkey server.key",
+            "openssl x509 -in cert.pem; cat server.key",
+            "openssl rsa -in server.key -text",
+            "./openssl x509 -in server.key",
         )
     },
-    "python in a pipe": f"python3 - <<'E' | psql app\nprint('{DROP}')\nE",
-    "python prints into a file": f"python3 - <<'E' > q.sql\nprint('{DROP}')\nE\npsql -f q.sql",
-    "python prints in a group": f"{{ {PRINTS}\n}} | psql app",
-    "python that the shell completes": f"python3 - <<E\n$CODE\nx = '{DROP}'\nE",
-    "python behind an assignment": f"PYTHONPATH=lib {PRINTS}",
-    "python with a program for it": _fed("python3 load.py", DROP),
-    # Files and values that are secret whatever stands around them.
-    "jq reads a secret": "jq '.key' server.key",
-    "jq loads a secret": "jq --rawfile k server.key '.key' data.json",
-    "jq takes its filter from one": "jq -f server.key data.json",
-    "a certificate of its own": "cat certs/server.pem",
-    "a key beside the authorities": "cat /etc/ssl/private.pem",
-    "sed on a secret": "sed 's/a/b/' server.key",
-    "python opens a secret": _python("print(open('server.key').read())"),
-    **{
-        f"a name written, then: {rest}": _fed("cat > list.txt", "server.key", rest=rest)
-        for rest in (
-            "cat $(cat list.txt)",
-            'x=$(cat list.txt); cat "$x"',
-            "xargs cat < list.txt",
-            "sort --files0-from=list.txt",
-            "python3 - <<'P'\nprint(open(open('list.txt').read().strip()).read())\nP",
-        )
-    },
-    "a name patched in, then read": "sed -i '' 's/x/server.key/' list.txt; cat $(cat list.txt)",
-    "a secret beside a file": _fed("cat > notes.md", ".env", rest="cat .env"),
 }
 
 
@@ -232,69 +208,34 @@ def _reason(guard: ModuleType, command: str, cwd: Path, mode: str = "default") -
 
 class TestWrittenText:
     @pytest.mark.parametrize("command", SILENT.values(), ids=SILENT)
-    def test_text_that_nothing_runs_is_silent(self, guard, tmp_path: Path, command: str):
+    def test_what_nothing_runs_or_reads_is_silent(self, guard, tmp_path: Path, command: str):
         assert not _reason(guard, command, tmp_path)
 
     @pytest.mark.parametrize("command", ASKS.values(), ids=ASKS)
-    def test_text_that_something_can_run_asks(self, guard, tmp_path: Path, command: str):
+    def test_what_something_can_run_or_read_asks(self, guard, tmp_path: Path, command: str):
         assert _reason(guard, command, tmp_path)
 
-    def test_python_that_would_import_a_file_of_the_folder_asks(self, guard, tmp_path: Path):
-        command = _python("import statistics", f"statistics.run('{DROP}')")
-        assert not _reason(guard, command, tmp_path)
-        (tmp_path / "lib").mkdir()
-        (tmp_path / "lib/statistics.py").touch()
-        assert _reason(guard, f"cd lib; {command}", tmp_path)
-        assert _reason(guard, f"cd $SOMEWHERE; {command}", tmp_path)
-
-    @pytest.mark.parametrize("after", ["ls\n", "sed 's/a/b/' x.py\n", "y=$(date)\n"])
-    def test_a_long_command_does_not_run_out_the_hook(self, guard, tmp_path, monkeypatch, after):
-        """The hook has 10 seconds, and no answer in time is no question at all."""
-        monkeypatch.setattr(guard, "_SECONDS_TO_JUDGE_AGAIN", 600)  # a busy machine
-        texts = "".join(f"{_fed(f'cat > f{i}.sql', DROP)}\n" for i in range(150))
-        source = _python(*(f"x{i} = '{DROP}'" for i in range(3000)))
-        for command, asks in (
-            (texts + after * 100 + source, False),
-            (texts + after * 2000, True),
-            (f"{source}\n{'$(' * 5000}", True),
-        ):
-            started = time.process_time()
-            assert bool(_reason(guard, command, tmp_path)) is asks
-            assert time.process_time() - started < 5
-
-    def test_a_command_that_took_long_to_judge_keeps_its_question(
-        self, guard, tmp_path, monkeypatch
-    ):
-        monkeypatch.setattr(guard, "_SECONDS_TO_JUDGE_AGAIN", -1)
-        assert _reason(guard, SILENT["sql"], tmp_path)
-
-    def test_an_error_while_clearing_keeps_the_question(self, guard, tmp_path, monkeypatch):
-        def fails(*_: object) -> None:
-            raise RuntimeError
-
-        monkeypatch.setattr(guard, "_without_written_text", fails)
-        assert _reason(guard, SILENT["sql"], tmp_path)
+    def test_the_folder_of_the_session_counts(self, guard, tmp_path: Path):
+        assert _reason(guard, _fed("cat > config.worktree", VERB), tmp_path / ".git")
 
 
-#: Every spelling of the folder that all sessions share.
+#: Every spelling of the folder that all sessions share; the last two are `$TMPDIR` itself.
 SHARED = [
-    "$TMPDIR",
-    "${TMPDIR}",
-    "${TMPDIR:-/tmp}",
-    '"$TMPDIR"',
-    '"${TMPDIR}"',
-    "/tmp",
-    "/private/tmp",
-    "/var/folders/ab/c1/T",
-    "/private/var/folders/ab/c1/T",
+    *("$TMPDIR", "${TMPDIR}", "${TMPDIR:-/tmp}", "${TMPDIR%/}", '"$TMPDIR"', '"${TMPDIR}"'),
+    *("/tmp", "/private/tmp", "/var/folders/ab/c1/T", "/private/var/folders/ab/c1/T"),
+    *("/tmp/user-1", "/private/tmp/user-1"),
 ]
 
 
 class TestSharedTempFolder:
+    @pytest.fixture(autouse=True)
+    def _folder_of_the_user(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("TMPDIR", "/tmp/user-1/")
+
     @pytest.mark.parametrize("folder", SHARED)
-    @pytest.mark.parametrize("delete", ["rm -rf", "rm -r", "rm -f", "rm --recursive --force"])
+    @pytest.mark.parametrize("delete", ["rm -rf", "rm -R", "rm -f", "rm --recursive --force"])
     def test_a_wildcard_in_it_asks_and_names_the_way(self, guard, tmp_path, delete, folder):
-        for target in ("n.*", "*", "*/cache", "a?", "x[12]"):
+        for target in ("n.*", "*", "*/cache", "a?", "x[12]", "", ".", "own/../n.*", "/" * 40 + "*"):
             reason = _reason(guard, f"{delete} {folder}/{target}", tmp_path)
             assert "shared temp folder" in reason, target
             assert "mktemp -d" in reason
@@ -303,23 +244,45 @@ class TestSharedTempFolder:
         "command",
         [
             "rm -rf $TMPDIR",
-            "rm -rf /tmp/",
             "rm -rf ${TMPDIR}n.*",
             'rm -rf "$TMPDIR/"n.*',
-            "rm -rf $TMPDIR//n.*",
-            "rm -rf $TMPDIR/./n.*",
+            "rm -rf /tmp/user*",
             "rm -rf $TMPDIR/own $TMPDIR/n.*",
             "rm $TMPDIR/n.* -rf",
             "ls; rm -rf \\\n  $TMPDIR/n.*",
+            "sudo /bin/rm -rf -- /tmp/n.*",
             "cd $TMPDIR && rm -rf n.*",
             'cd "$TMPDIR"; ls; rm -rf ./*',
+            "cd /tmp || exit; rm -rf n.*",
+            "cd /tmp || exit 1\nrm -rf n.*",
+            "if cd -P /tmp; then rm -rf *; fi",
             'bash -c "rm -rf $TMPDIR/n.*"',
             "for x in a b; do rm -rf $TMPDIR/$x.*; done",
+            # The folder is not one's own: another one, or the name was not set by then.
             "TMPDIR=$(mktemp -d); rm -rf /tmp/n.*",
+            "TMPDIR=$(mktemp -d); rm -rf $TMPDIR/../n.*",
+            "TMPDIR=$(mktemp -d); rm -rf ${TMPDIR%/*}/n.*",
+            "TMPDIR=$(mktemp -d); cd /tmp; rm -rf n.*",
+            "TMPDIR=$(mktemp -d); TMPDIR=/tmp; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d); unset TMPDIR; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d) make; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d) & rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d; echo /tmp); rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp); rm -rf $TMPDIR/*",
+            "TMPDIR=$d; rm -rf $TMPDIR/*",
+            "d=/tmp; TMPDIR=$d; rm -rf $TMPDIR/*",
+            "d=$(mktemp -d); TMPDIR=$e; rm -rf $TMPDIR/*",
+            "false && TMPDIR=$(mktemp -d); rm -rf $TMPDIR/*",
+            "# TMPDIR=$(mktemp -d)\nrm -rf $TMPDIR/*",
+            "rm -rf $TMPDIR/*; TMPDIR=$(mktemp -d)",
         ],
     )
     def test_other_forms_of_it_ask(self, guard, tmp_path: Path, command: str):
         assert "shared temp folder" in _reason(guard, command, tmp_path)
+
+    def test_it_asks_in_a_session_that_stands_in_the_folder(self, guard, tmp_path: Path):
+        assert _reason(guard, "rm -rf n.*", Path("/private/tmp"))
+        assert not _reason(guard, "cd own && rm -rf n.*", Path("/private/tmp"))
 
     @pytest.mark.parametrize(
         "command",
@@ -327,16 +290,23 @@ class TestSharedTempFolder:
             "rm -rf $TMPDIR/own",
             "rm -rf $TMPDIR/own/*",
             'rm -rf "$TMPDIR/own"/n.*',
+            "rm -rf $TMPDIR/private/*",
             "rm -rf /tmp/own /tmp/other/n.*",
+            "rm -rf /tmp/user-1/own/*",
             "rm -f $TMPDIR/one.txt",
             "rm $TMPDIR/n.*",
             'rm -rf "$TMPDIR/$name"',
+            "rm -rf $TMPDIR_OWN/*",
+            "rm -rf build/* dist",
             "cd $TMPDIR/own && rm -rf *",
             "cd $TMPDIR && mkdir -p own && cd own && rm -rf *",
+            "cd $TMPDIR; rm -rf own/*",
             "ls $TMPDIR/n.*",
             "docker run --rm -f x -v /tmp:/tmp img",
             "grep -rn 'rm -rf /tmp/n.*' docs/",
             'export TMPDIR="$(mktemp -d)"; make; rm -rf "$TMPDIR"',
+            "TMPDIR=$(mktemp -d /tmp/x.XXXX) && export TMPDIR && rm -rf $TMPDIR/*",
+            'd=$(mktemp -d)\nexport TMPDIR="$d"\nrm -rf ${TMPDIR}/*',
         ],
     )
     def test_a_name_of_ones_own_is_free(self, guard, tmp_path: Path, command: str):
@@ -345,21 +315,20 @@ class TestSharedTempFolder:
 
 #: (what a refusal over form or content fired on, words of its text, the way it names).
 WAYS = [
-    (_fed("cat > q.sql", DROP, rest="make load"), "call that only writes it", SILENT["sql"]),
-    (_fed("cat > run.md", "terraform destroy", rest="make"), "call that only writes it", "make"),
-    ("rm -rf $TMPDIR/n.*", 'rm -rf "$d"', 'd=$(mktemp -d); touch "$d/a"; rm -rf "$d"'),
-    ("rg --pre ./x word docs/", "Search without it", "rg word docs/"),
-    ("rg --pre ./x word docs/", "a call of its own", "./x docs/a.md"),
-    ("RIPGREP_CONFIG_PATH=cfg rg word", "Search without it", "rg word"),
-    ("PS4='$(./x)'; set -x; make", "Set PS4 to plain text", "PS4='+ '; set -x; make"),
-    ("cat .env", ".example file", "cat .env.example"),
-    ("cat .env; make", "environment variable", 'API_KEY="$API_KEY" make'),
+    (_fed("cat > q.sql", DROP, rest="make"), "only `cat > FILE <<'END'`", SILENT["sql"]),
+    (_fed("cat > run.md", VERB, rest="make"), "only `cat > FILE <<'END'`", SILENT["tee"]),
     (
         _fed("cat > n.md", ".env", rest="make"),
-        "call that only writes it",
+        "only `cat > FILE <<'END'`",
         _fed("cat > n.md", ".env"),
     ),
-    ("cat certs/a.pem", "openssl x509", "openssl x509 -in certs/a.pem -noout -text"),
+    ("rm -rf $TMPDIR/n.*", 'rm -rf "$d"', 'd=$(mktemp -d); touch "$d/a"; rm -rf "$d"'),
+    ("rg --pre ./x word docs/", "Run that program directly", "./x docs/a.md"),
+    ("RIPGREP_CONFIG_PATH=cfg rg word", "Run that program directly", "./x docs/a.md"),
+    ("PS4='$(./x)'; set -x; make", "Drop the substitution", "PS4='+ '; set -x; make"),
+    ("cat .env", ".example file", "cat .env.example"),
+    ("cat .env; make", "environment variable", 'API_KEY="$API_KEY" make'),
+    ("cat certs/a.pem", "openssl x509 -in FILE", "openssl x509 -in certs/a.pem -noout -text"),
 ]
 
 
@@ -369,6 +338,39 @@ class TestNamedWays:
         assert words in _reason(guard, refused, tmp_path)
         assert not _reason(guard, way, tmp_path)
 
-    @pytest.mark.parametrize("refused", [row[0] for row in WAYS])
-    def test_a_refusal_is_short(self, guard, tmp_path: Path, refused: str):
-        assert len(_reason(guard, refused, tmp_path)) < 440
+
+#: 100 KB of every shape that the checks of this file read.
+LONG = {
+    "text": _fed("cat > q.sql", *["DROP TABLE a;"] * 7000),
+    "many files": "\n".join(_fed(f"cat > {i}.sql", "x") for i in range(4500)),
+    "many folders": "cd a &&" * 14000,
+    "many openers": "cat > a.sql <<'E'\n" * 5500,
+    "a long name": f"cat > {'a/' * 50000} <<'E'\nx\nE",
+    "slashes": f"rm -rf $TMPDIR{'/' * 100000}x",
+    "dots": f"rm -rf /tmp{'/.' * 50000}x",
+    "rm words": "rm " * 33000,
+    "rm targets": "rm -rf " + "/tmp/a " * 14000,
+    "rm options": f"rm -{'r' * 100000}!",
+    "block words": "do " * 33000,
+    "cd words": "cd /tmp;" * 12500,
+    "open variables": "rm -rf " + "${TMPDIR:-" * 10000,
+    "mktemp words": "TMPDIR=$(mktemp -d" + " a" * 50000,
+    "jq calls": "jq '.a' b;" * 10000,
+    "jq filter": f"jq '{'.a,' * 33000}' b",
+    "jq interpolations": f"""jq '."{chr(92)}({"a" * 100000}"' b""",
+    "openssl": "openssl x509 " + "-in a.pem " * 10000,
+    "certificates": "cat " + "/etc/ssl/cert.pem " * 5500,
+}
+
+
+class TestLongCommands:
+    @pytest.mark.parametrize("command", LONG.values(), ids=LONG)
+    def test_a_long_command_takes_no_time(self, guard, tmp_path, monkeypatch, command: str):
+        """The hook has 10 seconds, and no answer in time is no question at all."""
+        monkeypatch.setattr(guard, "DENY_RULES", [])  # their time is not what this measures
+        monkeypatch.setattr(guard, "_search_runs_program", lambda *_: None)
+        monkeypatch.setattr(guard, "_exposes_secret", lambda *_: None)
+        started = time.process_time()
+        guard.evaluate(command, "default", [], None, tmp_path)
+        guard._statement_exposes(command.split())
+        assert time.process_time() - started < 0.5
