@@ -9,6 +9,8 @@ How secrets flow through this project, and when to escalate beyond `.env`.
 - `.env` holds your real local values — gitignored, never committed.
 - Loading order: shell exports win over `.env`; tools load `.env`
   explicitly (`uv run --env-file .env`, bun auto-load, or direnv).
+  The command guard asks before an agent runs a command that names `.env`; to
+  let one through for good, add it to `safety.allow` in `.agents/config.yaml`.
 - Enforcement: the pre-commit hook runs a gitleaks scan and CI re-scans
   the full history (ADR-007). A leaked value that reaches a commit must be
   **rotated**, not just deleted — assume it is compromised.

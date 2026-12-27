@@ -33,7 +33,7 @@ Issues are the work items; the board moves cards itself (`board-automation.yml`)
 3. `git commit -m "type(<KEY>-<n>): message"` — `commit-msg` validates the format
 4. `push-branch.sh`, then `finish-pr.sh <n>` — pushes, marks ready, monitors CI and review, merges when clean
 
-Keep going until merged: fix CI or review failures and rerun with the next `--review-cycle`. Without an issue: `create-pr-without-issue.sh <type> "description"`. Commit and PR formats: the quick-ref in [AGENTS.md](../AGENTS.md). Types: `feat` · `fix` · `chore` · `docs` · `test`.
+Keep going until merged: fix CI or review failures and rerun with the next `--review-cycle`; red twice for the same reason, stop and report what failed. Without an issue: `create-pr-without-issue.sh <type> "description"`. Commit and PR formats: the quick-ref in [AGENTS.md](../AGENTS.md). Types: `feat` · `fix` · `chore` · `docs` · `test`.
 {{#if coauthor}}Agent-generated commits end with `Co-Authored-By: Claude <noreply@anthropic.com>` (`commit.coauthor` in `.agents/config.yaml`, or scaffold with `--no-coauthor`).
 {{/if coauthor}}
 One-time per repo: `.agents/scripts/setup-github.sh` provisions the board, branch protection and the review settings, and prints the manual step for any it cannot set. `watch-pr.sh <n> --merge` waits for CI and merges explicitly; GitHub-native auto-merge needs "Allow auto-merge" and a required-checks rule on `main`. `promote-review.sh` marks the PR ready; `/request-review` may add a local `reviewer` agent pass; the GitHub review gate stays.

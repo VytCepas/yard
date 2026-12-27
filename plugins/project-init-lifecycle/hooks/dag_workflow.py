@@ -321,6 +321,28 @@ def _is_upstream_issue_create(cmd: str) -> bool:
     return flag_host is not None and flag_host != origin_host
 
 
+_PUSH_RE = re.compile(r"\bgit\s+push\b")
+
+
+def _only_deletes_branches(cmd: str) -> bool:
+    """True when every `git push` in *cmd* only deletes remote branches (`--delete`, `-d` or `:name`).
+
+    Such a push sends no commit, so no wrapper stands in for it. main and master are refused by the rule before.
+    """
+    pushes = [part for part in re.split(r"[|;&\n]+", cmd) if _PUSH_RE.search(part)]
+    for part in pushes:
+        words = _PUSH_RE.split(part, maxsplit=1)[1].replace("'", "").replace('"', "").split()
+        refs = [w for w in words if not w.startswith("-")][1:]  # the first one is the remote
+        deletes = {"--delete", "-d"} & set(words) or all(
+            w.startswith(":") and len(w) > 1 for w in refs
+        )
+        if (
+            not refs or not deletes or len(_PUSH_RE.findall(part)) > 1
+        ):  # `$(git push …)` inside it sends commits
+            return False
+    return bool(pushes)
+
+
 COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         re.compile(r"git\s+push\b[^|;&\n]*?[\s:]['\"]?(?:refs/heads/)?(?:main|master)(?![\w./-])"),
@@ -355,7 +377,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         re.compile(r"\bgh\s+pr\s+checks\b.*--watch"),
         None,
-        "Use .agents/scripts/watch-pr.sh <pr> --merge instead of `gh pr checks --watch`.",
+        "Use .agents/scripts/watch-pr.sh <pr> instead of `gh pr checks --watch`: it waits and reports; with --merge it also merges once everything is green.",
     ),
     (
         re.compile(r"\bgh\s+pr\s+ready\b"),
@@ -373,7 +395,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
         "Use .agents/scripts/create-issue.sh (or the start-task skill) so priority, references, and acceptance criteria are captured. Filing in ANOTHER repo (report-upstream-issue) is allowed with an explicit -R/--repo naming that repo.",
     ),
     (
-        re.compile(r"\bgit\s+push\b"),
+        _PUSH_RE,
         "branch.pushed",
         "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA.",
     ),
@@ -553,6 +575,8 @@ def guard(payload: dict) -> dict | None:
             continue
         # PI-845: upstream issue filing has no wrapper — let it through.
         if pattern is _ISSUE_CREATE_RE and _is_upstream_issue_create(cmd_scan):
+            continue
+        if pattern is _PUSH_RE and _only_deletes_branches(cmd_scan):
             continue
         reason = _reason(message, found.group(0))
         if reason is None:  # a repository with no wrapper at all has nothing to steer to

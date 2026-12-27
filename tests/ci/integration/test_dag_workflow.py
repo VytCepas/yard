@@ -202,6 +202,54 @@ class TestGuardSteering:
         assert _denied(out)
         assert "push-branch.sh" in _deny_reason(out)
 
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "git push origin --delete feat/old",
+            "git push -d origin feat/old feat/older",
+            "git push origin :feat/old ':feat/older'",
+            "git -C /tmp/x push origin --delete feat/old 2>&1 | tail -3",
+            "git fetch --prune && git push origin --delete feat/old",
+        ],
+    )
+    def test_a_push_that_only_deletes_branches_passes(self, cmd: str, tmp_path: Path):
+        """It sends no commit, so the push wrapper cannot stand in for it."""
+        hook = self._with_wrappers(tmp_path)
+        assert _run_guard_hook(hook, {"tool_input": {"command": cmd}}, cwd=tmp_path) is None
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "git push origin --delete main",
+            "git push origin :master",
+            "git push origin :feat/old feat/new",
+            "git push origin --delete feat/old && git push -u origin feat/new",
+            "git push origin --delete feat/old $(git push origin feat/new)",
+            "git push origin :",
+            "git push --delete",
+        ],
+    )
+    def test_a_deletion_does_not_open_the_way_for_a_push(self, cmd: str, tmp_path: Path):
+        hook = self._with_wrappers(tmp_path)
+        assert _denied(_run_guard_hook(hook, {"tool_input": {"command": cmd}}, cwd=tmp_path))
+
+    def test_the_way_to_wait_for_ci_does_not_merge(self, tmp_path: Path):
+        hook = self._with_wrappers(tmp_path)
+        out = _run_guard_hook(
+            hook, {"tool_input": {"command": "gh pr checks 42 --watch"}}, cwd=tmp_path
+        )
+        assert _denied(out)
+        assert _deny_reason(out).startswith("Use .agents/scripts/watch-pr.sh <pr> instead of")
+
+    @staticmethod
+    def _with_wrappers(root: Path) -> Path:
+        hook = _project_with_hook(root)
+        scripts = root / ".agents" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("push-branch.sh", "watch-pr.sh"):
+            (scripts / name).write_text("#!/bin/sh\nexit 0\n")
+        return hook
+
     def test_no_redirect_when_wrapper_missing(self, tmp_path: Path):
         # Hook installed but no .agents/scripts dir → suppress redirect.
         hook = _project_with_hook(tmp_path)

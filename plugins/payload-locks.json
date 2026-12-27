@@ -1,7 +1,7 @@
 {
   "project-init-lifecycle": {
-    "sha256": "14c0b5bb106adff97eef90b0a7a8857261f4051433caa359c73133a2814adf17",
-    "version": "0.3.10"
+    "sha256": "c2a7a7018de45c969ee35db58bdcd26b43483786050e03e4b8fad18f5bb58237",
+    "version": "0.3.11"
   },
   "project-init-workflow": {
     "sha256": "a4667a1d871c997d8856e702ed07601f53cd5744ce3a14a8f71fbf7e032daa3e",
