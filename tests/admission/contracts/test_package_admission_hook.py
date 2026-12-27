@@ -10,6 +10,7 @@ import http.server
 import json
 import subprocess
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -206,6 +207,102 @@ class TestVerdicts:
         )
         assert result.returncode == 0
         assert result.stdout == ""
+
+
+_BAD = "totally-nonexistent-pkg-xyz123"
+_LONG = "\n".join(f"line {n} says 'it' is fine" for n in range(3000))
+
+
+class TestWhereAnInstallStands:
+    """A command is read the way a shell reads it. An install on a later line
+    went through when the text was only cut at `&&`, `;` and `|`."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"git status\nuv add {_BAD}",
+            f"cd app\n\nnpm install {_BAD}\nls",
+            f"uv \\\n  add {_BAD}",
+            f"# don't forget the lock file\nuv add {_BAD}",
+            f"cat > note.txt <<'EOF'\nit's \"open\nEOF\nuv add {_BAD}",
+            f"cat > note.txt <<'EOF'\n{_LONG}\nEOF\nuv add {_BAD}",
+            f"sudo -u app env CI=1 pip install {_BAD}",
+            f"bash -lc 'cd app && uv add {_BAD}'",
+            f"cd app && uv add {_BAD}",
+            f"git status; uv add {_BAD} | tail -3",
+            f"uv add {_BAD} 2>&1 | tail -3",
+            f"sleep 1 & uv add {_BAD}",
+            f"(cd app; cargo add {_BAD})",
+            f"if [ -f app.toml ]; then uv add {_BAD}; fi",
+            f"UV_CACHE_DIR=/tmp/x /opt/bin/uv add {_BAD}",
+            f"bash <<EOF\nuv add {_BAD}\nEOF",
+            f"cat <<EOF | sh -s\nuv add {_BAD}\nEOF",
+            f'echo "$(uv add {_BAD})"',
+            f"echo $(date '+%H)') && uv add {_BAD}",
+            f"git commit -m \"$(cat <<'EOF'\nfix: don't (yet\nEOF\n)\"\nuv add {_BAD}",
+            f"cat <<-EOF\n\tnote\n\tEOF\nuv add {_BAD}",
+            f'uv "ad\\\nd" {_BAD}',
+            f"uv pip install {_BAD}",
+            f"python3 -m pip install -r base.txt {_BAD}",
+            f"pip3 install {_BAD}",
+            f"npm i {_BAD}",
+            f"npm --prefix app install {_BAD}",
+            f"uv --project app add {_BAD}",
+        ],
+    )
+    def test_it_asks(self, mock_registry, command):
+        port, handler = mock_registry
+        handler.known = set()
+        verdict = _run_hook(_payload(command), port)
+        assert verdict is not None, command[:200]
+        assert verdict["hookSpecificOutput"]["permissionDecisionReason"].count("not found") == 1
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"cat > setup.md <<'EOF'\nuv add {_BAD}\nEOF\ngit add setup.md",
+            f"bash check.sh <<'EOF'\nuv add {_BAD}\nEOF",
+            f'git commit -m "docs: say it\nuv add {_BAD}"',
+            f"echo 'first'; echo 'then; uv add {_BAD}'",
+            f"ls  # uv add {_BAD}",
+            f'grep -c x <<< "a; uv add {_BAD}"',
+            f"rg 'uv add {_BAD}' docs",
+            'for p in requests flask; do uv add "$p"; done',
+            "uv add requests > add.log 2>&1",
+            "uv add $(cat deps.txt)",
+            f"cat <<EOF\n\tEOF\nuv add {_BAD}\nEOF",
+            f"echo $(cat <<'EOF'\nclose it) here\nuv add {_BAD}\nEOF\n)",
+            f"npm install github:owner/{_BAD} owner/{_BAD} file:../{_BAD} {_BAD}.tgz",
+            f"pip install {_BAD}/*.whl {_BAD}-1.0-py3-none-any.whl",
+            f"npm --prefix app run add {_BAD}",
+            f"uv run add {_BAD}",
+            f"uv pip install -p {_BAD}/bin/python --reinstall-package {_BAD} -e lib/{_BAD} requests",
+        ],
+    )
+    def test_text_about_an_install_is_none(self, mock_registry, command):
+        port, handler = mock_registry
+        handler.known = set()
+        assert _run_hook(_payload(command), port) is None, command
+
+    @pytest.mark.parametrize("quote", ['"', "'", ""])
+    def test_a_very_long_text_costs_no_time(self, mock_registry, quote):
+        port, handler = mock_registry
+        handler.known = set()
+        text = quote + "x" * 1_000_000 + quote
+        begun = time.monotonic()
+        assert _run_hook(_payload(f"echo {text}\nuv add {_BAD}"), port) is not None
+        assert time.monotonic() - begun < 5
+
+    def test_the_package_named_is_the_one_that_is_wrong(self, mock_registry):
+        port, handler = mock_registry
+        handler.known = {"totally-legit-pkg"}
+        command = f"uv add requests 'totally-legit-pkg>=2' {_BAD}\ncargo add serde other-missing"
+        reason = _run_hook(_payload(command), port)["hookSpecificOutput"][
+            "permissionDecisionReason"
+        ]
+        assert f"{_BAD!r} was not found on pypi" in reason
+        assert "'other-missing' was not found on crates" in reason
+        assert reason.count("not found") == 2
 
 
 class TestWiring:
