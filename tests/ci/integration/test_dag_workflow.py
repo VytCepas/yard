@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -210,6 +211,7 @@ class TestGuardSteering:
             "git push origin :feat/old ':feat/older'",
             "git push origin feat/old --delete",
             "git push origin --delete feat/domain feat-main",
+            "git push -q origin --delete dependabot/npm/@types/node-1 fix/a+b",
             "git -C /tmp/x push origin --delete feat/old 2>&1 | tail -3",
             "git push origin --delete feat/old >/dev/null 2>&1; echo done",
             "git fetch --prune && git push origin --delete feat/old",
@@ -240,11 +242,27 @@ class TestGuardSteering:
             "git push origin --delete heads/main",
             "git push origin feat/old 'heads/master' -d",
             "git push origin :feat/old :heads/main",
+            "git push origin --delete refs/heads/MAIN",
+            "git push origin --delete a#--no-delete feat/new",
+            "git push origin --delete feat/old\n>/dev/null git push origin feat/new",
+            "git push origin feat/new\u00a0-d",
+            "git -C . push origin feat/new; git push origin --delete feat/old",
+            'git -c a.b="$(git push origin feat/new)" push origin --delete feat/old',
+            "git -c remote.origin.receivepack='git push origin feat/new' push origin -d feat/old",
+            "echo '-m \"'; git push origin feat/new; echo '\"'; git push origin --delete feat/old",
         ],
     )
     def test_a_deletion_does_not_open_the_way_for_a_push(self, cmd: str, tmp_path: Path):
         hook = self._with_wrappers(tmp_path)
         assert _denied(_run_guard_hook(hook, {"tool_input": {"command": cmd}}, cwd=tmp_path))
+
+    def test_a_text_full_of_backslashes_is_read_at_once(self, tmp_path: Path):
+        """The time more than doubled with every two of them, and a guard that is cut off lets the command pass."""
+        hook = self._with_wrappers(tmp_path)
+        cmd = "echo '-m \"" + "\\" * 38 + "'; git push origin feat/new"
+        began = time.monotonic()
+        assert _denied(_run_guard_hook(hook, {"tool_input": {"command": cmd}}, cwd=tmp_path))
+        assert time.monotonic() - began < 5
 
     def test_a_refused_deletion_names_the_form_that_passes(self, tmp_path: Path):
         """The push script cannot delete, so the refusal must not end there."""
@@ -252,7 +270,7 @@ class TestGuardSteering:
         loop = "for b in feat/a feat/b; do git push origin --delete $b; done"
         out = _run_guard_hook(hook, {"tool_input": {"command": loop}}, cwd=tmp_path)
         assert _denied(out)
-        way = re.search(r"write it out: `([^`]+)`", _deny_reason(out))
+        way = re.search(r"write it out[^`]*`([^`]+)`", _deny_reason(out))
         assert way, _deny_reason(out)
         written = way[1].replace("<branch>", "feat/a")
         assert _run_guard_hook(hook, {"tool_input": {"command": written}}, cwd=tmp_path) is None

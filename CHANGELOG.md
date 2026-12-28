@@ -15,6 +15,9 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
+- The lifecycle guard names the wait alone for `gh pr checks --watch`; it named a command that also merges
+- A `git push` that only deletes on the remote passes when it is written out (`git push origin --delete <branch>`); it was sent to the push script, which cannot delete
+- The refusal of a raw merge says that the merge script prints the repository's own merge gate where there is one
 - The production guard asks before a recursive or forced delete of a wildcard in the shared temp folder, and names the way: a folder of your own from `mktemp -d`
 - What the production guard refuses over form or content names a way that passes
 - The production guard no longer takes the system's `/etc/ssl/cert.pem`, or the certificate that `openssl x509` shows, for a secret file

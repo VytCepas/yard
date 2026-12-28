@@ -324,26 +324,30 @@ def _is_upstream_issue_create(cmd: str) -> bool:
 _PUSH_RE = re.compile(r"\bgit\s+push\b")
 
 # A push that only deletes on the remote sends no commit, so no wrapper stands in for it. It passes
-# in these four plain forms and in no other: one more option (`--tags`, `--no-delete`), a variable or a
-# substitution can turn a deletion into a push, so nothing here reads what a command means. No name
-# that ends in main or master fits: git takes `heads/main` for main.
-_REF = r"(?!(?:[\w.-]*/)*(?:main|master)(?![\w./-]))[\w./][\w./-]*"
+# when it is written out in one of these four forms, and in no other: one more option (`--tags`,
+# `--no-delete`), a `-c` setting, a variable or a substitution can turn a deletion into a push. So
+# nothing here reads what a command means, and the command is taken as it was typed: what the other
+# rules strip could hide a push. No name that ends in main or master fits; git takes `heads/main`.
+_SP = r"[ \t]+"
+_REF = r"(?!(?:[\w.@+-]*/)*(?i:main|master)(?![\w./@+-]))[\w./][\w./@+-]*"
 _NAME = rf"(?:{_REF}|'{_REF}'|\"{_REF}\")"
 _GONE = rf"(?::{_REF}|':{_REF}'|\":{_REF}\")"
 _DELETE = r"(?:-d|--delete)"
 _DELETING_PUSH_RE = re.compile(
-    rf"\s*git\s+push\s+(?:{_DELETE}\s+{_NAME}(?:\s+{_NAME})+"
-    rf"|{_NAME}\s+{_DELETE}(?:\s+{_NAME})+"
-    rf"|{_NAME}(?:\s+{_NAME})+\s+{_DELETE}"
-    rf"|{_NAME}(?:\s+{_GONE})+)\s*"
+    rf"[ \t]*git(?:{_SP}-C{_SP}[\w./~-]+)?{_SP}push(?:{_SP}(?:-q|--quiet))?{_SP}(?:"
+    rf"{_DELETE}{_SP}{_NAME}(?:{_SP}{_NAME})+"
+    rf"|{_NAME}{_SP}{_DELETE}(?:{_SP}{_NAME})+"
+    rf"|{_NAME}(?:{_SP}{_NAME})+{_SP}{_DELETE}"
+    rf"|{_NAME}(?:{_SP}{_GONE})+)[ \t]*",
+    re.ASCII,
 )
-_OUTPUT_ONLY_RE = re.compile(r"\s(?:\d?>&\d|[\d&]?>\s*/dev/null)(?=[\s;|&]|$)")
+_OUTPUT_ONLY_RE = re.compile(r"[ \t](?:[0-9]?>&[0-9]|[0-9&]?>[ \t]*/dev/null)(?=[ \t\n;|&]|$)")
 
 
-def _only_deletes_branches(cmd: str) -> bool:
-    """True when every `git push` in *cmd* has one of the plain deleting forms above."""
+def _only_deletes_on_remote(cmd: str) -> bool:
+    """True when every part of *cmd* that names a push is one of the plain deleting forms above."""
     parts = re.split(r"[|;&\n]", _OUTPUT_ONLY_RE.sub(" ", cmd))
-    pushes = [part for part in parts if _PUSH_RE.search(part)]
+    pushes = [part for part in parts if re.search(r"\bpush\b", part)]
     return bool(pushes) and all(_DELETING_PUSH_RE.fullmatch(part) for part in pushes)
 
 
@@ -401,7 +405,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         _PUSH_RE,
         "branch.pushed",
-        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA. To delete a remote branch, write it out: `git push origin --delete <branch>`, with no variable and no other option.",
+        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA. To delete a remote branch, write it out as a command of its own: `git push origin --delete <branch>`, with no variable and no other option.",
     ),
 ]
 
@@ -481,7 +485,7 @@ _TEXT_FLAG_RE = re.compile(
     r"""(?P<flag>--body|--message|--title|--notes|-b|-m|-t)   # known free-text flags
         (?:=|\s+)                                             # = or whitespace separator
         (?P<q>['"])                                           # opening quote
-        (?P<val>(?:\\.|(?!(?P=q)).)*)                         # value (escapes allowed)
+        (?P<val>(?:\\.|(?!(?P=q))[^\\])*)                     # value; a backslash fits one branch only
         (?P=q)                                                # matching closing quote
     """,
     re.VERBOSE | re.DOTALL,
@@ -580,7 +584,7 @@ def guard(payload: dict) -> dict | None:
         # PI-845: upstream issue filing has no wrapper — let it through.
         if pattern is _ISSUE_CREATE_RE and _is_upstream_issue_create(cmd_scan):
             continue
-        if pattern is _PUSH_RE and _only_deletes_branches(cmd_scan):
+        if pattern is _PUSH_RE and _only_deletes_on_remote(cmd):
             continue
         reason = _reason(message, found.group(0))
         if reason is None:  # a repository with no wrapper at all has nothing to steer to

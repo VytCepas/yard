@@ -107,9 +107,9 @@ off needs one last review.
   and anything in a dot folder such as `.claude/`. A project with
   `.agents/review-tiers.tsv` leaves the docs question to `gate-review`.
 - A `gate-review` that crashes or answers nothing refuses the push: no answer is
-  not a review. The way past a broken tool is `git push --no-verify`, run by a
-  person: an agent's push goes through the lifecycle's push script, which has no
-  such switch.
+  not a review. The way past a broken tool is `git push --no-verify`.{{#if lifecycle}} A
+  person runs it: an agent's push goes through the push script, which has no such
+  switch.{{/if lifecycle}}
 
 ## Workflow security — safe defaults and `zizmor`
 
