@@ -19,6 +19,8 @@
 # EXEMPTIONS. A name the standard must not judge is a row in naming-exemptions.tsv at the repo
 # root (same columns as the vendored registry/exemptions.tsv), appended to a temporary copy of
 # the registry. Rules that judge the registry itself are dropped: the standard's owner judges those.
+# `test-path` is dropped too, in the tree and in the baseline: its families are the standard's own, so an
+# ordinary `tests/test_app.py` would be a finding. NAMING_TEST_PATH=1 keeps it, for a repo with that layout.
 #
 # WHAT IS JUDGED is the working tree as git would commit it (tracked plus untracked-not-ignored),
 # read through a throwaway index, so an uncommitted scaffold is judged and nothing is staged.
@@ -93,8 +95,10 @@ if [ "$rc" -gt 1 ]; then
   unchecked "lint-name exited $rc"
 fi
 
+SKIP='^name[.](registry-|exemption-|alias-expired|control-|surface-'
+if [ "${NAMING_TEST_PATH:-0}" = 1 ]; then SKIP="$SKIP)"; else SKIP="$SKIP|test-path\$)"; fi
 # One `rule TAB subject` per finding; the A/V column is the rule's mode, which may change without the finding changing.
-awk -F'\t' 'NF >= 3 && $2 !~ /^name\.(registry-|exemption-|alias-expired|control-|surface-)/ { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"
+awk -F'\t' -v skip="$SKIP" 'NF >= 3 && $2 !~ skip { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"
 
 if [ "$MODE" = seed ]; then
   if [ -f "$BASELINE" ] && grep -q -v -e '^#' -e '^[[:space:]]*$' "$BASELINE"; then
@@ -116,7 +120,7 @@ fi
   printf 'naming-check: RED, no baseline at %s. An empty file is a valid baseline; a missing one is not (seed: sh gates/naming-check.sh --seed).\n' "$BASELINE" >&2
   exit 1
 }
-grep -v -e '^#' -e '^[[:space:]]*$' "$BASELINE" | LC_ALL=C sort -u > "$T/base" || :
+grep -v -e '^#' -e '^[[:space:]]*$' "$BASELINE" | awk -F'\t' -v skip="$SKIP" '$1 !~ skip' | LC_ALL=C sort -u > "$T/base" || :
 
 LC_ALL=C comm -23 "$T/now" "$T/base" > "$T/new"
 LC_ALL=C comm -13 "$T/now" "$T/base" > "$T/stale"

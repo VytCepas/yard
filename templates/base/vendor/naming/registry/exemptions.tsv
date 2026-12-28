@@ -56,8 +56,6 @@ world-0001	*	vendor/	world-name	never	D-52: a vendored upstream tree keeps the u
 legacy-0022	name.abbreviation	tests/obs	legacy	2027-01-25	first scan, harbor#950; W2 tests
 legacy-0545	name.env	env:FLEET_CACHE	legacy	2027-02-15	first scan, harbor#950; W5 state, env and launchd
 legacy-0546	name.env	env:FLEET_MAX_AGE	legacy	2027-02-15	first scan, harbor#950; W5 state, env and launchd
-legacy-0699	name.extension	skills/test-strength/targets/floor.target	legacy	2027-03-01	first scan, harbor#950; skills (D-35)
-legacy-0701	name.extension	skills/test-strength/targets/prove-engine.target	legacy	2027-03-01	first scan, harbor#950; skills (D-35)
 legacy-0767	name.family	bin/annotate-web.sh	legacy	2027-01-25	first scan, harbor#950; W3 bin
 legacy-0802	name.family	bin/govern-hook.sh	legacy	2027-02-01	first scan, harbor#950; W3 bin
 legacy-0803	name.family	bin/govern-token.sh	legacy	2027-02-01	first scan, harbor#950; W3 bin

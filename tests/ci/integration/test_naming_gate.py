@@ -146,6 +146,23 @@ class TestRatchet:
         assert red.returncode == 1, red.stdout + red.stderr
         assert "name.alias\tdocs/colour-note.md" in red.stdout, red.stdout
 
+    def test_an_ordinary_test_file_is_no_finding(self, repo: Path):
+        # The families of `test-path` are the standard's own; a project's first test is not in one.
+        first = repo / "tests" / "test_app.py"
+        first.parent.mkdir(exist_ok=True)
+        first.write_text("def test_app():\n    assert True\n", encoding="utf-8")
+        plain = _gate(repo)
+        assert plain.returncode == 0, plain.stdout + plain.stderr
+        kept = _gate(repo, NAMING_TEST_PATH="1")
+        assert kept.returncode == 1
+        assert "name.test-path\ttests/test_app.py" in kept.stdout
+
+    def test_a_baselined_test_path_row_is_not_stale(self, repo: Path):
+        base = repo / "gates/naming.baseline"
+        row = "name.test-path\ttests/test_app.py\n"
+        base.write_text(base.read_text(encoding="utf-8") + row, encoding="utf-8")
+        assert _gate(repo).returncode == 0
+
     def test_fixing_a_baselined_finding_is_red_until_its_row_is_deleted(self, repo: Path):
         rows = _rows(repo)
         victim = "mypy.ini"

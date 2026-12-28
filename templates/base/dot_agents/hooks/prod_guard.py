@@ -34,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -1917,6 +1918,11 @@ def _exposes_secret(command: str) -> str | None:
     return None
 
 
+#: The authorities that the system trusts are public.
+_PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
+_PLAIN_NAME = re.compile(r"[\w./~@+-]+")
+
+
 def _statement_exposes(statement: list[str]) -> str | None:
     """The original per-segment check, scoped to one statement's pipeline.
 
@@ -1985,6 +1991,10 @@ def _statement_exposes(statement: list[str]) -> str | None:
             rest = [t for t in tokens[verb_at + 1 :] if not t.startswith("-")]
             if rest:
                 tokens = [t for t in tokens if t is not rest[0]]
+        if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
+            pairs = zip(["", *tokens], tokens)  # noqa: B905
+            tokens = [t for before, t in pairs if before != "-in" or not _PLAIN_NAME.fullmatch(t)]
+        tokens = [t for t in tokens if not _PUBLIC_CERTIFICATE.fullmatch(t)]
         if _SECRET_PATH.search(" " + " ".join(tokens)):
             return "read of a secret-bearing file"
     return None
@@ -2352,6 +2362,72 @@ def _verdict(reason: str, permission_mode: str, problems: list[str] | None = Non
     }
 
 
+# ── A wildcard in the temp folder that all sessions share ───────────────────
+# Not read here: `find -delete`, `xargs rm`, and a loop over the names.
+_TEMP_VARIABLE = re.compile(r"\$(?:TMPDIR(?!\w)|\{TMPDIR[^}]*\})")
+_RM_HARD = re.compile(r"-(?=[A-Za-z]*[rRf])[A-Za-z]+|--recursive|--force")
+#: What may stand before `rm`. Behind anything else, such as `ssh` or `docker`, it is another
+#: machine's folder, or only text.
+_BEFORE_RM = frozenset(
+    {
+        *("do", "then", "else", "{", "!", "if", "while", "until", "time", "sudo", "command"),
+        *("env", "exec", "nohup", "eval", "sh", "bash", "zsh"),
+    }
+)
+_MKTEMP = r"\"?\$\(mktemp -d\w*(?:[ \t]+[^\s;&|()<>`]+)*\)\"?"
+#: TMPDIR is a folder of one's own when the command starts by making it so.
+_OWN_TMPDIR = re.compile(
+    rf"\s*(?:(?P<name>[A-Za-z_]\w*)={_MKTEMP}[ \t]*(?:&&|;|\n)\s*)?(?:export[ \t]+)?TMPDIR="
+    rf"(?:{_MKTEMP}|"
+    r"\"?\$(?:(?P=name)|\{(?P=name)\})\"?)[ \t]*(?:&&|;|\n)"  # apart: a doubled brace reads as a placeholder
+)
+_SETS_TMPDIR = re.compile(r"(?<!\$)(?<!\$\{)(?<!export )TMPDIR|export TMPDIR\+?=")
+
+
+def _deletes_shared_temp(text: str, cwd: Path | None, *, own: bool) -> bool:
+    """True when *text*, without quotes, deletes a wildcard of the shared temp folder."""
+    mine = posixpath.normpath(f"//{os.environ.get('TMPDIR', '')}").removeprefix("/private")
+    folder = rf"(?:/private)?(?:{re.escape(mine)}|/tmp|/var/folders/[^/]+/[^/]+/T)(?![^/*?\[])"
+
+    def below(word: str) -> str:
+        """The first name of *word* in that folder: "" is the folder itself, "-" elsewhere."""
+        found = _TEMP_VARIABLE.match(word)
+        if not found or (own and found[0] in ("$TMPDIR", "${TMPDIR}") and ".." not in word):
+            word = posixpath.normpath(f"//{word}") if word.startswith("/") else ""
+            found = re.match(folder, word)
+        rest = word[found.end() :] if found else "-"
+        return posixpath.normpath(f"//{rest}").strip("/").partition("/")[0]
+
+    here, outside = not below(str(cwd)), []
+    for part in re.split(r"([;&|\n)`]|(?<![\w.])\()", text):
+        if part == "(":
+            outside.append(here)
+        elif part == ")" and outside:
+            here = outside.pop()  # a `cd` in a subshell ends with it
+        words = part.split()
+        before = (w in _BEFORE_RM or re.match(r"-|\w+=", w) for w in words)
+        words = words[next((k for k, skipped in enumerate(before) if not skipped), len(words)) :]
+        if words[:1] == ["cd"]:
+            here = not below(next((w for w in words[1:] if w[0] != "-"), ""))
+        if not words or words[0].rsplit("/", 1)[-1] != "rm":
+            continue
+        if any(_RM_HARD.fullmatch(word) for word in words):
+            for word in words[1:]:
+                if here and word[0] not in "/~$-":
+                    word = f"/tmp/{word}"  # noqa: S108 — read, not used
+                name = below(word)
+                if not name or re.search(r"[*?\[]", name):
+                    return True
+    return False
+
+
+#: What a refusal names passes this guard: test_prod_admission_hook_ways.py.
+_FILE_WAY = (
+    "If the text is only meant to go into a file, write it with your "
+    "file-writing tool, if you have one, instead of a shell command. "
+)
+
+
 def evaluate(
     command: str,
     permission_mode: str,
@@ -2362,6 +2438,7 @@ def evaluate(
     """Return the hook verdict for *command*, run in *cwd*, or None to let it through."""
     if any(p.search(command) for p in allow):
         return None
+    way = _FILE_WAY if "<<" in command else ""
     # Computed once, not per rule: 20-odd rules over the same string.
     prose_free = _without_prose(command)
     # #1043: every check also reads the command after quote removal, so
@@ -2369,18 +2446,23 @@ def evaluate(
     # `views` below — config-env and PS4 — read the prose-blanked forms.
     views = (prose_free, _dequoted(prose_free))
     pairs = ((command, views[0]), (_dequoted(command), views[1]))
+    own = bool(m := _OWN_TMPDIR.match(command)) and not _SETS_TMPDIR.search(command, m.end())
+    if _deletes_shared_temp(views[1], cwd, own=own):
+        return _verdict(
+            "prod_guard: 'wildcard delete in the shared temp folder' also removes what other "
+            "sessions keep there. Make a folder of your own, d=$(mktemp -d), and delete only "
+            'that: rm -rf "$d". Or add a matching regex to safety.allow in .agents/config.yaml, '
+            "or run it yourself.",
+            permission_mode,
+            problems,
+        )
     for pattern, label in DENY_RULES:
         # #965: the verb is real only if it survives blanking the prose. A rule
         # that matches ONLY inside a commit message or a grep pattern was
         # reading documentation, not an operation.
         if any(pattern.search(whole) and pattern.search(bare) for whole, bare in pairs):
             # #1182: these rules also match SQL in code that a command writes to a file.
-            hint = (
-                "If the text is only meant to go into a file, write it with your "
-                "file-writing tool, if you have one, instead of a shell command. "
-                if label.startswith("SQL ")
-                else ""
-            )
+            hint = _FILE_WAY if label.startswith("SQL ") else way
             return _verdict(
                 f"prod_guard: '{label}' is a destructive operation. {hint}"
                 "If this is intentional and safe, add a matching regex to "
@@ -2414,8 +2496,9 @@ def evaluate(
     if exposure is not None:
         return _verdict(
             f"prod_guard: '{exposure}' — its contents would enter the transcript "
-            "and be re-sent on every following turn. Read the .example file, or "
-            "have the value injected as an environment variable. If the read is "
+            "and be re-sent on every following turn. Read the .example file, show "
+            "a certificate with `openssl x509 -in FILE`, or have the value injected as an "
+            f"environment variable. {way}If the read is "
             "genuinely needed, add a matching regex to safety.allow in "
             ".agents/config.yaml, or run the command yourself. "
             "(Guardrail only — real protection is credential separation, "
