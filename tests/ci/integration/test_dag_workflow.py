@@ -208,7 +208,10 @@ class TestGuardSteering:
             "git push origin --delete feat/old",
             "git push -d origin feat/old feat/older",
             "git push origin :feat/old ':feat/older'",
+            "git push origin feat/old --delete",
+            "git push origin --delete feat/domain feat-main",
             "git -C /tmp/x push origin --delete feat/old 2>&1 | tail -3",
+            "git push origin --delete feat/old >/dev/null 2>&1; echo done",
             "git fetch --prune && git push origin --delete feat/old",
         ],
     )
@@ -227,11 +230,32 @@ class TestGuardSteering:
             "git push origin --delete feat/old $(git push origin feat/new)",
             "git push origin :",
             "git push --delete",
+            "git push origin :feat/old --tags",
+            "git push origin feat/new --delete --no-delete",
+            "git push --delete '--no-delete' origin feat/new",
+            'X="feat/old feat/new"; git push origin :$X',
+            "git push origin --delete feat/old $(echo --no-delete) feat/new",
+            "git push origin --delete feat/old \\\n  --no-delete feat/new",
+            "git push origin --delete feat/old --receive-pack=x",
+            "git push origin --delete heads/main",
+            "git push origin feat/old 'heads/master' -d",
+            "git push origin :feat/old :heads/main",
         ],
     )
     def test_a_deletion_does_not_open_the_way_for_a_push(self, cmd: str, tmp_path: Path):
         hook = self._with_wrappers(tmp_path)
         assert _denied(_run_guard_hook(hook, {"tool_input": {"command": cmd}}, cwd=tmp_path))
+
+    def test_a_refused_deletion_names_the_form_that_passes(self, tmp_path: Path):
+        """The push script cannot delete, so the refusal must not end there."""
+        hook = self._with_wrappers(tmp_path)
+        loop = "for b in feat/a feat/b; do git push origin --delete $b; done"
+        out = _run_guard_hook(hook, {"tool_input": {"command": loop}}, cwd=tmp_path)
+        assert _denied(out)
+        way = re.search(r"write it out: `([^`]+)`", _deny_reason(out))
+        assert way, _deny_reason(out)
+        written = way[1].replace("<branch>", "feat/a")
+        assert _run_guard_hook(hook, {"tool_input": {"command": written}}, cwd=tmp_path) is None
 
     def test_the_way_to_wait_for_ci_does_not_merge(self, tmp_path: Path):
         hook = self._with_wrappers(tmp_path)

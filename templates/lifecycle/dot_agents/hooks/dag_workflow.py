@@ -323,24 +323,28 @@ def _is_upstream_issue_create(cmd: str) -> bool:
 
 _PUSH_RE = re.compile(r"\bgit\s+push\b")
 
+# A push that only deletes on the remote sends no commit, so no wrapper stands in for it. It passes
+# in these four plain forms and in no other: one more option (`--tags`, `--no-delete`), a variable or a
+# substitution can turn a deletion into a push, so nothing here reads what a command means. No name
+# that ends in main or master fits: git takes `heads/main` for main.
+_REF = r"(?!(?:[\w.-]*/)*(?:main|master)(?![\w./-]))[\w./][\w./-]*"
+_NAME = rf"(?:{_REF}|'{_REF}'|\"{_REF}\")"
+_GONE = rf"(?::{_REF}|':{_REF}'|\":{_REF}\")"
+_DELETE = r"(?:-d|--delete)"
+_DELETING_PUSH_RE = re.compile(
+    rf"\s*git\s+push\s+(?:{_DELETE}\s+{_NAME}(?:\s+{_NAME})+"
+    rf"|{_NAME}\s+{_DELETE}(?:\s+{_NAME})+"
+    rf"|{_NAME}(?:\s+{_NAME})+\s+{_DELETE}"
+    rf"|{_NAME}(?:\s+{_GONE})+)\s*"
+)
+_OUTPUT_ONLY_RE = re.compile(r"\s(?:\d?>&\d|[\d&]?>\s*/dev/null)(?=[\s;|&]|$)")
+
 
 def _only_deletes_branches(cmd: str) -> bool:
-    """True when every `git push` in *cmd* only deletes remote branches (`--delete`, `-d` or `:name`).
-
-    Such a push sends no commit, so no wrapper stands in for it. main and master are refused by the rule before.
-    """
-    pushes = [part for part in re.split(r"[|;&\n]+", cmd) if _PUSH_RE.search(part)]
-    for part in pushes:
-        words = _PUSH_RE.split(part, maxsplit=1)[1].replace("'", "").replace('"', "").split()
-        refs = [w for w in words if not w.startswith("-")][1:]  # the first one is the remote
-        deletes = {"--delete", "-d"} & set(words) or all(
-            w.startswith(":") and len(w) > 1 for w in refs
-        )
-        if (
-            not refs or not deletes or len(_PUSH_RE.findall(part)) > 1
-        ):  # `$(git push …)` inside it sends commits
-            return False
-    return bool(pushes)
+    """True when every `git push` in *cmd* has one of the plain deleting forms above."""
+    parts = re.split(r"[|;&\n]", _OUTPUT_ONLY_RE.sub(" ", cmd))
+    pushes = [part for part in parts if _PUSH_RE.search(part)]
+    return bool(pushes) and all(_DELETING_PUSH_RE.fullmatch(part) for part in pushes)
 
 
 COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
@@ -397,7 +401,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         _PUSH_RE,
         "branch.pushed",
-        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA.",
+        "Use .agents/scripts/push-branch.sh instead of raw `git push`: it pushes through the machine's gate-push where it has one, and elsewhere retries network failures and verifies the remote SHA. To delete a remote branch, write it out: `git push origin --delete <branch>`, with no variable and no other option.",
     ),
 ]
 
