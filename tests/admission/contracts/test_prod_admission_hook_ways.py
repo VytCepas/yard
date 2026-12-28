@@ -1,0 +1,233 @@
+"""What the guard refuses names a way that it lets through, and what it no longer asks about.
+
+Text in a command is judged with the command: nothing here clears it by guessing what runs.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import time
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+_HOOK = (
+    Path(__file__).resolve().parents[3]
+    / "templates"
+    / "base"
+    / "dot_agents"
+    / "hooks"
+    / "prod_guard.py"
+)
+
+DROP = "DROP TABLE orders;"
+VERB = "terraform destroy"
+
+
+def _fed(opener: str, *lines: str, rest: str = "") -> str:
+    """A heredoc: *opener* `<<'E'`, its lines, and what the command does after it."""
+    return "\n".join([f"{opener} <<'E'", *lines, "E", *([rest] if rest else [])])
+
+
+SILENT = {
+    "authorities": "SSL_CERT_FILE=/etc/ssl/cert.pem uvx ruff check .",
+    "authorities, exported": "export SSL_CERT_FILE=/private/etc/ssl/cert.pem; make",
+    "authorities, as an option": "curl --cacert /etc/ssl/cert.pem https://example.com",
+    "certificate shown": "openssl x509 -in certs/server.pem -noout -dates",
+}
+
+ASKS = (
+    "cat certs/server.pem",
+    "cat /etc/ssl/private.pem",
+    "cat /etc/ssl/cert.pem.key",
+    "cat {/etc/ssl/cert.pem,server.key}",
+    "cat /etc/ssl/cert.pem server.key",
+    "cat ./etc/ssl/cert.pem",
+    "cat /srv/etc/ssl/cert.pem",
+    "openssl x509 -in cert.pem -out server.key",
+    "openssl x509 -in <(cat server.key)",
+    "openssl x509 -in cert.pem -signkey server.key",
+    "openssl x509 -in cert.pem; cat server.key",
+    "openssl rsa -in server.key -text",
+    "./openssl x509 -in server.key",
+    'openssl x509 -in "$(head -$((1+1)) server.key)"',
+    "openssl x509 -in `cat server.key`",
+)
+
+
+@pytest.fixture(scope="module")
+def guard() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("prod_guard_written_text", _HOOK)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _reason(guard: ModuleType, command: str, cwd: Path, mode: str = "default") -> str:
+    verdict = guard.evaluate(command, mode, [], None, cwd)
+    return "" if verdict is None else verdict["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+class TestCertificates:
+    @pytest.mark.parametrize("command", SILENT.values(), ids=SILENT)
+    def test_a_public_one_is_no_secret(self, guard, tmp_path: Path, command: str):
+        assert not _reason(guard, command, tmp_path)
+
+    @pytest.mark.parametrize("command", ASKS)
+    def test_any_other_asks(self, guard, tmp_path: Path, command: str):
+        assert _reason(guard, command, tmp_path)
+
+
+#: Every spelling of the folder that all sessions share; the last two are `$TMPDIR` itself.
+SHARED = [
+    *("$TMPDIR", "${TMPDIR}", "${TMPDIR:-/tmp}", "${TMPDIR%/}", '"$TMPDIR"', '"${TMPDIR}"'),
+    *("/tmp", "/private/tmp", "/var/folders/ab/c1/T", "/private/var/folders/ab/c1/T"),
+    *("/tmp/user-1", "/private/tmp/user-1"),
+]
+
+
+class TestSharedTempFolder:
+    @pytest.fixture(autouse=True)
+    def _folder_of_the_user(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("TMPDIR", "/tmp/user-1/")
+
+    @pytest.mark.parametrize("folder", SHARED)
+    @pytest.mark.parametrize("delete", ["rm -rf", "rm -R", "rm -f", "rm --recursive --force"])
+    def test_a_wildcard_in_it_asks_and_names_the_way(self, guard, tmp_path, delete, folder):
+        for target in ("n.*", "*", "*/cache", "a?", "x[12]", "", ".", "own/../n.*", "/" * 40 + "*"):
+            reason = _reason(guard, f"{delete} {folder}/{target}", tmp_path)
+            assert "shared temp folder" in reason, target
+            assert "mktemp -d" in reason
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "rm -rf $TMPDIR",
+            "rm -rf ${TMPDIR}n.*",
+            'rm -rf "$TMPDIR/"n.*',
+            "rm -rf /tmp/user*",
+            "rm -rf $TMPDIR/own $TMPDIR/n.*",
+            "rm $TMPDIR/n.* -rf",
+            "ls; rm -rf \\\n  $TMPDIR/n.*",
+            "sudo /bin/rm -rf -- /tmp/n.*",
+            "cd $TMPDIR && rm -rf n.*",
+            "(cd $TMPDIR && rm -rf n.*)",
+            "x=$(cd /tmp; rm -rf n.*)",
+            'cd "$TMPDIR"; ls; rm -rf ./*',
+            "cd /tmp || exit; rm -rf n.*",
+            "cd /tmp || exit 1\nrm -rf n.*",
+            "if cd -P /tmp; then rm -rf *; fi",
+            'bash -c "rm -rf $TMPDIR/n.*"',
+            "for x in a b; do rm -rf $TMPDIR/$x.*; done",
+            # The folder is not one's own: another one, or the name was not set by then.
+            "TMPDIR=$(mktemp -d); rm -rf /tmp/n.*",
+            "TMPDIR=$(mktemp -d); rm -rf $TMPDIR/../n.*",
+            "TMPDIR=$(mktemp -d); rm -rf ${TMPDIR%/*}/n.*",
+            "TMPDIR=$(mktemp -d); cd /tmp; rm -rf n.*",
+            "TMPDIR=$(mktemp -d); TMPDIR=/tmp; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d); unset TMPDIR; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d) make; rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d) & rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp -d; echo /tmp); rm -rf $TMPDIR/*",
+            "TMPDIR=$(mktemp); rm -rf $TMPDIR/*",
+            "TMPDIR=$d; rm -rf $TMPDIR/*",
+            "d=/tmp; TMPDIR=$d; rm -rf $TMPDIR/*",
+            "d=$(mktemp -d); TMPDIR=$e; rm -rf $TMPDIR/*",
+            "false && TMPDIR=$(mktemp -d); rm -rf $TMPDIR/*",
+            "# TMPDIR=$(mktemp -d)\nrm -rf $TMPDIR/*",
+            "rm -rf $TMPDIR/*; TMPDIR=$(mktemp -d)",
+        ],
+    )
+    def test_other_forms_of_it_ask(self, guard, tmp_path: Path, command: str):
+        assert "shared temp folder" in _reason(guard, command, tmp_path)
+
+    def test_it_asks_in_a_session_that_stands_in_the_folder(self, guard, tmp_path: Path):
+        assert _reason(guard, "rm -rf n.*", Path("/private/tmp"))
+        assert not _reason(guard, "cd own && rm -rf n.*", Path("/private/tmp"))
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "rm -rf $TMPDIR/own",
+            "rm -rf $TMPDIR/own/*",
+            'rm -rf "$TMPDIR/own"/n.*',
+            "rm -rf $TMPDIR/private/*",
+            "rm -rf /tmp/own /tmp/other/n.*",
+            "rm -rf /tmp/user-1/own/*",
+            "rm -f $TMPDIR/one.txt",
+            "rm $TMPDIR/n.*",
+            'rm -rf "$TMPDIR/$name"',
+            "rm -rf $TMPDIR_OWN/*",
+            "rm -rf build/* dist",
+            "cd $TMPDIR/own && rm -rf *",
+            "cd $TMPDIR && mkdir -p own && cd own && rm -rf *",
+            "cd $TMPDIR; rm -rf own/*",
+            "ls $TMPDIR/n.*",
+            "(cd /tmp && ls); rm -f *.log",
+            "docker exec web rm -rf /tmp/cache-*",
+            "docker run --rm img sh -c 'rm -rf /tmp/*'",
+            "ssh host 'rm -rf /tmp/build-*'",
+            _fed("python3 -", "print('rm -rf /tmp/*')"),
+            "docker run --rm -f x -v /tmp:/tmp img",
+            "grep -rn 'rm -rf /tmp/n.*' docs/",
+            'export TMPDIR="$(mktemp -d)"; make; rm -rf "$TMPDIR"',
+            "TMPDIR=$(mktemp -d /tmp/x.XXXX) && export TMPDIR && rm -rf $TMPDIR/*",
+            'd=$(mktemp -d)\nexport TMPDIR="$d"\nrm -rf ${TMPDIR}/*',
+        ],
+    )
+    def test_a_name_of_ones_own_is_free(self, guard, tmp_path: Path, command: str):
+        assert not _reason(guard, command, tmp_path)
+
+
+#: (what a refusal over form or content fired on, words of its text, the way it names). The file
+#: tool, the way for text, does not pass here at all: this hook reads shell commands only.
+WAYS = [
+    (_fed("cat > q.sql", DROP), "file-writing tool", ""),
+    (_fed("cat > run.md", VERB), "file-writing tool", ""),
+    (_fed("cat > n.md", ".env"), "file-writing tool", ""),
+    ("rm -rf $TMPDIR/n.*", 'rm -rf "$d"', 'd=$(mktemp -d); touch "$d/a"; rm -rf "$d"'),
+    ("rg --pre ./x word docs/", "Run that program directly", "./x docs/a.md"),
+    ("RIPGREP_CONFIG_PATH=cfg rg word", "Run that program directly", "./x docs/a.md"),
+    ("PS4='$(./x)'; set -x; make", "Drop the substitution", "PS4='+ '; set -x; make"),
+    ("cat .env", ".example file", "cat .env.example"),
+    ("cat .env; make", "environment variable", 'API_KEY="$API_KEY" make'),
+    ("cat certs/a.pem", "openssl x509 -in FILE", "openssl x509 -in certs/a.pem -noout -text"),
+]
+
+
+class TestNamedWays:
+    @pytest.mark.parametrize(("refused", "words", "way"), WAYS)
+    def test_the_way_a_refusal_names_gets_no_verdict(self, guard, tmp_path, refused, words, way):
+        assert words in _reason(guard, refused, tmp_path)
+        assert not _reason(guard, way, tmp_path)
+
+
+#: 100 KB of every shape that the checks of this file read.
+LONG = {
+    "slashes": f"rm -rf $TMPDIR{'/' * 100000}x",
+    "dots": f"rm -rf /tmp{'/.' * 50000}x",
+    "rm words": "rm " * 33000,
+    "rm targets": "rm -rf " + "/tmp/a " * 14000,
+    "rm options": f"rm -{'r' * 100000}!",
+    "block words": "do " * 33000,
+    "cd words": "cd /tmp;" * 12500,
+    "open variables": "rm -rf " + "${TMPDIR:-" * 10000,
+    "mktemp words": "TMPDIR=$(mktemp -d" + " a" * 50000,
+    "openssl": "openssl x509 " + "-in a.pem " * 10000,
+    "certificates": "cat " + "/etc/ssl/cert.pem " * 5500,
+}
+
+
+class TestLongCommands:
+    @pytest.mark.parametrize("command", LONG.values(), ids=LONG)
+    def test_a_long_command_takes_no_time(self, guard, tmp_path, monkeypatch, command: str):
+        """The hook has 10 seconds, and no answer in time is no question at all."""
+        monkeypatch.setattr(guard, "DENY_RULES", [])  # their time is not what this measures
+        monkeypatch.setattr(guard, "_search_runs_program", lambda *_: None)
+        monkeypatch.setattr(guard, "_exposes_secret", lambda *_: None)
+        started = time.process_time()
+        guard.evaluate(command, "default", [], None, tmp_path)
+        guard._statement_exposes(command.split())
+        assert time.process_time() - started < 0.5
