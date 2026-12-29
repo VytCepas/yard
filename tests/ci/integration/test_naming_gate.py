@@ -11,7 +11,9 @@ The gate is ``gates/naming-check.sh`` judging with the vendored package in
 * with neither a vendored package nor a harbor checkout the gate says UNCHECKED
   and exits 3, and an edited vendored file is red, never a pass;
 * an upgrade of a repo that predates the gate adds it with a baseline seeded from
-  the repo's current findings, so it is not red on day one.
+  the repo's current findings, so it is not red on day one;
+* a project with names of its own keeps its forms: next month's file passes, a form that
+  is new to its folder is red, and what the scaffold laid itself makes no form (harbor#1961).
 """
 
 from __future__ import annotations
@@ -54,10 +56,14 @@ def _rows(target: Path) -> list[str]:
     return [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
 
 
-@pytest.fixture(scope="module")
-def fresh_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A scaffold made by the real CLI path (which seeds the baseline)."""
-    target = tmp_path_factory.mktemp("naming") / "fresh"
+def _add(root: Path, *files: str) -> None:
+    for rel in files:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x\n", encoding="utf-8")
+
+
+def _scaffolded(target: Path) -> Path:
+    """What the real CLI path makes of *target* (it seeds the baseline)."""
     rc = main(
         [
             str(target),
@@ -76,18 +82,60 @@ def fresh_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return target
 
 
+@pytest.fixture(scope="module")
+def fresh_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _scaffolded(tmp_path_factory.mktemp("naming") / "fresh")
+
+
+# What a small shop had before the gate: forms of its own, and two names that are none.
+_BEFORE = (
+    *(f"data/2026-{month:02}.tab" for month in range(7, 12)),
+    "data/shops.tab",
+    *(f"shops/{shop}/Shop.toml" for shop in ("aldona", "beata")),
+    *(f"docs/{page}.md" for page in ("delivery", "returns", "prices")),
+    "docs/OldPrices.md",
+    "docs/OldHours.md",
+    "till.py",
+)
+
+
+@pytest.fixture(scope="module")
+def adopted_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    target = tmp_path_factory.mktemp("naming") / "adopted"
+    _add(target, *_BEFORE)
+    return _scaffolded(target)
+
+
+def _with_words_of_its_own(repo: Path) -> None:
+    """The gate then holds *repo* to the standard's lists of words and file endings as well."""
+    (repo / "naming-words.tsv").write_text("id\tnote\n", encoding="utf-8")
+    (repo / "gates/naming.baseline").write_text("", encoding="utf-8")
+    assert _gate(repo, "--seed").returncode == 0
+
+
+def _private(scaffold_dir: Path, tmp_path: Path) -> Path:
+    work = tmp_path / "repo"
+    shutil.copytree(scaffold_dir, work, symlinks=True)
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+    return work
+
+
 @pytest.fixture
 def repo(fresh_scaffold: Path, tmp_path: Path) -> Path:
     """A private git copy of the fresh scaffold, so one test cannot touch another."""
-    work = tmp_path / "repo"
-    shutil.copytree(fresh_scaffold, work, symlinks=True)
-    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
-    return work
+    return _private(fresh_scaffold, tmp_path)
+
+
+@pytest.fixture
+def old_repo(adopted_scaffold: Path, tmp_path: Path) -> Path:
+    """The same of a project that was there before the scaffold."""
+    return _private(adopted_scaffold, tmp_path)
 
 
 class TestFreshScaffold:
     def test_ships_the_gate_the_vendored_package_and_the_recipe(self, fresh_scaffold: Path):
         for rel in (
+            "gates/baseline-match.sh",
             "gates/naming-check.sh",
             "gates/naming.baseline",
             "vendor/naming/lint-name.sh",
@@ -165,9 +213,9 @@ class TestRatchet:
 
     def test_fixing_a_baselined_finding_is_red_until_its_row_is_deleted(self, repo: Path):
         rows = _rows(repo)
-        victim = "mypy.ini"
+        victim = ".github/pull_request_template.md"
         mine = [r for r in rows if r.endswith(f"\t{victim}")]
-        assert mine, "the scaffold baselines mypy.ini"
+        assert mine, f"the scaffold baselines {victim}"
         (repo / victim).unlink()
         stale = _gate(repo)
         assert stale.returncode == 1, stale.stdout + stale.stderr
@@ -185,7 +233,7 @@ class TestRatchet:
         from project_init import naming_gate
 
         base = repo / "gates/naming.baseline"
-        gone = "name.word-unregistered\tno/such/path.md"
+        gone = "name.case\tno/such/Path.md"
         base.write_text(base.read_text(encoding="utf-8") + f"{gone}\n", encoding="utf-8")
         (repo / _PLANTED).write_text("x\n", encoding="utf-8")
         assert _gate(repo).returncode == 1
@@ -194,7 +242,9 @@ class TestRatchet:
         assert gone not in base.read_text(encoding="utf-8")
         still = _gate(repo)
         assert still.returncode == 1 and _PLANTED in still.stdout, "a NEW finding stays red"
-        (repo / _PLANTED).unlink()
+        ok, msg = naming_gate.carry_renames(repo, [_PLANTED])
+        assert ok, msg
+        assert f"name.case\t{_PLANTED}" in _rows(repo), "a row has no reason in it"
         assert _gate(repo).returncode == 0
 
     def test_a_missing_baseline_is_red_not_a_pass(self, repo: Path):
@@ -241,6 +291,7 @@ class TestRatchet:
 
     def test_the_box_private_term_overlay_is_not_read(self, repo: Path, tmp_path: Path):
         # CI has no private overlay; a word it registers on the box must not hide a NEW name there.
+        (repo / "naming-words.tsv").write_text("id\tnote\n", encoding="utf-8")
         private = tmp_path / "private"
         private.mkdir()
         cols = (
@@ -253,6 +304,114 @@ class TestRatchet:
         r = _gate(repo, HARBOR_SCOPE_PRIVATE=str(private))
         assert r.returncode == 1, r.stdout + r.stderr
         assert "zzqterm-notes.md" in r.stdout
+
+
+class TestWhatIsNoFinding:
+    def test_an_ordinary_word_or_ending_is_one_only_where_the_repo_registers_words(
+        self, repo: Path
+    ):
+        # The standard's lists are its own: `packlists.py` and a Rust file are names like any other here.
+        _add(repo, "src/packlists.py", "src/parser.rs")
+        plain = _gate(repo)
+        assert plain.returncode == 0, plain.stdout + plain.stderr
+        (repo / "naming-words.tsv").write_text("id\tnote\n", encoding="utf-8")
+        red = _gate(repo).stdout
+        assert "name.word-unregistered\tsrc/packlists.py" in red
+        assert "name.extension\tsrc/parser.rs" in red
+        assert "a row in naming-words.tsv" in red
+        (repo / "naming-words.tsv").write_text("id\tnote\npacklists\tours\n", encoding="utf-8")
+        assert "packlists" not in _gate(repo).stdout
+
+    def test_a_render_that_waits_to_be_merged(self, repo: Path):
+        # An upgrade lays `README.md.new` beside README.md; merging it must not leave a stale row.
+        _add(repo, "README.md.new", "README.md.new.1")
+        with (repo / "gates/naming.baseline").open("a", encoding="utf-8") as fh:
+            fh.write("name.case\tREADME.md.new\n")
+        waits = _gate(repo)
+        assert waits.returncode == 0, waits.stdout + waits.stderr
+        (repo / "README.md.new").unlink()
+        (repo / "README.md.new.1").unlink()
+        assert _gate(repo).returncode == 0
+        _add(repo, "Notes.md.new")
+        assert "Notes.md.new" in _gate(repo).stdout, "with no file beside it it is a name"
+
+
+class TestFormsOfAProjectFromBefore:
+    def test_the_baseline_holds_its_forms_and_the_names_that_are_none(self, old_repo: Path):
+        rows = set(_rows(old_repo))
+        assert {
+            "name.word\tdata/*.tab",
+            "name.case\tshops/*/Shop.toml",
+            "name.case\tdocs/OldPrices.md",
+            "name.case\tdocs/OldHours.md",
+        } <= rows
+        assert not [r for r in rows if "2026-" in r]
+        green = _gate(old_repo)
+        assert green.returncode == 0, green.stdout + green.stderr
+
+    def test_the_next_one_of_a_form_passes_and_a_new_form_is_red_with_its_reason(
+        self, old_repo: Path
+    ):
+        _add(old_repo, "data/2026-12.tab", "shops/gintele/Shop.toml", "docs/telephone.md")
+        passes = _gate(old_repo)
+        assert passes.returncode == 0, passes.stdout + passes.stderr
+        bad = ("docs/NewPrices.md", "data/New.tab", "shops/gintele/Hours.toml", "Utils2.py")
+        for name in bad:
+            _add(old_repo, name)
+            red = _gate(old_repo)
+            assert red.returncode == 1, name
+            assert f"  name.case\t{name}\tuppercase in" in red.stdout, red.stdout
+            (old_repo / name).unlink()
+
+    def test_a_form_is_stale_when_the_last_file_of_it_is_gone(self, old_repo: Path):
+        months = sorted((old_repo / "data").glob("2026-*.tab"))
+        for month in months[:-1]:
+            month.unlink()
+        assert _gate(old_repo).returncode == 0
+        months[-1].unlink()
+        stale = _gate(old_repo)
+        assert stale.returncode == 1
+        assert "  name.word\tdata/*.tab" in stale.stdout.partition("STALE")[2]
+
+    def test_a_row_follows_its_file_to_another_folder_once(self, old_repo: Path):
+        (old_repo / "archive").mkdir()
+        (old_repo / "docs/OldPrices.md").rename(old_repo / "archive/OldPrices.md")
+        moved = _gate(old_repo)
+        assert moved.returncode == 0, moved.stdout + moved.stderr
+        _add(old_repo, "shops/OldPrices.md")
+        second = _gate(old_repo)
+        assert second.returncode == 1, "one row covers one file"
+        assert "1 new, 0 stale" in second.stdout
+        (old_repo / "shops/OldPrices.md").unlink()
+        (old_repo / "archive/OldPrices.md").unlink()
+        assert "0 new, 1 stale" in _gate(old_repo).stdout
+
+    def test_what_the_scaffold_laid_makes_no_form(self, repo: Path):
+        # `.agents/CAPABILITIES.md` and its copy in `.claude/` are two files of one form, both the scaffold's.
+        rows = _rows(repo)
+        assert "name.case\t.agents/CAPABILITIES.md" in rows
+        assert not [r for r in rows if "*" in r]
+
+    def test_without_the_matcher_nothing_is_judged(self, old_repo: Path):
+        (old_repo / "gates/baseline-match.sh").unlink()
+        r = _gate(old_repo)
+        assert r.returncode == 3, r.stdout + r.stderr
+        assert "gates/baseline-match.sh is missing" in r.stderr
+
+    @pytest.mark.parametrize("broken", ["", "exit 7\n"], ids=["empty", "stops"])
+    def test_a_matcher_with_no_answer_has_not_found_nothing(self, old_repo: Path, broken: str):
+        _add(old_repo, "Utils2.py")
+        (old_repo / "gates/baseline-match.sh").write_text(broken, encoding="utf-8")
+        r = _gate(old_repo)
+        assert r.returncode == 3, r.stdout + r.stderr
+        assert "gates/baseline-match.sh gave no answer" in r.stderr
+
+    def test_a_seed_that_fails_leaves_the_baseline_alone(self, old_repo: Path):
+        baseline = old_repo / "gates/naming.baseline"
+        baseline.write_text("", encoding="utf-8")
+        r = _gate(old_repo, "--seed", "no-such-list")
+        assert r.returncode == 3, r.stdout + r.stderr
+        assert not baseline.read_text(encoding="utf-8")
 
 
 class TestAnotherRoot:
@@ -408,6 +567,7 @@ class TestSiblingBaselinesExactPaths:
     """yard#1154 review Y1: only the root gates/ baselines are exempt, not a nested look-alike."""
 
     def test_a_nested_gates_doc_baseline_is_still_judged(self, repo: Path):
+        _with_words_of_its_own(repo)
         nested = repo / "services/api/gates"
         nested.mkdir(parents=True)
         (nested / "doc.baseline").write_text("x\n", encoding="utf-8")
@@ -422,6 +582,7 @@ class TestSiblingBaselines:
     def test_their_baselines_are_exempt_by_the_repo_exemptions_file(self, repo: Path):
         # the fixture's seeded naming.baseline may already list them: drop those rows so only
         # the exemption rows can keep the gate green
+        _with_words_of_its_own(repo)
         nb = repo / "gates/naming.baseline"
         kept = [
             ln

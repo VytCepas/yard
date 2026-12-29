@@ -3546,13 +3546,14 @@ def _seed_naming_baseline(target: Path, staging: Path, report: DriftReport) -> N
     """
     from project_init import naming_gate
 
+    laid = [p.relative_to(staging) for p in staging.rglob("*") if p.is_file()]
     for script, rel in naming_gate.SEEDED_GATES:
         dest = target / rel
         if rel not in report.new or not dest.is_file():
             continue
         if dest.read_bytes() != (staging / rel).read_bytes():
             continue
-        ok, msg = naming_gate.seed_baseline(target, script)
+        ok, msg = naming_gate.seed_baseline(target, script, laid)
         if ok:
             sys.stdout.write(f"{msg}\n")
         else:

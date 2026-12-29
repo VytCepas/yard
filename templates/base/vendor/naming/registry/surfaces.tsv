@@ -36,7 +36,7 @@
 id	renderer	family	checked	example	rule	view	note
 repo	kebab	-	no	memory-store	-	-	the GitHub owner's namespace; D-45 workload repos are <domain>-<name>
 path	kebab, lowercase, the extension chain registered	-	tree	docs/reports/2026-10-03-review.md	-	-	every tracked path segment (D-1, §6.2, §6.3)
-directory	kebab, plural when it holds many	-	tree	tests/admission/bash	-	-	a directory is a path segment
+directory	kebab, plural when it holds many	-	tree	tests/admission/bash	-	-	a directory is a path segment; one that Python imports, with an __init__.py, may be snake, as its modules are (D-41)
 case	lowercase, except a name exemptions.tsv lists as tool-required	-	check	docs/reports/2026-10-03-review.md	-	path:name.case	the case rule alone, on a path (D-1): harbor#961 asks that no uppercase file name stays outside the allow-list
 bin	<family>[-<object>][-<verb>].<ext>	required	tree	admission-bash.sh	name.family	-	flat and deployed (D-11); a PATH command has no extension and needs no family
 command	<system> <family> [<object>] [<verb>]	required	no	harbor drift install	-	-	generated as the CLI tree (`--gen cli-tree`, D-13)

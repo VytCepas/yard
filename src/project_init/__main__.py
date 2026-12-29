@@ -601,7 +601,7 @@ def _seed_naming_baseline(target: Path, created: list[Path]) -> None:
     for script, baseline in naming_gate.SEEDED_GATES:
         if baseline not in created:
             continue  # not written this run: the owner's baseline stands
-        ok, msg = naming_gate.seed_baseline(target, script)
+        ok, msg = naming_gate.seed_baseline(target, script, created)
         if not ok:
             sys.stderr.write(f"note: {baseline} not seeded: {msg}\n  run `sh {script} --seed`\n")
 

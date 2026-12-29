@@ -87,7 +87,7 @@ success: no empty catch, no ignored exit code, no `|| true` over a step whose fa
 Where a repo declares uv or bun its dependency owner, every build surface (Dockerfile, workflow, justfile, Makefile,
 script, `package.json` scripts) uses that tool, never pip, venv, pipx or the npm family.
 
-*Check.* `context.toolchain-owner`: a write-time note, born warn, naming the uv or bun form when a Write or Edit adds
+*Check.* `context.toolchain-owner`: a write-time note, born warn, naming the uv or bun form when a Write, Edit or Bash write adds
 such a command (`context-rules/user/toolchain-owner.md`). That file says the repo-wide gate is the scaffolder's; this
 note is the write-time half.
 

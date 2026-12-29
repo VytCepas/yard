@@ -139,7 +139,10 @@ A gate that anyone can quietly loosen is not a gate. Three mechanisms hold it:
 - **`gates/baseline-growth.sh`** (the scaffolded justfile runs it in
   `just gate-checks`, so in `just lint`; a hand-written justfile has to call the
   `gates/*.sh` scripts itself) fails when any `gates/*baseline*` file gains a line against the base branch.
-  A baseline only shrinks; fix the finding. A deliberate, reviewed growth adds
+  A baseline only shrinks; fix the finding. A row with a `*` in `gates/naming.baseline`
+  or `gates/doc.baseline` is a form the project had before the gate: it covers new files
+  of that form; put the files themselves in its place to hold new ones to the standard.
+  A deliberate, reviewed growth adds
   a comment `# baseline-growth-ok: <why, ticket>` to that baseline file in the
   same change; the owner sees it in review.
 

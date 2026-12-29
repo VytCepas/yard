@@ -3,7 +3,8 @@
 #
 #   sh gates/naming-check.sh          judge the tree; exit 0 clean, 1 red, 3 UNCHECKED
 #   sh gates/naming-check.sh --seed   write gates/naming.baseline from today's findings
-#                                     (adoption only: refuses a baseline that already has rows)
+#                                     (adoption only: refuses a baseline that already has rows); a file behind it lists
+#                                     what the scaffold laid, one path a line
 #
 # THE JUDGE is the standard's lint-name.sh. This repo carries it vendored in vendor/naming/
 # (refresh: `sh <standard checkout>/bin/standard-vendor.sh .`), so CI needs no checkout. With no
@@ -12,15 +13,20 @@
 # says UNCHECKED and exits 3: never a silent pass.
 #
 # THE RATCHET. gates/naming.baseline holds one finding per line (`rule TAB subject`):
-#   NEW    a finding not in the baseline                   -> red: fix the name
-#   STALE  a baselined finding that no longer occurs       -> red: delete its line
-# The baseline only shrinks. A new finding is fixed, never added by hand to the file.
+#   NEW    a finding that no line covers                   -> red: fix the name
+#   STALE  a line whose finding no longer occurs           -> red: delete it
+# The baseline only shrinks. A new finding is fixed, never added by hand to the file. A line with a `*` is a form that
+# the project had when the gate came (`data/*.tab`): it covers new files of that form too, and a line follows its file to
+# another folder (gates/baseline-match.sh).
 #
 # EXEMPTIONS. A name the standard must not judge is a row in naming-exemptions.tsv at the repo
 # root (same columns as the vendored registry/exemptions.tsv), appended to a temporary copy of
 # the registry. Rules that judge the registry itself are dropped: the standard's owner judges those.
-# `test-path` is dropped too, in the tree and in the baseline: its families are the standard's own, so an
-# ordinary `tests/test_app.py` would be a finding. NAMING_TEST_PATH=1 keeps it, for a repo with that layout.
+# Dropped too, in the tree and in the baseline, for their lists are the standard's own:
+#   test-path          its families: an ordinary `tests/test_app.py` would be a finding. NAMING_TEST_PATH=1 keeps it.
+#   extension          its file endings: every `src/parser.rs` would be one. A repo with a naming-words.tsv, its own words,
+#   word-unregistered  keeps both. Its words: `parcels.py` would be one.
+# A `<file>.new` beside its `<file>` is never judged: a scaffold or an upgrade laid it there to be merged.
 #
 # WHAT IS JUDGED is the working tree as git would commit it (tracked plus untracked-not-ignored),
 # read through a throwaway index, so an uncommitted scaffold is judged and nothing is staged.
@@ -30,6 +36,7 @@
 # while the judge stays the one beside this script. Unset, the root is this script's own repo.
 set -eu
 PKG_HOME=$(cd "$(dirname "$0")/.." && pwd)
+MATCH="$PKG_HOME/gates/baseline-match.sh"
 [ -z "${NAMING_ROOT:-}" ] || [ -d "$NAMING_ROOT" ] || { printf 'naming-check: NAMING_ROOT is not a directory: %s\n' "$NAMING_ROOT" >&2; exit 2; }
 ROOT=$(cd "${NAMING_ROOT:-$PKG_HOME}" && pwd)
 VENDOR="$PKG_HOME/vendor/naming"
@@ -39,11 +46,14 @@ EXEMPTIONS="naming-exemptions.tsv"
 MODE=check
 case "${1:-}" in
   "") ;;
-  --seed) MODE=seed ;;
-  *) printf 'usage: sh gates/naming-check.sh [--seed]\n' >&2; exit 2 ;;
+  --seed) MODE=seed; OWN="${2:-/dev/null}" ;;
+  *) printf 'usage: sh gates/naming-check.sh [--seed [FILE]]\n' >&2; exit 2 ;;
 esac
 
 unchecked() { printf 'naming-check: UNCHECKED, %s\n' "$1" >&2; exit 3; }
+[ -f "$MATCH" ] || unchecked "gates/baseline-match.sh is missing (project-init upgrade --apply --accept-new naming-gate)"
+# match OUT MODE...: a matcher that stops, or that is empty, has not found "nothing".
+match() { to="$1"; shift; { sh "$MATCH" "$@" "$to" && [ -f "$to" ]; } || unchecked "gates/baseline-match.sh gave no answer"; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/naming-check.XXXXXX")
 trap 'rm -rf "$T"' EXIT INT TERM HUP
@@ -82,6 +92,7 @@ if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
 fi
 GIT_INDEX_FILE="$T/index"; export GIT_INDEX_FILE
 git add -A -- . > /dev/null 2>&1 || unchecked "could not read the working tree through git"
+git -c core.quotePath=false ls-files > "$T/paths"
 rc=0
 # Hermetic: a clean environment and an empty HOME, so the judge reads no term overlay or pack terms from the box
 # (CI has neither) and a baseline seeded here is the one CI judges against.
@@ -96,21 +107,34 @@ if [ "$rc" -gt 1 ]; then
 fi
 
 SKIP='^name[.](registry-|exemption-|alias-expired|control-|surface-'
-if [ "${NAMING_TEST_PATH:-0}" = 1 ]; then SKIP="$SKIP)"; else SKIP="$SKIP|test-path\$)"; fi
+[ "${NAMING_TEST_PATH:-0}" = 1 ] || SKIP="$SKIP|test-path\$"
+[ -f naming-words.tsv ] || SKIP="$SKIP|extension\$|word-unregistered\$"
+# judged ROWS OUT: the `rule TAB subject` rows this gate judges: no rule that it drops, no `<file>.new` beside its file.
+judged() {
+  awk -F'\t' -v skip="$SKIP)" '
+    part == 1 { there[$0] = 1; next }
+    { file = $2 }
+    $1 !~ skip && !(sub(/[.]new([.][0-9]+)?$/, "", file) && (file in there))' part=1 "$T/paths" part=2 "$1" > "$T/judged" ||
+    unchecked "the findings cannot be read"
+  LC_ALL=C sort -u "$T/judged" > "$2"
+}
 # One `rule TAB subject` per finding; the A/V column is the rule's mode, which may change without the finding changing.
-awk -F'\t' -v skip="$SKIP" 'NF >= 3 && $2 !~ skip { print $2 "\t" $3 }' "$T/out" | LC_ALL=C sort -u > "$T/now"
+awk -F'\t' 'NF >= 3 { print $2 "\t" $3 }' "$T/out" > "$T/found"
+judged "$T/found" "$T/now"
 
 if [ "$MODE" = seed ]; then
   if [ -f "$BASELINE" ] && grep -q -v -e '^#' -e '^[[:space:]]*$' "$BASELINE"; then
     printf 'naming-check: %s already has rows; --seed is for adoption and will not overwrite them\n' "$BASELINE" >&2
     exit 2
   fi
+  match "$T/rows" --seed "$T/now" "$T/paths" "$OWN"
   mkdir -p "$(dirname "$BASELINE")"
   {
     printf '# naming baseline: findings the tree carried when the naming gate was adopted. rule TAB subject.\n'
     printf '# This file only SHRINKS: a line whose finding no longer occurs turns the gate red until it is\n'
-    printf '# deleted; a new finding is fixed, never added here.\n'
-    cat "$T/now"
+    printf '# deleted; a new finding is fixed, never added here. A line with a * is a form this project had: it covers new\n'
+    printf '# files of that form too.\n'
+    LC_ALL=C sort "$T/rows"
   } > "$BASELINE"
   printf 'naming-check: seeded %s with %s finding(s)\n' "$BASELINE" "$(wc -l < "$T/now" | tr -d ' ')" >&2
   exit 0
@@ -120,16 +144,24 @@ fi
   printf 'naming-check: RED, no baseline at %s. An empty file is a valid baseline; a missing one is not (seed: sh gates/naming-check.sh --seed).\n' "$BASELINE" >&2
   exit 1
 }
-grep -v -e '^#' -e '^[[:space:]]*$' "$BASELINE" | awk -F'\t' -v skip="$SKIP" '$1 !~ skip' | LC_ALL=C sort -u > "$T/base" || :
+grep -v -e '^#' -e '^[[:space:]]*$' "$BASELINE" > "$T/rows" || :
+judged "$T/rows" "$T/base"
 
-LC_ALL=C comm -23 "$T/now" "$T/base" > "$T/new"
-LC_ALL=C comm -13 "$T/now" "$T/base" > "$T/stale"
+match "$T/new" --new "$T/now" "$T/base" "$ROOT"
+match "$T/stale" --stale "$T/now" "$T/base" "$ROOT"
 nn=$(wc -l < "$T/new" | tr -d ' ')
 ns=$(wc -l < "$T/stale" | tr -d ' ')
 nb=$(wc -l < "$T/base" | tr -d ' ')
 nnow=$(wc -l < "$T/now" | tr -d ' ')
 
-[ "$nn" -eq 0 ] || { printf 'NEW (fix the name; do not baseline it):\n'; sed 's/^/  /' "$T/new"; }
+[ "$nn" -eq 0 ] || {
+  printf 'NEW (fix the name; do not baseline it):\n'
+  match "$T/why" --why "$T/new" "$T/err"
+  cat "$T/why"
+  printf 'Is the name not yours to choose (a tool reads it, or it came with the data)? Then it is a row in %s:\n' "$EXEMPTIONS"
+  printf '<id>\t<rule>\t<path, or folder/>\tworld-name\tnever\t<who gave the name>\n'
+  ! grep -q '^name.word-unregistered' "$T/new" || printf 'A word of this project is a row in naming-words.tsv: <word>\t<what it is>\n'
+}
 [ "$ns" -eq 0 ] || { printf 'STALE (fixed; delete these lines from %s):\n' "$BASELINE"; sed 's/^/  /' "$T/stale"; }
 printf 'naming-check: %s finding(s) now, %s baselined, %s new, %s stale\n' "$nnow" "$nb" "$nn" "$ns"
 [ "$nn" -eq 0 ] && [ "$ns" -eq 0 ]

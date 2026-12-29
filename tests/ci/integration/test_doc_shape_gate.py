@@ -237,6 +237,43 @@ class TestRatchet:
         stale = _gate(repo)
         assert stale.returncode == 1 and "STALE" in stale.stdout
 
+    def test_a_finding_is_printed_with_what_is_missing(self, repo: Path):
+        page = (repo / "docs/how-to/index.md").read_text(encoding="utf-8")
+        head = "".join(ln for ln in page.splitlines(True) if not ln.startswith("owner:"))
+        (repo / "docs/how-to/pack.md").write_text(head, encoding="utf-8")
+        red = _gate(repo)
+        assert red.returncode == 1
+        row = "  doc.frontmatter-fields\tdocs/how-to/pack.md\tfront matter has no owner"
+        assert row in red.stdout, red.stdout
+
+    def test_a_page_like_those_the_project_had_passes(self, tmp_path: Path):
+        # harbor#1961: 24 pages lie in docs/, and the 25th was refused for lying there.
+        target = tmp_path / "old"
+        (target / "docs").mkdir(parents=True)
+        for name in ("delivery", "returns", "prices"):
+            (target / f"docs/{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+        argv = [str(target), "--non-interactive", "--preset", "core", "--language", "python"]
+        assert main([*argv, "--name", "old-shop", "--description", "a shop"]) == 0
+        baseline = (target / "gates/doc.baseline").read_text(encoding="utf-8")
+        assert "doc.kind-folder\tdocs/*.md\n" in baseline
+        (target / "docs/telephone.md").write_text("# Telephone\n", encoding="utf-8")
+        passes = _gate(target)
+        assert passes.returncode == 0, passes.stdout + passes.stderr
+        (target / "docs/how-to/pack.md").write_text("# Pack\n", encoding="utf-8")
+        assert "docs/how-to/pack.md" in _gate(target).stdout
+
+    def test_a_row_of_a_page_that_was_mended_covers_no_other(self, repo: Path):
+        # Its file is still there, so no page has moved: the other `pack.md` is a new finding.
+        page = (repo / "docs/how-to/index.md").read_text(encoding="utf-8")
+        (repo / "docs/how-to/pack.md").write_text("# Pack\n", encoding="utf-8")
+        assert _gate(repo, "--seed").returncode == 0
+        (repo / "docs/how-to/pack.md").write_text(page, encoding="utf-8")
+        (repo / "docs/reference/pack.md").write_text("# Pack\n", encoding="utf-8")
+        both = _gate(repo)
+        assert both.returncode == 1, both.stdout + both.stderr
+        assert "docs/reference/pack.md" in both.stdout.partition("STALE")[0]
+        assert "docs/how-to/pack.md" in both.stdout.partition("STALE")[2]
+
     def test_a_missing_baseline_is_red(self, repo: Path):
         (repo / "gates/doc.baseline").unlink()
         r = _gate(repo)
@@ -274,6 +311,13 @@ class TestUntrackedTree:
         (tmp_path / ".gitignore").write_text(f"{repo.name}/\n")
         result = _gate(repo)
         assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_a_matcher_with_no_answer_is_unchecked(self, repo: Path):
+        (repo / "docs/how-to/no-head.md").write_text("# No front matter\n", encoding="utf-8")
+        (repo / "gates/baseline-match.sh").write_text("", encoding="utf-8")
+        result = _gate(repo)
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "gates/baseline-match.sh gave no answer" in result.stderr
 
     @pytest.mark.parametrize("args", [(), ("--strict",)], ids=["ratchet", "strict"])
     def test_a_failing_git_add_is_unchecked_and_says_why(
