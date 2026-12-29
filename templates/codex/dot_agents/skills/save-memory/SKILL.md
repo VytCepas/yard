@@ -10,6 +10,8 @@ Save this to project memory: $ARGUMENTS
 
 **First check the memory tier is enabled.** If `.agents/memory/` does not exist, this project declined the memory tier (`--memory none`) — do **not** create it. Tell the user memory is not enabled here and stop.
 
+What the user said that holds beyond one request is a row in `.agents/memory/user-rules.md`, not a file of its own: add it there, in their words, and stop.
+
 Otherwise, follow the memory convention in `.agents/memory/README.md`:
 
 1. Decide the memory type (user / feedback / project / reference)

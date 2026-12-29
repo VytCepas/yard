@@ -101,6 +101,9 @@ else
     name="$(basename "$file")"
     is_skipped "$name" && continue
 
+    # AGENTS.md names it, so an index from before it owes it no line.
+    [ "$name" = user-rules.md ] && continue
+
     # -F: the filename is a literal, not a regex (2026-07 review).
     if ! grep -Fq "$name" "$INDEX"; then
       error "$name: not listed in MEMORY.md index"

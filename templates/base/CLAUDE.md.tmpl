@@ -1,8 +1,9 @@
 # {{project_name}} — Claude Code entry point
 
 @AGENTS.md
-
-The import line must stay bare: Claude expands `@path` only, never a link, backticks or a fence.
+{{#if memory}}@.agents/memory/user-rules.md
+{{/if memory}}
+An import line must stay bare: Claude expands `@path` only, never a link, backticks or a fence.
 `AGENTS.md` is the source of truth; only the loading facts and compaction directives below live here.
 
 ## How Claude Code loads this project

@@ -89,7 +89,7 @@ def fresh_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 # What a small shop had before the gate: forms of its own, and two names that are none.
 _BEFORE = (
-    *(f"data/2026-{month:02}.tab" for month in range(7, 12)),
+    *(f"data/till_{month:02}.tab" for month in range(7, 12)),
     "data/shops.tab",
     *(f"shops/{shop}/Shop.toml" for shop in ("aldona", "beata")),
     *(f"docs/{page}.md" for page in ("delivery", "returns", "prices")),
@@ -322,6 +322,56 @@ class TestWhatIsNoFinding:
         (repo / "naming-words.tsv").write_text("id\tnote\npacklists\tours\n", encoding="utf-8")
         assert "packlists" not in _gate(repo).stdout
 
+    def test_a_name_that_begins_with_a_number_is_one_only_there_too(self, repo: Path):
+        # A month, a page of the web server, a tool's counter: not names that a project chooses.
+        _add(repo, "letters/2026-10/ona.txt", "report-2026-10.md", "404.html")
+        _add(
+            repo,
+            "migrations/0001_initial.py",
+            "backup/2026-11-20.tar.gz",
+            "days/2026-11-21/till.txt",
+        )
+        plain = _gate(repo)
+        assert plain.returncode == 0, plain.stdout + plain.stderr
+        (repo / "naming-words.tsv").write_text("id\tnote\n", encoding="utf-8")
+        red = _gate(repo).stdout
+        for rel in ("letters/2026-10", "404.html", "migrations/0001_initial.py"):
+            assert f"name.word\t{rel}" in red, rel
+        for rel in ("backup/2026-11-20.tar.gz", "days/2026-11-21"):
+            assert f"name.date\t{rel}" in red, rel
+
+    @pytest.mark.parametrize(
+        ("rel", "named"),
+        [
+            ("notes--2026-10.md", "notes--2026-10.md"),
+            ("2026-10-.md", "2026-10-.md"),
+            ("-404.html", "-404.html"),
+            (".-404.html", ".-404.html"),
+            ("a--b/2026-10.md", "a--b"),
+            ("till-2026-11-20.md", "till-2026-11-20.md"),
+            ("Utils2.py", "Utils2.py"),
+            ("2026-10/newFile_FINAL.py", "2026-10/newFile_FINAL.py"),
+        ],
+    )
+    def test_what_is_wrong_with_a_name_beside_its_number_stays_red(
+        self, repo: Path, rel: str, named: str
+    ):
+        _add(repo, rel)
+        red = _gate(repo)
+        assert red.returncode == 1, red.stdout + red.stderr
+        assert f"\t{named}\t" in red.stdout, red.stdout
+
+    def test_a_form_of_empty_words_holds_and_one_of_numbers_is_done(self, repo: Path):
+        # Both have the rule name.word: a baseline seeded while numbers were findings, and what is seeded today.
+        _add(repo, "data/2026-10.tab", "data/2026-11.tab", "old/a--b.txt", "old/c--d.txt")
+        with (repo / "gates/naming.baseline").open("a", encoding="utf-8") as fh:
+            fh.write("name.word\tdata/*.tab\nname.word\t404.html\nname.word\told/*.txt\n")
+        once = _gate(repo)
+        assert "0 new, 1 stale" in once.stdout, once.stdout
+        assert "name.word\tdata/*.tab" in once.stdout.partition("STALE")[2]
+        _add(repo, "new/e--f.txt")
+        assert "1 new, 1 stale" in _gate(repo).stdout
+
     def test_a_render_that_waits_to_be_merged(self, repo: Path):
         # An upgrade lays `README.md.new` beside README.md; merging it must not leave a stale row.
         _add(repo, "README.md.new", "README.md.new.1")
@@ -340,19 +390,19 @@ class TestFormsOfAProjectFromBefore:
     def test_the_baseline_holds_its_forms_and_the_names_that_are_none(self, old_repo: Path):
         rows = set(_rows(old_repo))
         assert {
-            "name.word\tdata/*.tab",
+            "name.separator\tdata/*.tab",
             "name.case\tshops/*/Shop.toml",
             "name.case\tdocs/OldPrices.md",
             "name.case\tdocs/OldHours.md",
         } <= rows
-        assert not [r for r in rows if "2026-" in r]
+        assert not [r for r in rows if "till_" in r]
         green = _gate(old_repo)
         assert green.returncode == 0, green.stdout + green.stderr
 
     def test_the_next_one_of_a_form_passes_and_a_new_form_is_red_with_its_reason(
         self, old_repo: Path
     ):
-        _add(old_repo, "data/2026-12.tab", "shops/gintele/Shop.toml", "docs/telephone.md")
+        _add(old_repo, "data/till_12.tab", "shops/gintele/Shop.toml", "docs/telephone.md")
         passes = _gate(old_repo)
         assert passes.returncode == 0, passes.stdout + passes.stderr
         bad = ("docs/NewPrices.md", "data/New.tab", "shops/gintele/Hours.toml", "Utils2.py")
@@ -364,14 +414,14 @@ class TestFormsOfAProjectFromBefore:
             (old_repo / name).unlink()
 
     def test_a_form_is_stale_when_the_last_file_of_it_is_gone(self, old_repo: Path):
-        months = sorted((old_repo / "data").glob("2026-*.tab"))
+        months = sorted((old_repo / "data").glob("till_*.tab"))
         for month in months[:-1]:
             month.unlink()
         assert _gate(old_repo).returncode == 0
         months[-1].unlink()
         stale = _gate(old_repo)
         assert stale.returncode == 1
-        assert "  name.word\tdata/*.tab" in stale.stdout.partition("STALE")[2]
+        assert "  name.separator\tdata/*.tab" in stale.stdout.partition("STALE")[2]
 
     def test_a_row_follows_its_file_to_another_folder_once(self, old_repo: Path):
         (old_repo / "archive").mkdir()

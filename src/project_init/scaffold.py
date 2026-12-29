@@ -192,10 +192,16 @@ _GOVERNANCE_USER_FILES = frozenset(
     }
 )
 # Seed-once, owner-owned (harbor#967, #1154): each ratchet gate's baseline (naming, toolchain, doc) is written
-# when absent, then seeded from the repo's own findings and only ever shrunk by hand.
+# when absent, then seeded from the repo's own findings and only ever shrunk by hand. So is the table of what the
+# user said: AGENTS.md names it, so a project with older notes is offered it too (harbor#1972).
 # A re-scaffold and an upgrade never compare it to the pristine render.
 SEED_ONCE_FILES = frozenset(
-    {"gates/naming.baseline", "gates/toolchain.baseline", "gates/doc.baseline"}
+    {
+        "gates/naming.baseline",
+        "gates/toolchain.baseline",
+        "gates/doc.baseline",
+        ".agents/memory/user-rules.md",
+    }
 )
 # The owner-edited record file. On a re-scaffold it is preserved (not re-rendered)
 # once it carries the scaffold record, so hand-edits — preserve list, project_key,

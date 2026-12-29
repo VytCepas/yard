@@ -8,6 +8,7 @@ Canonical instructions for **all** coding agents.
 
 - [`.agents/project-init.md`](.agents/project-init.md) — workflow, conventions, task tracking
 {{#if memory}}- [`.agents/memory/MEMORY.md`](.agents/memory/MEMORY.md) — memory index (read first for context)
+- `.agents/memory/user-rules.md` — what the user said that holds beyond one request: follow every row, and **add a row before the work it came with**
 {{/if memory}}- [`.agents/docs/`](.agents/docs/) — development guides (decisions: [`docs/decisions/`](docs/decisions/))
 {{#if has_code_map}}- `.agents/docs/code-map.md` — what each module does; **read before grepping**{{#if has_just}} (`just code-map` refreshes it){{/if has_just}}
 {{/if has_code_map}}{{#if code_map_makeable}}- `just code-map` — generates a module map into `.agents/docs/`; read it before grepping

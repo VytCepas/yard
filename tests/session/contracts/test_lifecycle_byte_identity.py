@@ -289,6 +289,11 @@ hash was re-pinned, in the no_plugin combos.
 Exception (#1185): the drift gate adds `.agents/scripts/drift-check.py` and one line about it
 in that folder's README. Only those two keys were re-pinned, in all four fixtures, by a re-pin
 that refused to write if any other key had drifted.
+
+Exception (harbor#1972): the two blank note pages `user-role.md` and `feedback-conventions.md` gave
+way to one table, `user-rules.md`; the notes' index, the memory guide and, in the no-plugin combos,
+the save-memory skill name it. Those keys were dropped, added or re-pinned, in all four fixtures, by
+a re-pin that refused to write if any other key had drifted.
 """
 
 from __future__ import annotations
