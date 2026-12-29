@@ -154,7 +154,8 @@ class TestOldRecordUpgrade:
 class TestPreservedPathExclusion:
     """memory/vault are preserved dirs: excluded from the manifest and never
     surface as upgrade additions/consent prompts (#466 corrects an earlier plan
-    that wrongly routed them through _classify_addition)."""
+    that wrongly routed them through _classify_addition), but for the one table that
+    AGENTS.md names (harbor#1972, tests/deploy/integration/test_upgrade_edges.py)."""
 
     def test_memory_vault_absent_from_manifest_and_drift(self, tmp_path: Path, capsys):
         from project_init.upgrade import read_scaffold_record

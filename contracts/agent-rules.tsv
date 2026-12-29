@@ -5,6 +5,7 @@ id	anchor	mode	mechanism	note
 intro	Canonical instructions for	none	-	pointer, not a rule
 start-project-doc	.agents/project-init.md	none	-	pointer, not a rule
 start-memory	.agents/memory/MEMORY.md	none	-	reading order; nothing can observe a read
+start-user-rules	add a row before the work it came with	none	-	what the user meant for good is not observable; Claude Code loads the table by the import in CLAUDE.md
 start-docs-dir	.agents/docs/`](.agents/docs/)	none	-	pointer, not a rule
 start-code-map	what each module does	none	-	reading order; CI only checks the map is current (Python)
 start-code-map-make	generates a module map	none	-	reading order; nothing can observe a read
