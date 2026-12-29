@@ -2145,11 +2145,13 @@ def compute_drift(  # noqa: C901, PLR0913 — one branch per drift outcome
         recorded_paths = (set(manifest) | set(base)) - set(_pending_moves(target).values())
 
     for rel in sorted(rendered):
-        if rel == _CONFIG_REL or _is_preserved(rel, preserve_globs):
+        if rel == _CONFIG_REL or _matches_preserve_glob(rel, preserve_globs):
             continue
         dest = target / rel
-        if rel.as_posix() in SEED_ONCE_FILES and dest.exists():
-            continue  # seeded once, then the owner's (never drift against the pristine render)
+        # Seeded once, then the owner's (never drift against the pristine render); in memory/, only such a file is offered.
+        seeded = rel.as_posix() in SEED_ONCE_FILES
+        if dest.exists() if seeded else _is_preserved(rel, preserve_globs):
+            continue
         new_bytes = (staging / rel).read_bytes()
         if not dest.exists():
             gone = rel.as_posix() in recorded_paths and not {"deleted", rel.as_posix()} & (
@@ -2867,6 +2869,11 @@ _ADDITION_GROUP_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     ((".agents", "hooks"), "claude-hooks", "Claude Code hooks"),
     ((".agents", "agents"), "claude-agents", "Claude Code agent specs"),
     ((".agents", "docs"), "claude-docs", "In-repo docs (.agents/docs)"),
+    (
+        (".agents", "memory"),
+        "user-rules",
+        "The table of what the user said that still holds, read in every session",
+    ),
     ((".agents",), "claude-core", "Claude Code core config"),
     ((".codex",), "codex-agent", "Codex agent wiring"),
     # (a second (".agents",) rule — "agents-dir" — was unreachable behind

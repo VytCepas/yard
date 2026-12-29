@@ -7,6 +7,7 @@ Two complementary memory systems work together in this project.
 Small, structured facts that agents read at the start of each session.
 
 - **Index:** `memory/MEMORY.md` — one line per memory file, loaded every session
+- **What the user said that still holds:** `memory/user-rules.md` — one row each, added before the work it came with, loaded every session
 - **Files:** `memory/<topic>.md` with frontmatter (`name`, `description`, `type`)
 - **Types:** `user`, `feedback`, `project`, `reference`
 - **When to write:** Learning something reusable that would save time next session

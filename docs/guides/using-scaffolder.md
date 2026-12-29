@@ -114,7 +114,7 @@ your-project/
     │   ├── MEMORY.md            # Grep-able memory index
     │   ├── SCHEMA.md            # Memory type definitions
     │   ├── project-context.md   # Starter: project goals
-    │   └── user-role.md         # Starter: team preferences
+    │   └── user-rules.md        # What you said that still holds; read in every session
     ├── vault/                   # Obsidian vault — open this dir as vault root
     │   ├── log.md               # Operational log (auto-appended by hooks)
     │   ├── decisions/           # Architecture Decision Records

@@ -258,3 +258,45 @@ class TestLegacyUnmanagedContentIsCarried:
         after = sorted(p.relative_to(target).as_posix() for p in (target / ".claude").rglob("*"))
         assert after == before, "a gated run moved the user's files out of .claude/"
         assert not (target / ".agents").exists(), "a gated run migrated the tree anyway"
+
+
+class TestTheTableOfWhatTheUserSaid:
+    """AGENTS.md names `.agents/memory/user-rules.md`, so a project with older notes is offered it (harbor#1972)."""
+
+    TABLE = Path(".agents/memory/user-rules.md")
+
+    def _with_older_notes(self, tmp_path: Path) -> Path:
+        target = tmp_path / "proj"
+        _scaffold(target)
+        (target / self.TABLE).unlink()
+        (target / ".agents/memory/user-role.md").write_text("- [x](y.md) our own words\n")
+        return target
+
+    def test_it_is_offered_by_its_own_name_and_comes_only_when_accepted(
+        self, tmp_path: Path, capsys
+    ):
+        target = self._with_older_notes(tmp_path)
+        run_upgrade(target, apply=True)
+        assert not (target / self.TABLE).exists()
+        assert "user-rules" in capsys.readouterr().out
+        assert run_upgrade(target, apply=True, accept_new=["user-rules"]) == 0
+        assert "| they said | since | holds for |" in (target / self.TABLE).read_text()
+        assert (target / ".agents/memory/user-role.md").read_text() == "- [x](y.md) our own words\n"
+
+    def test_declined_it_stays_away(self, tmp_path: Path):
+        target = self._with_older_notes(tmp_path)
+        assert run_upgrade(target, apply=True, decline_new=["user-rules"]) == 0
+        assert run_upgrade(target, apply=True) == 0
+        assert not (target / self.TABLE).exists()
+
+    def test_its_rows_are_the_projects_own(self, tmp_path: Path):
+        target = tmp_path / "proj"
+        _scaffold(target)
+        row = '| "never on a friday" | 2026-12-29 | whatever starts by itself |\n'
+        with (target / self.TABLE).open("a", encoding="utf-8") as fh:
+            fh.write(row)
+        before = (target / self.TABLE).read_bytes()
+        assert run_upgrade(target, apply=True, accept_new=["all"]) == 0
+        _scaffold(target)
+        assert (target / self.TABLE).read_bytes() == before
+        assert not (target / ".agents/memory/user-rules.md.new").exists()

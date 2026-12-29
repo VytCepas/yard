@@ -24,8 +24,12 @@
 # the registry. Rules that judge the registry itself are dropped: the standard's owner judges those.
 # Dropped too, in the tree and in the baseline, for their lists are the standard's own:
 #   test-path          its families: an ordinary `tests/test_app.py` would be a finding. NAMING_TEST_PATH=1 keeps it.
-#   extension          its file endings: every `src/parser.rs` would be one. A repo with a naming-words.tsv, its own words,
-#   word-unregistered  keeps both. Its words: `parcels.py` would be one.
+# and, unless the repo has a naming-words.tsv, words of its own:
+#   extension          its file endings: every `src/parser.rs` would be one.
+#   word-unregistered  its words: `parcels.py` would be one.
+#   word               a word that begins with a digit: `letters/2026-10`, `404.html`, `0001_initial.py`. A separator with
+#                      no word beside it (`a--b.md`) stays a finding everywhere.
+#   date               a name that is a date and no more: `backup/2026-11-20.tar.gz`. `till-2026-11-20.md` stays one.
 # A `<file>.new` beside its `<file>` is never judged: a scaffold or an upgrade laid it there to be merged.
 #
 # WHAT IS JUDGED is the working tree as git would commit it (tracked plus untracked-not-ignored),
@@ -108,12 +112,16 @@ fi
 
 SKIP='^name[.](registry-|exemption-|alias-expired|control-|surface-'
 [ "${NAMING_TEST_PATH:-0}" = 1 ] || SKIP="$SKIP|test-path\$"
-[ -f naming-words.tsv ] || SKIP="$SKIP|extension\$|word-unregistered\$"
+NUMBERS=0
+[ -f naming-words.tsv ] || { SKIP="$SKIP|extension\$|word-unregistered\$"; NUMBERS=1; }
 # judged ROWS OUT: the `rule TAB subject` rows this gate judges: no rule that it drops, no `<file>.new` beside its file.
+# A baseline row with a `*` does not show whether it holds a number or an empty word, so it stays in force.
 judged() {
-  awk -F'\t' -v skip="$SKIP)" '
+  awk -F'\t' -v skip="$SKIP)" -v numbers="$NUMBERS" '
     part == 1 { there[$0] = 1; next }
-    { file = $2 }
+    { file = $2; leaf = $2; sub(/.*\//, "", leaf) }
+    numbers && $2 !~ /[*]/ && $1 == "name.word" && leaf !~ /^[.]?[-_]|[-_][-_]|[-_]([.]|$)/ { next }
+    numbers && $2 !~ /[*]/ && $1 == "name.date" && leaf ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]([.]|$)/ { next }
     $1 !~ skip && !(sub(/[.]new([.][0-9]+)?$/, "", file) && (file in there))' part=1 "$T/paths" part=2 "$1" > "$T/judged" ||
     unchecked "the findings cannot be read"
   LC_ALL=C sort -u "$T/judged" > "$2"

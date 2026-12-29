@@ -161,9 +161,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md
@@ -210,9 +209,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md
@@ -304,9 +302,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md
@@ -370,9 +367,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md
@@ -480,9 +476,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/graphify.md
@@ -549,9 +544,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/graphify.md
@@ -672,9 +666,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md
@@ -752,9 +745,8 @@ This gallery shows what each preset actually scaffolds into your project directo
 ./.agents/memory/MEMORY.md
 ./.agents/memory/README.md
 ./.agents/memory/SCHEMA.md
-./.agents/memory/feedback-conventions.md
 ./.agents/memory/project-context.md
-./.agents/memory/user-role.md
+./.agents/memory/user-rules.md
 ./.agents/project-init.md
 ./.agents/rules/go.md
 ./.agents/rules/hooks.md

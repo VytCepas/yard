@@ -144,15 +144,15 @@ class TestMemorySizeCap:
         assert result.returncode == 0, result.stderr
 
     def test_oversized_memory_file_errors(self):
-        fact = self.target / ".agents" / "memory" / "user-role.md"
+        fact = self.target / ".agents" / "memory" / "user-rules.md"
         fact.write_text(fact.read_text() + "detail line\n" * 120)
         result = self._run()
         assert result.returncode == 1
-        assert "user-role.md" in result.stderr
+        assert "user-rules.md" in result.stderr
         assert "cap" in result.stderr
 
     def test_cap_is_env_overridable(self):
-        fact = self.target / ".agents" / "memory" / "user-role.md"
+        fact = self.target / ".agents" / "memory" / "user-rules.md"
         fact.write_text(fact.read_text() + "detail line\n" * 120)
         result = self._run({"LINT_MEMORY_MAX_LINES": "10000"})
         assert result.returncode == 0, result.stderr

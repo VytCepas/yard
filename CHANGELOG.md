@@ -12,6 +12,8 @@ Each entry is generated from the GitHub release notes of its tag.
 
 - *(PI-1185)* `gates/drift-check.sh`, part of `just lint`: a shared file that a project edited or deleted is red, unless `drift.accepted` in `.agents/config.yaml` lists it with a reason
 - After `upgrade`: run `sh gates/drift-check.sh`; restore each file it names with `--restore <path>`, or add the row `--rows` prints
+- `.agents/memory/user-rules.md`: one table of what the user said that holds beyond one request, a row before the work it came with. `CLAUDE.md` imports it and `AGENTS.md` names it, so every session has it. A new project has it in place of the blank pages `user-role.md` and `feedback-conventions.md`; an existing one keeps those
+- After `upgrade`: accept the table (`--accept-new user-rules`), and move into it what your notes hold of that kind. Who declines it takes its line out of `AGENTS.md` and `CLAUDE.md`
 
 ### Bug Fixes
 
@@ -24,6 +26,7 @@ Each entry is generated from the GitHub release notes of its tag.
 - An ordinary first test, such as `tests/test_app.py`, passes the naming gate of a project; the rule for test folders holds only where a repository keeps that layout
 - The naming and docs gates take a project's own forms: at adoption `gates/naming.baseline` and `gates/doc.baseline` hold `data/*.tab` or `docs/*.md` where the files there share a finding, so next month's file or one more page passes; a form that is new to its folder stays red. A row follows its file to another folder
 - The naming gate no longer refuses every new file of a Rust project (`src/parser.rs`), nor an ordinary word such as `parcels.py`: it holds a project to its own lists of file endings and words only where it has a `naming-words.tsv`. It leaves out a `<file>.new` that waits to be merged
+- A name may begin with a number or be a date (`letters/2026-10`, `404.html`, `migrations/0001_initial.py`, `backup/2026-11-20.tar.gz`), except in a project with a `naming-words.tsv`; a doubled or loose separator stays a finding everywhere
 - A refused name or page comes with the reason, and with the row for a name that is not yours to choose
 - `.agents/.gitignore`: what a session leaves in `.agents/` is ignored also in a project that kept its own `.gitignore`
 - After `upgrade`: accept `gates/baseline-match.sh` (`--accept-new naming-gate`), which both gates need. A baseline that has rows already keeps them; to get the forms, empty it, run `--seed`, and give the change its `# baseline-growth-ok:` line

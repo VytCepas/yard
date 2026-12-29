@@ -21,11 +21,21 @@ class TestMemoryStarterFiles:
     def test_project_context_exists(self):
         assert (self.target / ".agents" / "memory" / "project-context.md").is_file()
 
-    def test_user_role_exists(self):
-        assert (self.target / ".agents" / "memory" / "user-role.md").is_file()
+    def test_user_rules_is_an_empty_table_with_its_rule_above_it(self):
+        text = (self.target / ".agents" / "memory" / "user-rules.md").read_text()
+        head, _, table = text.partition("| they said | since | holds for |\n")
+        assert table == "|---|---|---|\n", (
+            "a new project has no row yet, and an example would be read as one"
+        )
+        assert "Add the row before the work it came with" in head
 
-    def test_feedback_conventions_exists(self):
-        assert (self.target / ".agents" / "memory" / "feedback-conventions.md").is_file()
+    def test_every_session_is_given_the_table(self):
+        # Claude Code expands a bare `@path` line; every other agent reads AGENTS.md.
+        assert (
+            "@.agents/memory/user-rules.md" in (self.target / "CLAUDE.md").read_text().splitlines()
+        )
+        for page in ("AGENTS.md", ".agents/project-init.md"):
+            assert "memory/user-rules.md" in (self.target / page).read_text(), page
 
     def test_schema_exists(self):
         assert (self.target / ".agents" / "memory" / "schema.md").is_file()
@@ -37,7 +47,7 @@ class TestMemoryStarterFiles:
 
     def test_starter_files_have_valid_frontmatter(self):
         fm_re = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
-        for name in ("project-context.md", "user-role.md", "feedback-conventions.md"):
+        for name in ("project-context.md", "user-rules.md"):
             content = (self.target / ".agents" / "memory" / name).read_text()
             match = fm_re.match(content)
             assert match, f"{name}: no YAML frontmatter"
@@ -48,7 +58,7 @@ class TestMemoryStarterFiles:
     def test_starter_types_are_valid(self):
         fm_re = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
         valid_types = {"user", "feedback", "project", "reference"}
-        for name in ("project-context.md", "user-role.md", "feedback-conventions.md"):
+        for name in ("project-context.md", "user-rules.md"):
             content = (self.target / ".agents" / "memory" / name).read_text()
             match = fm_re.match(content)
             type_line = [line for line in match.group(1).splitlines() if line.startswith("type:")]
@@ -59,8 +69,7 @@ class TestMemoryStarterFiles:
     def test_memory_index_references_all_starters(self):
         content = (self.target / ".agents" / "memory" / "MEMORY.md").read_text()
         assert "project-context.md" in content
-        assert "user-role.md" in content
-        assert "feedback-conventions.md" in content
+        assert "user-rules.md" in content
 
     def test_project_context_renders_project_name(self):
         content = (self.target / ".agents" / "memory" / "project-context.md").read_text()
@@ -206,8 +215,8 @@ class TestLintMemoryScript:
         subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
         # Remove a file from the index but keep the file
         index = self.target / ".agents" / "memory" / "MEMORY.md"
-        content = index.read_text()
-        index.write_text(content.replace("- [User role](user-role.md)", "").strip() + "\n")
+        rows = index.read_text().splitlines(keepends=True)
+        index.write_text("".join(r for r in rows if "(project-context.md)" not in r))
 
         script = self.target / ".agents" / "scripts" / "lint-memory.sh"
         result = subprocess.run(
@@ -217,12 +226,21 @@ class TestLintMemoryScript:
             text=True,
         )
         assert result.returncode == 1
-        assert "user-role.md" in result.stderr
+        assert "project-context.md: not listed" in result.stderr
+
+    def test_an_index_from_before_the_table_owes_it_no_line(self):
+        subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
+        index = self.target / ".agents" / "memory" / "MEMORY.md"
+        rows = index.read_text().splitlines(keepends=True)
+        index.write_text("".join(r for r in rows if "(user-rules.md)" not in r))
+        lint = ["bash", str(self.target / ".agents" / "scripts" / "lint-memory.sh")]
+        result = subprocess.run(lint, cwd=str(self.target), capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
 
     def test_lint_fails_on_stale_index_reference(self):
         subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
         # Delete a memory file but leave its index entry
-        (self.target / ".agents" / "memory" / "user-role.md").unlink()
+        (self.target / ".agents" / "memory" / "project-context.md").unlink()
 
         script = self.target / ".agents" / "scripts" / "lint-memory.sh"
         result = subprocess.run(
@@ -232,7 +250,7 @@ class TestLintMemoryScript:
             text=True,
         )
         assert result.returncode == 1
-        assert "user-role.md" in result.stderr
+        assert "project-context.md" in result.stderr
 
     def test_orphan_check_matches_wikilinks_exactly(self):
         """The orphan-note report must match note names to wikilink targets as
