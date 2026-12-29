@@ -1,7 +1,7 @@
 """Seed the scaffolded naming gate's ratchet baseline (naming standard, 1.2.3).
 
 The gate itself is ``gates/naming-check.sh`` in the scaffolded repo; it judges names
-with the vendored harbor package and fails on anything not in ``gates/naming.baseline``.
+with the vendored harbor package and fails on anything ``gates/naming.baseline`` does not cover.
 This module only runs its ``--seed`` mode once, at adoption, so the gate is green on
 day one: a fresh scaffold baselines the template's own findings, an upgrade baselines
 the repo's current ones. It carries no naming rule.
@@ -10,6 +10,7 @@ the repo's current ones. It carries no naming rule.
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -40,8 +41,14 @@ def _last_line(proc: subprocess.CompletedProcess[str]) -> str:
     return lines[-1] if lines else ""
 
 
-def seed_baseline(target: Path, script: Path = SCRIPT_REL) -> tuple[bool, str]:
+def seed_baseline(
+    target: Path, script: Path = SCRIPT_REL, laid: Iterable[Path] = ()
+) -> tuple[bool, str]:
     """Run ``sh <script> --seed`` (the naming gate by default) in *target*; return ``(ok, message)``.
+
+    *laid* are the files the scaffold wrote: a baseline covers new files of a form that the
+    project had before, and what the scaffold wrote itself is no such form. A gate whose baseline
+    has no forms (toolchain) takes no notice of the list.
 
     The script judges the tree through git, with a throwaway git dir when *target*
     is not a repository yet (a fresh scaffold), and refuses to overwrite a baseline
@@ -50,14 +57,20 @@ def seed_baseline(target: Path, script: Path = SCRIPT_REL) -> tuple[bool, str]:
     if not (target / script).is_file():
         return False, f"no {script} to seed with"
     try:
-        proc = _run(["sh", script.as_posix(), "--seed"], target)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt") as own:
+            own.writelines(f"{path.as_posix()}\n" for path in laid)
+            own.flush()
+            proc = _run(["sh", script.as_posix(), "--seed", own.name], target)
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
     return proc.returncode == 0, _last_line(proc)
 
 
 def _gate_sections(out: str) -> dict[str, list[str]]:
-    """Split the gate's report into its ``NEW`` and ``STALE`` ``rule TAB subject`` lines."""
+    """Split the gate's report into its ``NEW`` and ``STALE`` ``rule TAB subject`` lines.
+
+    A ``NEW`` line carries the judge's reason as a third column, which is no part of a baseline.
+    """
     sections: dict[str, list[str]] = {"NEW": [], "STALE": []}
     current: list[str] | None = None
     for line in out.splitlines():
@@ -65,7 +78,7 @@ def _gate_sections(out: str) -> dict[str, list[str]]:
         if head in sections:
             current = sections[head]
         elif line.startswith("  ") and current is not None:
-            current.append(line.strip())
+            current.append("\t".join(line.strip().split("\t")[:2]))
         else:
             current = None
     return sections

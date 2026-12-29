@@ -516,6 +516,8 @@ _ADDED_SINCE_BASELINE = {
 _ADDED_SINCE_BASELINE |= naming_gate_paths()
 # The repo-root exemptions file carries the sibling baselines' rows (yard#1154).
 _ADDED_SINCE_BASELINE |= {"naming-exemptions.tsv"}
+# `.agents/` ignores what a session leaves in it, also where the project kept its own .gitignore.
+_ADDED_SINCE_BASELINE |= {".agents/.gitignore"}
 # The code-map generator gained the generated-by header and a --check mode (harbor#1434): a deliberate content edit.
 _ADDED_SINCE_BASELINE |= {".agents/scripts/generate-code-map.py"}
 # The docs index pages gained front matter (kind, owner, status; harbor#1435): a deliberate content edit.

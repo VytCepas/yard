@@ -1,0 +1,13 @@
+# What a session leaves in this folder on one machine. The project's own .gitignore holds the same lines where the
+# scaffold wrote it; a project that had one before the scaffold came is covered from here.
+.session_setup_stamp
+scheduled_tasks.lock
+settings.local.json
+{{#if memory}}memory/.cache/
+{{/if memory}}logs/
+.local/
+tmp/
+{{#if obsidian}}vault/.obsidian/workspace*
+vault/.obsidian/cache
+vault/.trash/
+{{/if obsidian}}

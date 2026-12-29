@@ -347,7 +347,7 @@ function seg_check(subj, seg, isleaf, ctx, path, fmode,   s, n, P, i, stem, py, 
   stem = P[1]
   py = (isleaf && n == 2 && P[2] == "py" && fmode != "100755" && path !~ /^bin\//)
   if (py) { if (stem ~ /[^a-z0-9_]/) emit("name.separator", subj, "an importable Python module is snake case: " q(seg) " (D-41)") }
-  else if (stem ~ /[^a-z0-9-]/) emit("name.separator", subj, "a character other than a-z, 0-9 and - in " q(seg) " (§6.2)")
+  else if (stem ~ /[^a-z0-9-]/ && !(stem ~ /^[a-z0-9_]+$/ && (path in PKG))) emit("name.separator", subj, "a character other than a-z, 0-9 and - in " q(seg) " (§6.2)")
   for (i = 2; i <= n; i++)
     if (!(("extension" SUBSEP P[i]) in IS)) { emit("name.extension", subj, q(P[i]) " in " q(seg) " is not a registered extension (§6.3)"); break }
   gsub(/^_+|_+$/, "", stem); gsub(/_+/, "_", stem)
@@ -739,6 +739,8 @@ function leafctx(S, n,   leaf) {
 }
 function file_rec(path, fmode,   n, S, i, acc) {
   n = split(path, S, "/")
+  acc = path
+  if (sub(/\/__init__\.py$/, "", acc)) PKG[acc] = 1   # a package at its birth
   acc = ""
   for (i = 1; i <= n; i++) {
     acc = (i == 1) ? S[i] : acc "/" S[i]
@@ -800,6 +802,8 @@ BEGIN {
   split("tool-required world-name legacy", L, " "); for (i in L) EKIND[L[i]] = 1
   split("family verb domain system", OGRAM, " ")   # the classes a name slot parses (slotclass); a repo family takes none of them
   TODAYN = jdn(today)
+  while ((getline l < packages) > 0) PKG[l] = 1   # the folders that Python imports: named as a module is, in snake case (D-41)
+  close(packages)
   if (exbase != "") {
     while ((getline l < exbase) > 0) {
       if (l ~ /^#/ || l == "") continue
@@ -1107,6 +1111,11 @@ END {
 }
 '
 
+packages() { # -> every folder that holds an __init__.py, in git or about to be
+  { if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then git -C "$ROOT" -c core.quotePath=false ls-files -co --exclude-standard -- '*__init__.py'
+    else ( cd "$ROOT" && find . -type f -name __init__.py ! -path './.git/*' ! -path './build/*' | sed 's#^\./##' ); fi; } | sed -n 's#/__init__\.py$##p'
+}
+
 judge() { # <mode> <records> [nolegacy] -> the judge's output
   _jm="$1"; _jr="$2"; _jn="${3:-0}"
   _ex="$EXBASE"
@@ -1116,10 +1125,11 @@ judge() { # <mode> <records> [nolegacy] -> the judge's output
       git -C "$ROOT" show "$_mb:$REL_REG/exemptions.tsv" > "$T/exbase.tsv" 2>/dev/null && _ex="$T/exbase.tsv"
     fi
   fi
+  [ -f "$T/packages" ] || packages > "$T/packages"
   # One argument per registry file, so a registry under a path with a space (a member's "Program Files") is read whole (harbor#978).
   set --; for _f in $FILES; do set -- "$@" "$(reg_file "$_f")"; done
   # shellcheck disable=SC2086 # pack term files sit under the config dir, none with spaces by construction
-  awk -v mode="$_jm" -v surface="$SURFACE" -v today="$TODAY" -v exbase="$_ex" -v recfile="$_jr" -v root="$ROOT" \
+  awk -v mode="$_jm" -v surface="$SURFACE" -v today="$TODAY" -v exbase="$_ex" -v recfile="$_jr" -v root="$ROOT" -v packages="$T/packages" \
       -v nolegacy="$_jn" -v files="$FILES" -v unlisted="$UNLISTED" -v priv="$PRIV" -v packt="$PACKT" \
       -v ovw="$OVW" -v ovf="$OVF" -v ovhome="$OVHOME" -v foreign="$FOREIGN" \
       "$JUDGE" "$@" ${PRIV:+"$PRIV"} $PACKT ${OVW:+"$OVW"} ${OVF:+"$OVF"} "$_jr"

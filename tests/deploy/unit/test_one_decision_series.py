@@ -109,6 +109,8 @@ def _gated(root: Path) -> None:
         for rel in (f"gates/{gate}-check.sh", f"gates/{gate}.baseline"):
             (root / rel).parent.mkdir(exist_ok=True)
             (root / rel).write_bytes((_TEMPLATES / "base" / rel).read_bytes())
+    matcher = "gates/baseline-match.sh"
+    (root / matcher).write_bytes((_TEMPLATES / "base" / matcher).read_bytes())
     (root / "vendor").mkdir()
     (root / "vendor/naming").symlink_to(_TEMPLATES / "base/vendor/naming")
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)

@@ -22,6 +22,11 @@ Each entry is generated from the GitHub release notes of its tag.
 - What the production guard refuses over form or content names a way that passes
 - The production guard no longer takes the system's `/etc/ssl/cert.pem`, or the certificate that `openssl x509` shows, for a secret file
 - An ordinary first test, such as `tests/test_app.py`, passes the naming gate of a project; the rule for test folders holds only where a repository keeps that layout
+- The naming and docs gates take a project's own forms: at adoption `gates/naming.baseline` and `gates/doc.baseline` hold `data/*.tab` or `docs/*.md` where the files there share a finding, so next month's file or one more page passes; a form that is new to its folder stays red. A row follows its file to another folder
+- The naming gate no longer refuses every new file of a Rust project (`src/parser.rs`), nor an ordinary word such as `parcels.py`: it holds a project to its own lists of file endings and words only where it has a `naming-words.tsv`. It leaves out a `<file>.new` that waits to be merged
+- A refused name or page comes with the reason, and with the row for a name that is not yours to choose
+- `.agents/.gitignore`: what a session leaves in `.agents/` is ignored also in a project that kept its own `.gitignore`
+- After `upgrade`: accept `gates/baseline-match.sh` (`--accept-new naming-gate`), which both gates need. A baseline that has rows already keeps them; to get the forms, empty it, run `--seed`, and give the change its `# baseline-growth-ok:` line
 - Lint-on-edit also speaks after an edit made through the shell (redirect, heredoc, `tee`, `sed -i`, Python writing a literal path), not only after the file tools
 - *(PI-1212)* The drift gate refuses a shared file with unresolved merge markers, even one with a row, and `upgrade` names each `.new` file that holds them
 - *(PI-1212)* zizmor fails on a workflow it cannot parse, in `just lint` and in CI; before, it skipped the file and passed

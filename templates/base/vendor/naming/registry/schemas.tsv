@@ -106,6 +106,7 @@ contracts/seams.tsv	row	id kind producer consumer copy_path pin schema freshness
 contracts/session-waiting.tsv	none	id regex positive negative	id		session	hooks/session-state/session-state.sh	a pattern that says the session waits on the operator
 contracts/shims.tsv	row	name root rel	name	root>contracts/roots.tsv:var	deploy	bin/deploy-shim-install.sh	a PATH shim and the root it resolves against
 contracts/agent-tools.tsv	row	kind name situation use_when invocation fallback	kind+name		skill	bin/skill-catalog.sh	the use-when and exact invocation of every agent-facing harbor verb and bin tool
+contracts/taught-commands.tsv	row	taught use guard example	taught		skill	tests/context/taught/taught.test.sh	every command a loaded text teaches, and what the guards say to it (harbor#1936)
 contracts/skill-book-router.tsv	row	skill situation fallback	skill		skill	bin/skill-catalog.sh	the situation each skill answers
 contracts/eval-route.tsv	row	id route prompt outward	id		eval	bin/eval-quality.sh	the task prompt, per index row, a headless session is given to measure whether it takes the row's route
 contracts/streams.tsv	row	id path writer needle shape retention sensitivity on_fail target_on_fail lane	id		audit	bin/audit-stream-lib.sh	every log stream, its writer and its retention
