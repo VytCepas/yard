@@ -7,8 +7,10 @@ instruction file stays lean (PI-657, epic #641).
 ## `prod_guard` — destructive infra/DB commands
 
 Destructive infra/DB commands are flagged by the `prod_guard` hook: it **asks
-interactively** in normal sessions and **hard-blocks in fully autonomous
-mode**. Escape hatch: `safety.allow` in `.agents/config.yaml`.
+interactively** in normal sessions and **hard-blocks in auto mode and fully
+autonomous mode**, where a question would hold the session until somebody
+comes; the refusal names a way that passes. Escape hatch: `safety.allow` in
+`.agents/config.yaml`.
 
 On the non-Claude surfaces (Codex/Cursor/Antigravity) the same guard fires via
 the shared adapter (`.agents/hooks/admission_agent_adapter.py`) and hard-blocks

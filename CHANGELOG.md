@@ -23,6 +23,8 @@ Each entry is generated from the GitHub release notes of its tag.
 - The production guard asks before a recursive or forced delete of a wildcard in the shared temp folder, and names the way: a folder of your own from `mktemp -d`
 - What the production guard refuses over form or content names a way that passes
 - The production guard no longer takes the system's `/etc/ssl/cert.pem`, or the certificate that `openssl x509` shows, for a secret file
+- In auto mode the production guard refuses at once and names a way that passes; its question held the session until somebody came
+- The production guard no longer takes a file that `--exclude` leaves out, or a field name in a `jq` program, for a secret file that is read
 - An ordinary first test, such as `tests/test_app.py`, passes the naming gate of a project; the rule for test folders holds only where a repository keeps that layout
 - The naming and docs gates take a project's own forms: at adoption `gates/naming.baseline` and `gates/doc.baseline` hold `data/*.tab` or `docs/*.md` where the files there share a finding, so next month's file or one more page passes; a form that is new to its folder stays red. A row follows its file to another folder
 - The naming gate no longer refuses every new file of a Rust project (`src/parser.rs`), nor an ordinary word such as `parcels.py`: it holds a project to its own lists of file endings and words only where it has a `naming-words.tsv`. It leaves out a `<file>.new` that waits to be merged

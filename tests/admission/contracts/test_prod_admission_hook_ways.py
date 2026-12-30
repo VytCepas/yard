@@ -35,6 +35,11 @@ SILENT = {
     "authorities, exported": "export SSL_CERT_FILE=/private/etc/ssl/cert.pem; make",
     "authorities, as an option": "curl --cacert /etc/ssl/cert.pem https://example.com",
     "certificate shown": "openssl x509 -in certs/server.pem -noout -dates",
+    "left out of a copy": "git archive HEAD | tar -x -C out --exclude '.env*'",
+    "left out, one word": "tar -cf a.tar --exclude=.env --exclude='*.pem' src",
+    "left out of a search": "grep -rn needle --exclude='.env*' --exclude-dir=secrets/live .",
+    "left out of a sync": "rsync -a src/ --exclude .env --exclude server.key dst/",
+    "field of a JSON file": "jq -r '.hooks | to_entries[] | .key as $e | .value' settings.json",
 }
 
 ASKS = (
@@ -53,6 +58,23 @@ ASKS = (
     "./openssl x509 -in server.key",
     'openssl x509 -in "$(head -$((1+1)) server.key)"',
     "openssl x509 -in `cat server.key`",
+    # Left out is only what the option names, and only where the tool reads it as that option.
+    "tar -cf - --exclude '*.log' .env",
+    "tar -cf - src --exclude x .env",
+    "tar -xf a.tar --exclude-from .env",
+    "tar -C --exclude .env -cf - .",
+    "grep x -e --exclude .env",
+    "grep x -- --exclude .env",
+    "grep x -- --exclude=a .env",
+    "cat --exclude .env",
+    "rsync -a --exclude= .env dst/",
+    # The program of `jq` names fields; its files are files, and so is a program read from one.
+    "jq . server.key",
+    "jq -r .key server.pem",
+    "jq -Rr . .env",
+    "jq -n --rawfile k server.key '$k'",
+    "jq -nf .env",
+    "jq --from-file .env a.json",
 )
 
 
@@ -204,6 +226,29 @@ class TestNamedWays:
         assert not _reason(guard, way, tmp_path)
 
 
+#: One command per kind of stop: a rule, a secret file, a shared folder, a hidden program, a text.
+STOPPED = [
+    *(VERB, "cat .env", "rm -rf $TMPDIR/n.*", "rg --pre ./x word docs/"),
+    _fed("cat > n.md", ".env"),
+]
+
+
+class TestNobodyIsKeptWaiting:
+    @pytest.mark.parametrize("command", STOPPED)
+    @pytest.mark.parametrize(
+        ("mode", "decision"),
+        [
+            *(("default", "ask"), ("plan", "ask"), ("acceptEdits", "ask")),
+            *(("auto", "deny"), ("bypassPermissions", "deny")),
+        ],
+    )
+    def test_only_a_mode_with_a_person_asks(self, guard, tmp_path, mode, decision, command):
+        """In auto mode a question of a hook holds the session, with no limit, until somebody comes."""
+        verdict = guard.evaluate(command, mode, [], None, tmp_path)["hookSpecificOutput"]
+        assert verdict["permissionDecision"] == decision
+        assert verdict["permissionDecisionReason"] == _reason(guard, command, tmp_path)
+
+
 #: 100 KB of every shape that the checks of this file read.
 LONG = {
     "slashes": f"rm -rf $TMPDIR{'/' * 100000}x",
@@ -217,6 +262,9 @@ LONG = {
     "mktemp words": "TMPDIR=$(mktemp -d" + " a" * 50000,
     "openssl": "openssl x509 " + "-in a.pem " * 10000,
     "certificates": "cat " + "/etc/ssl/cert.pem " * 5500,
+    "exclusions": "tar -c " + "a --exclude .env " * 6000,
+    "exclusions, one word": "tar -c " + "--exclude=.env " * 6600,
+    "jq options": "jq " + "-r " * 33000,
 }
 
 
