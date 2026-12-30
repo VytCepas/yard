@@ -161,9 +161,11 @@ refusal takes no time, reaches the model with its reason, and names a way that
 passes: write that text with the file tool.
 
 A refusal that nobody can lift must not fire on harmless work, so two shapes
-stop firing: a pattern that `--exclude` leaves out of a copy or a search, and
-the field names in the program of `jq`. Text inside a mixed command stays
-judged, because the hook cannot tell which text something else runs.
+stop firing: what `--exclude=` leaves out of a `tar`, `grep` or `rsync` (with a
+blank for the `=` too, except behind an option that may take it as a value), and
+the field names in a `jq` program that stands before the other words. Text inside
+a mixed command stays judged, because the hook cannot tell which text something
+else runs.
 
 The person keeps the last word: `safety.allow`, or running the command
 themselves. The other hooks that ask are unchanged.

@@ -39,6 +39,11 @@ SILENT = {
     "left out, one word": "tar -cf a.tar --exclude=.env --exclude='*.pem' src",
     "left out of a search": "grep -rn needle --exclude='.env*' --exclude-dir=secrets/live .",
     "left out of a sync": "rsync -a src/ --exclude .env --exclude server.key dst/",
+    "left out, behind a plain flag": "rsync -av --exclude '.env*' src/ dst/",
+    "left out, behind another": "tar -czf a.tgz --exclude=node_modules --exclude .env .",
+    "left out, old style": "tar x --exclude .env",
+    "left out, behind the pattern": "grep -rn KEY --exclude server.key .",
+    "left out, behind its value": "grep -e KEY --exclude .env -r .",
     "field of a JSON file": "jq -r '.hooks | to_entries[] | .key as $e | .value' settings.json",
 }
 
@@ -63,6 +68,11 @@ ASKS = (
     "tar -cf - src --exclude x .env",
     "tar -xf a.tar --exclude-from .env",
     "tar -C --exclude .env -cf - .",
+    "tar cf --exclude .env",
+    "tar czf --exclude .env src",
+    "tar -czf --exclude .env src",
+    "rsync -e --exclude .env dst/",
+    "rsync --files-from --exclude .env dst/",
     "grep x -e --exclude .env",
     "grep x -- --exclude .env",
     "grep x -- --exclude=a .env",

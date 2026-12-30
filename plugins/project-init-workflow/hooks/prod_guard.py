@@ -1355,6 +1355,9 @@ _JQ_PROGRAM_FILE = re.compile(r"--from-file|-[A-Za-z]*f[A-Za-z]*")
 # `tar --exclude '.env*'` had one way around it: to stop leaving the secrets out.
 _EXCLUDING_TOOLS = frozenset({"tar", "gtar", "bsdtar", "grep", "egrep", "fgrep", "rsync"})
 _EXCLUDE_FLAGS = frozenset({"--exclude", "--exclude-dir"})
+# Their options that take the next word as a value, so that `--exclude` behind one may be that
+# value. Every long option counts as one: its name does not tell.
+_TAKES_A_VALUE = re.compile(r"--[\w-]+|-\w*[ABCDFHIKLMNTVXbdefgms]")
 
 
 # A command substitution hides a whole command inside another one, and the
@@ -1930,19 +1933,23 @@ _PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
 _PLAIN_NAME = re.compile(r"[\w./~@+-]+")
 
 
-def _without_left_out(tokens: list[str]) -> list[str]:
+def _without_left_out(tokens: list[str], verb_at: int) -> list[str]:
     """*tokens* without what each `--exclude` names.
 
-    After `--`, and right behind an option that could take it as a value, `--exclude` is
-    not known to be the option, so the word behind it stays and is judged as a file.
+    `--exclude=NAME` always is that option. `--exclude NAME` is not known to be it after
+    `--`, or right behind an option that may take it as a value: NAME then stays, and is
+    judged as a file.
     """
+    # `tar cf a.tar`: the first word of tar is options, with or without a dash.
+    bundle = verb_at + 1 if tokens[verb_at].endswith("tar") else -1
     kept: list[str] = []
     i = 0
     while i < len(tokens):
         flag, glued, _ = tokens[i].partition("=")
         if tokens[i] == "--":
             return kept + tokens[i:]
-        if flag in _EXCLUDE_FLAGS and (glued or (i and not tokens[i - 1].startswith("-"))):
+        before = tokens[i - 1] if i - 1 != bundle else "-" + tokens[bundle].lstrip("-")
+        if flag in _EXCLUDE_FLAGS and (glued or not _TAKES_A_VALUE.fullmatch(before)):
             i += 1 if glued else 2
             continue
         kept.append(tokens[i])
@@ -2014,13 +2021,13 @@ def _statement_exposes(statement: list[str]) -> str | None:
             pass  # an action or a pipe turns it into a reader's argument list
         elif head in _EXPOSURE_SAFE_VERBS and producers_are_safe:
             continue
+        if head in _EXCLUDING_TOOLS:
+            tokens = _without_left_out(tokens, verb_at)
         from_file = head == "jq" and any(_JQ_PROGRAM_FILE.fullmatch(t) for t in tokens)
         if head in _PATTERN_FIRST_ARG and not from_file:
             rest = [t for t in tokens[verb_at + 1 :] if not t.startswith("-")]
             if rest:
                 tokens = [t for t in tokens if t is not rest[0]]
-        if head in _EXCLUDING_TOOLS:
-            tokens = _without_left_out(tokens)
         if tokens[:2] == ["openssl", "x509"]:  # shows a certificate, never a key beside it
             pairs = zip(["", *tokens], tokens)  # noqa: B905
             tokens = [t for before, t in pairs if before != "-in" or not _PLAIN_NAME.fullmatch(t)]
