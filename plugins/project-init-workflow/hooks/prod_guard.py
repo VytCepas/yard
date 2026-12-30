@@ -14,8 +14,8 @@ Destructive operations that bypass the git/CI boundary (cloud deletes,
 DROP DATABASE, terraform destroy, …) get:
 
 - ``ask``   in interactive sessions — a human confirms or rejects;
-- ``block`` in fully autonomous sessions (``bypassPermissions``) — there is
-  no human to ask, so the command is blocked outright.
+- ``block`` in fully autonomous sessions (``auto``, ``bypassPermissions``) —
+  nobody waits at the prompt, so the command is blocked outright.
 
 Escape hatch: ``safety.allow`` in ``.agents/config.yaml`` holds a JSON list
 of regex patterns; a command matching any of them is never flagged. Use it
@@ -1346,8 +1346,18 @@ _EXPOSURE_SAFE_VERBS = frozenset(
 # scanning that argument as a path made a routine search prompt. `sed`/`awk`
 # take a script first and their paths after, so only the first is skipped.
 _PATTERN_FIRST_ARG = frozenset(
-    {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "nawk"}
+    {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "nawk", "jq"}
 )
+# `jq -f FILE` has no program argument: the file is the program, and an error prints a line of it.
+_JQ_PROGRAM_FILE = re.compile(r"--from-file|-[A-Za-z]*f[A-Za-z]*")
+
+# What `--exclude` names is left out, so these tools do not read it. A question about
+# `tar --exclude '.env*'` had one way around it: to stop leaving the secrets out.
+_EXCLUDING_TOOLS = frozenset({"tar", "gtar", "bsdtar", "grep", "egrep", "fgrep", "rsync"})
+_EXCLUDE_FLAGS = frozenset({"--exclude", "--exclude-dir"})
+# Their options that take the next word as a value, so that `--exclude` behind one may be that
+# value. Every long option counts as one: its name does not tell.
+_TAKES_A_VALUE = re.compile(r"--[\w-]+|-\w*[ABCDFHIKLMNTVXbdefgms]")
 
 
 # A command substitution hides a whole command inside another one, and the
@@ -1923,6 +1933,30 @@ _PUBLIC_CERTIFICATE = re.compile(r"(?:\w+=)?(?:/private)?/etc/ssl/cert\.pem")
 _PLAIN_NAME = re.compile(r"[\w./~@+-]+")
 
 
+def _without_left_out(tokens: list[str], verb_at: int) -> list[str]:
+    """*tokens* without what each `--exclude` names.
+
+    `--exclude=NAME` always is that option. `--exclude NAME` is not known to be it after
+    `--`, or right behind an option that may take it as a value: NAME then stays, and is
+    judged as a file.
+    """
+    # `tar cf a.tar`: the first word of tar is options, with or without a dash.
+    bundle = verb_at + 1 if tokens[verb_at].endswith("tar") else -1
+    kept: list[str] = []
+    i = 0
+    while i < len(tokens):
+        flag, glued, _ = tokens[i].partition("=")
+        if tokens[i] == "--":
+            return kept + tokens[i:]
+        before = tokens[i - 1] if i - 1 != bundle else "-" + tokens[bundle].lstrip("-")
+        if flag in _EXCLUDE_FLAGS and (glued or not _TAKES_A_VALUE.fullmatch(before)):
+            i += 1 if glued else 2
+            continue
+        kept.append(tokens[i])
+        i += 1
+    return kept
+
+
 def _statement_exposes(statement: list[str]) -> str | None:
     """The original per-segment check, scoped to one statement's pipeline.
 
@@ -1987,7 +2021,10 @@ def _statement_exposes(statement: list[str]) -> str | None:
             pass  # an action or a pipe turns it into a reader's argument list
         elif head in _EXPOSURE_SAFE_VERBS and producers_are_safe:
             continue
-        if head in _PATTERN_FIRST_ARG:
+        if head in _EXCLUDING_TOOLS:
+            tokens = _without_left_out(tokens, verb_at)
+        from_file = head == "jq" and any(_JQ_PROGRAM_FILE.fullmatch(t) for t in tokens)
+        if head in _PATTERN_FIRST_ARG and not from_file:
             rest = [t for t in tokens[verb_at + 1 :] if not t.startswith("-")]
             if rest:
                 tokens = [t for t in tokens if t is not rest[0]]
@@ -2003,7 +2040,11 @@ def _statement_exposes(statement: list[str]) -> str | None:
 # Fully autonomous mode: no human is watching the prompt, so "ask" is
 # meaningless — block outright. Other modes (default, plan, acceptEdits)
 # still surface an interactive permission prompt for Bash.
-_AUTONOMOUS_MODES = {"bypassPermissions", "dangerouslySkipPermissions"}
+# `auto` IS ONE OF THEM. Claude Code puts a hook's "ask" to the person even in auto
+# mode, with no time limit, and people pick that mode to walk away from it. Measured:
+# one session stood still for 18 of 40 hours over 42 questions, each answered with yes.
+# A refusal takes no time, reaches the model with its reason, and names the way.
+_AUTONOMOUS_MODES = {"auto", "bypassPermissions", "dangerouslySkipPermissions"}
 
 
 # THE MARKER CONTRACT (PI-901) — `context: ambient` is the owner opting a

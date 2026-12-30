@@ -146,3 +146,26 @@ came from the session, they did not enter it), and the four documented
 example spellings stay readable. This is still a guardrail. A base64
 round-trip, an unusual reader, or any non-Bash tool walks past it; credential
 separation remains the boundary.
+
+## Update (auto mode)
+
+Auto mode joins the modes in which the guard refuses instead of asking. Claude
+Code puts a hook's `ask` to the person at the prompt in auto mode too, and the
+prompt has no time limit. "A present human is a better judge than a regex"
+still holds, but auto mode is what people choose in order to leave.
+
+Measured on one long session: the guard asked 42 times, each question was
+answered with yes, and the work stood still for 18 of 40 hours. In most of them
+the word it fired on stood in a text that the command only wrote to a file. A
+refusal takes no time, reaches the model with its reason, and names a way that
+passes: write that text with the file tool.
+
+A refusal that nobody can lift must not fire on harmless work, so two shapes
+stop firing: what `--exclude=` leaves out of a `tar`, `grep` or `rsync` (with a
+blank for the `=` too, except behind an option that may take it as a value), and
+the field names in a `jq` program that stands before the other words. Text inside
+a mixed command stays judged, because the hook cannot tell which text something
+else runs.
+
+The person keeps the last word: `safety.allow`, or running the command
+themselves. The other hooks that ask are unchanged.
