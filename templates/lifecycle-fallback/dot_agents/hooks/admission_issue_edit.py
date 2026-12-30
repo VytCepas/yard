@@ -2,8 +2,9 @@
 
 Lifecycle PreToolUse hook on Edit|Write|MultiEdit. When an agent tries to edit
 a file while its repository is on the default branch (``main``/``master``), the
-edit is flagged — ``ask`` in interactive sessions, ``deny`` in fully autonomous
-ones — steering the agent to create an issue and a branch first. This is the
+edit is flagged — ``ask`` where a person answers the prompt, ``deny`` in auto
+mode and fully autonomous sessions, where a question would wait with no time
+limit — steering the agent to create an issue and a branch first. This is the
 earliest point to enforce "one issue -> one branch -> one PR": the ``pre-push``
 hook and ``validate-pr.yml`` catch a missing linked issue only later, and never
 stop an agent from doing the whole change on the default branch and back-filling
@@ -26,9 +27,9 @@ from pathlib import Path
 
 _DEFAULT_BRANCHES = {"main", "master"}
 
-# Fully autonomous mode: no human is watching the prompt, so "ask" is
-# meaningless — block outright. Other modes surface an interactive prompt.
-_AUTONOMOUS_MODES = {"bypassPermissions", "dangerouslySkipPermissions"}
+# Nobody answers the prompt in these modes, so refuse. `auto` is one: Claude Code puts
+# a hook's "ask" to the person there too, with no time limit (prod_guard, ADR-012).
+_AUTONOMOUS_MODES = {"auto", "bypassPermissions", "dangerouslySkipPermissions"}
 
 
 def _target_dir(file_path: Path, cwd: Path) -> Path:
@@ -73,12 +74,15 @@ def _lifecycle_scripts(directory: Path) -> Path | None:
 
 
 def _how_to_start(scripts: Path) -> str:
-    """The commands to run, or nothing when the project lacks one of them."""
+    """The project's two commands, or plain git when it lacks one of them."""
     create, start = (
         next((n for n in pair if (scripts / n).is_file()), None) for pair in (_CREATE, _START)
     )
-    if not create or not start:
-        return ""
+    if not create or not start:  # the refusal still has to name a way on
+        return (
+            " Make the branch with: git switch -c <type>/<name> (type: feat, fix, "
+            "chore, docs or test), then edit again."
+        )
     return (
         f' Run: .agents/scripts/{create} <type> "<title>" (prints the issue '
         f"number N), then .agents/scripts/{start} N <type> (branch + "

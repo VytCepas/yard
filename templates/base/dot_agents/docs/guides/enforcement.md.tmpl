@@ -27,7 +27,9 @@ belong to review-gated CI jobs, never to a shell an agent runs in (ADR-012).
 against the PyPI/npm/crates.io registry before the install runs: a name that
 doesn't exist (likely a typo or hallucinated dependency) or that's
 suspiciously close to a popular package (possible typosquat) is flagged by the
-`package_guard` hook — same ask/hard-block split as `prod_guard`. Network
+`package_guard` hook — same ask/hard-block split as `prod_guard`. A hard block
+names a way for a name that is right: you run the command yourself, or it is
+written into the dependency file and installed from there. Network
 failures fail open (never blocks an install just because the registry couldn't
 be reached). A guardrail, not a substitute for lockfile pinning and hash
 verification (PI-564).

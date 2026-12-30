@@ -168,4 +168,10 @@ a mixed command stays judged, because the hook cannot tell which text something
 else runs.
 
 The person keeps the last word: `safety.allow`, or running the command
-themselves. The other hooks that ask are unchanged.
+themselves.
+
+`package_guard` and the pre-edit issue guard refuse in auto mode the same way.
+The package guard has no allow list: its refusal says that the person can run
+the command, or that the checked name goes into the dependency file and is
+installed from there. The second way is open to the model as well, so for a
+name that exists the guard asks for a second look and does not stop it.
