@@ -14,8 +14,9 @@ against its registry before letting the install through:
 
 Same ask/deny split as prod_guard.py (ADR-012):
 
-- ``ask``  in interactive sessions — a human confirms or rejects;
-- ``deny`` in fully autonomous sessions — there is no human to ask.
+- ``ask``  where a person answers the prompt — they confirm or reject;
+- ``deny`` in auto mode and fully autonomous sessions — a question there waits
+  with no time limit. The refusal names a way for a name that is right.
 
 The popular-package lists below are a small curated subset per ecosystem,
 not a literal top-1000 — good enough to catch the common typosquat targets
@@ -325,10 +326,17 @@ _VALUE_TAKING_FLAGS: dict[str, set[str]] = {
     "crates": {"--features", "-F", "--rename", "--target", "--registry"},
 }
 
-# Fully autonomous mode: no human is watching the prompt, so "ask" is
-# meaningless — block outright. Other modes still surface an interactive
-# permission prompt for Bash.
-_AUTONOMOUS_MODES = {"bypassPermissions", "dangerouslySkipPermissions"}
+# Nobody answers the prompt in these modes, so refuse. `auto` is one: Claude Code puts
+# a hook's "ask" to the person there too, with no time limit (prod_guard, ADR-012).
+_AUTONOMOUS_MODES = {"auto", "bypassPermissions", "dangerouslySkipPermissions"}
+
+# Said with a refusal only: there nobody can say yes to a name that is right.
+_WAY_FOR_A_RIGHT_NAME = (
+    ". If a name is right, the operator can run this exact command themselves; or, "
+    "once its spelling is checked, write it into the project's dependency file by hand "
+    "and install from that file (`uv sync`, `npm install`, `bun install`, "
+    "`pip install -r requirements.txt`, `cargo build`)"
+)
 
 
 def _find_obs_dir(start: Path) -> Path | None:
@@ -712,6 +720,8 @@ def evaluate(command: str, permission_mode: str) -> dict | None:
         return None
     reason = "package_guard: " + "; ".join(flags)
     decision = "deny" if permission_mode in _AUTONOMOUS_MODES else "ask"
+    if decision == "deny":
+        reason += _WAY_FOR_A_RIGHT_NAME
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",

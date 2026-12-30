@@ -103,19 +103,30 @@ class TestVerdicts:
         reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
         assert "typosquat" in reason
 
-    def test_flagged_asks_in_interactive(self, mock_registry):
+    @pytest.mark.parametrize("mode", ["default", "acceptEdits"])
+    def test_flagged_asks_where_a_person_is_there(self, mock_registry, mode):
         port, handler = mock_registry
         handler.known = set()
-        verdict = _run_hook(_payload("uv add totally-nonexistent-pkg-xyz123", "default"), port)
+        verdict = _run_hook(_payload("uv add totally-nonexistent-pkg-xyz123", mode), port)
         assert verdict["hookSpecificOutput"]["permissionDecision"] == "ask"
 
-    def test_flagged_blocks_in_autonomous(self, mock_registry):
+    @pytest.mark.parametrize("mode", ["auto", "bypassPermissions", "dangerouslySkipPermissions"])
+    def test_flagged_is_refused_where_nobody_answers(self, mock_registry, mode):
         port, handler = mock_registry
         handler.known = set()
-        verdict = _run_hook(
-            _payload("uv add totally-nonexistent-pkg-xyz123", "bypassPermissions"), port
-        )
+        verdict = _run_hook(_payload("uv add totally-nonexistent-pkg-xyz123", mode), port)
         assert verdict["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_a_refusal_names_a_way_that_passes_for_a_name_that_is_right(self, mock_registry):
+        port, handler = mock_registry
+        handler.known = set()
+        verdict = _run_hook(_payload("uv add totally-nonexistent-pkg-xyz123", "auto"), port)
+        reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "run this exact command themselves" in reason
+        installs = ["uv sync", "npm install", "bun install", "cargo build"]
+        for command in [*installs, "pip install -r requirements.txt"]:
+            assert f"`{command}`" in reason
+            assert _run_hook(_payload(command, "auto"), port) is None, command
 
     def test_non_install_commands_pass(self, mock_registry):
         port, handler = mock_registry

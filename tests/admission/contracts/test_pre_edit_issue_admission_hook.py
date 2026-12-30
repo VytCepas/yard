@@ -10,6 +10,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from project_init.scaffold import scaffold
 from tests.helpers import fallback_preset, fallback_variables
 
@@ -63,15 +65,24 @@ def _payload(file_path: Path, mode: str = "default") -> dict:
 
 
 class TestVerdicts:
-    def test_edit_on_main_asks_interactive(self, tmp_path: Path):
+    @pytest.mark.parametrize("mode", ["default", "acceptEdits"])
+    def test_edit_on_main_asks_where_a_person_is_there(self, tmp_path: Path, mode: str):
         repo = _git_repo(tmp_path / "r", "main")
-        verdict = _run_hook(_payload(repo / "src" / "x.py"))
+        verdict = _run_hook(_payload(repo / "src" / "x.py", mode))
         assert verdict["hookSpecificOutput"]["permissionDecision"] == "ask"
 
-    def test_edit_on_main_denies_autonomous(self, tmp_path: Path):
+    @pytest.mark.parametrize("mode", ["auto", "bypassPermissions", "dangerouslySkipPermissions"])
+    def test_edit_on_main_is_refused_where_nobody_answers(self, tmp_path: Path, mode: str):
         repo = _git_repo(tmp_path / "r", "main")
-        verdict = _run_hook(_payload(repo / "x.py", "bypassPermissions"))
+        verdict = _run_hook(_payload(repo / "x.py", mode))
         assert verdict["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_a_refusal_names_a_way_where_the_start_script_is_missing(self, tmp_path: Path):
+        repo = _git_repo(tmp_path / "r", "main")  # has create-issue.sh only
+        verdict = _run_hook(_payload(repo / "x.py", "auto"))
+        reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "git switch -c <type>/<name>" in reason
+        assert ".agents/scripts/" not in reason
 
     def test_deny_reason_names_the_branch(self, tmp_path: Path):
         repo = _git_repo(tmp_path / "r", "master")

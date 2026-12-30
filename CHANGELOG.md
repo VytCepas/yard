@@ -24,6 +24,7 @@ Each entry is generated from the GitHub release notes of its tag.
 - What the production guard refuses over form or content names a way that passes
 - The production guard no longer takes the system's `/etc/ssl/cert.pem`, or the certificate that `openssl x509` shows, for a secret file
 - In auto mode the production guard refuses at once and names a way that passes; its question held the session until somebody came
+- In auto mode the package guard and the pre-edit issue guard refuse at once too, and name a way on
 - The production guard no longer takes a file that `--exclude=` leaves out of a `tar`, `grep` or `rsync`, or a field name in a `jq` program that stands first, for a secret file that is read
 - An ordinary first test, such as `tests/test_app.py`, passes the naming gate of a project; the rule for test folders holds only where a repository keeps that layout
 - The naming and docs gates take a project's own forms: at adoption `gates/naming.baseline` and `gates/doc.baseline` hold `data/*.tab` or `docs/*.md` where the files there share a finding, so next month's file or one more page passes; a form that is new to its folder stays red. A row follows its file to another folder
