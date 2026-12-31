@@ -493,6 +493,7 @@ def _cli(argv: list[str]) -> int:
             profile=args.profile,
             no_egress=args.no_egress,
             cli_enforcement=args.enforcement,
+            cli_ci_runner=args.ci_runner,
             cli_python_version=args.python_version,
             cli_review_cycles=args.review_cycles,
             cli_deploy_app=args.deploy_app,

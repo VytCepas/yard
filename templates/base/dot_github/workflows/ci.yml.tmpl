@@ -1,18 +1,26 @@
 name: CI
 
-# Compute jobs read `vars.CI_RUNS_ON` (PI-666): set the repo variable to
-# `self-hosted` to run CI on your own runner — the escape hatch when a private
-# repo exhausts its GitHub Actions minutes. A public repo ignores it, so a pull
-# request from a fork never reaches your machine. Toggle with `just ci-local-on` /
-# `ci-local-off`; setup guide: .agents/docs/guides/self-hosted-ci-runner.md.
+# In a private repo the compute jobs run where `ci_runner` in .agents/config.yaml says
+# (#1226), unless the repo variable CI_RUNS_ON names a runner (PI-666: `just ci-local-on`
+# when GitHub's minutes run out). A public repo always uses GitHub's machines, so a pull
+# request from a fork never reaches yours: .agents/docs/guides/self-hosted-ci-runner.md.
 # Secret/PAT-bearing workflows deliberately stay on GitHub-hosted ephemeral runners.
 {{#if lifecycle}}# Pinned here: board-automation, issue-validation, project-init-upgrade.
 # validate-pr follows CI_RUNS_ON: it is a required check and carries no PAT.
 {{/if lifecycle}}
 
+# After a merge only `merged-check` runs: it starts the rest, as a dispatched run, when the
+# merged code is not exactly what the pull request tested (#1226).
 on:
   push:
     branches: [{{base_branch}}]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare with, so only new Semgrep findings count (empty scans everything)
+        required: false
+        type: string
+        default: ""
   pull_request:
     branches: [{{base_branch}}]
   schedule:
@@ -39,11 +47,9 @@ permissions:
 # Cancel a superseded run when a new commit is pushed to the SAME pull request
 # (PI-589) — review cycles re-push often, and finishing an obsolete run just
 # burns runner-minutes. `cancel-in-progress` is gated to pull_request events, so
-# scheduled (nightly fuzz/mutation, weekly scorecard) and {{base_branch}}-push
-# runs are NEVER cancelled — they always complete. `github.event_name` is in the
-# group key so those non-PR runs don't share a group (they'd otherwise serialize:
-# a long nightly on {{base_branch}} would make a {{base_branch}} push CI queue
-# behind it).
+# scheduled (nightly fuzz/mutation, weekly scorecard) and dispatched runs are NEVER
+# cancelled — they always complete. `github.event_name` is in the group key so
+# those runs don't share a group and wait for each other.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -55,6 +61,42 @@ concurrency:
 # 1-CPU/1-GiB self-hosted ones, rounded up to 10. Outgrow one? Raise it.
 # Exceptions to that rule are marked UNMEASURED or, for mutation-tests, explained.
 jobs:
+  merged-check:
+    name: Was the merged code tested?
+    if: github.event_name == 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read  # the pull request behind the commit
+      checks: read         # its CI gate
+      actions: write       # start ci.yml
+    steps:
+      - name: Start CI unless the pull request tested this code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tested() {
+            head="$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\") | .head.sha][0] // \"\"")" || return 1
+            [ -n "$head" ] || return 1
+            gate="$(gh api "repos/$GH_REPO/commits/$head/check-runs?check_name=CI%20gate&filter=latest" --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion][0] // ""')" || return 1
+            [ "$gate" = "success" ] || return 1
+            merged_tree="$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)" || return 1
+            tested_tree="$(gh api "repos/$GH_REPO/git/commits/$head" --jq .tree.sha)" || return 1
+            [ -n "$merged_tree" ] && [ "$merged_tree" = "$tested_tree" ]
+          }
+          if tested; then
+            echo "::notice::The pull request passed CI on exactly this code; nothing to run again."
+          else
+            echo "::notice::This code was not tested as merged; starting CI."
+            gh workflow run ci.yml --ref "$BRANCH" -f base="$BEFORE"
+          fi
+
 {{#if python}}
   # PI-214: derive the test matrix from requires-python at runtime, so the
   # version floor can never drift from what the project itself declares (a
@@ -65,7 +107,8 @@ jobs:
   # a new CPython is released. The floor is always taken from requires-python.
   python-matrix:
     name: Resolve Python matrix
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 4.3
     outputs:
       versions: ${{ steps.resolve.outputs.versions }}
@@ -151,7 +194,8 @@ jobs:
 
   lint-and-test:
     name: Lint and test
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 70  # slowest 40.8
     permissions:
       contents: read
@@ -688,7 +732,7 @@ jobs:
   # In ci-gate's needs (#1154): a red integration suite blocks the merge.
   integration-tests:
     name: Integration tests
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 1.6
     needs: lint-and-test
     # Optional: Only run on main branch or when tests change significantly
@@ -748,7 +792,7 @@ jobs:
   # this file. Do not set MUTMUT_MAX_CHILDREN here; the recipe owns the count.
   mutation-tests:
     name: Mutation tests (mutmut)
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 120  # judgement, see above
     # Nightly cron only — not the weekly Scorecard one (see `on.schedule`).
     if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
@@ -819,6 +863,7 @@ jobs:
   # blocks the merge. deploy.yml's build-push does not depend on it.
   build-image:
     name: Build image (build-once)
+    # Needs Docker, which a runner may not have: GitHub-hosted unless CI_RUNS_ON says otherwise.
     runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30  # UNMEASURED: no scaffolded repo renders it yet
     needs: lint-and-test
@@ -899,6 +944,8 @@ jobs:
   # no Dockerfile is scaffolded for other delivery modes.
   dockerfile-lint:
     name: Lint Dockerfile (hadolint)
+    if: github.event_name != 'push'
+    # Needs Docker, which a runner may not have: GitHub-hosted unless CI_RUNS_ON says otherwise.
     runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10  # UNMEASURED: no scaffolded repo renders it yet
     steps:
@@ -915,7 +962,8 @@ jobs:
   # gives fast local feedback but is fail-open; this job is the hard gate.
   secret-scan:
     name: Secret scan (gitleaks)
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 2.3
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -1021,7 +1069,8 @@ jobs:
   # base commit (--baseline-commit), so old findings never block a merge.
   semgrep:
     name: Semgrep (semantic security scan)
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 11.3
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -1043,18 +1092,19 @@ jobs:
       - name: Run Semgrep
         env:
           SEMGREP_ENABLE_VERSION_CHECK: "0"
+          DISPATCH_BASE: ${{ inputs.base }}
         run: |
           SEMGREP="uvx semgrep@1.168.0"
           RULESETS="--config p/secrets --config p/owasp-top-ten{{#if python}} --config p/python{{/if python}}{{#if node}} --config p/typescript{{/if node}}{{#if go}} --config p/golang{{/if go}}{{#if rust}} --config p/rust{{/if rust}}"
           # New-only on every event that has a base, so an old finding never turns main red
           # now that semgrep is in ci-gate's needs: a PR compares with its base commit, a
-          # push with the commit before it. A new branch (all-zero `before`) or a schedule
-          # run has no base and scans everything.
+          # run after a merge with the commit before it. A schedule run has no base and
+          # scans everything.
           BASE=""
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE="${{ github.event.pull_request.base.sha }}"
-          elif [ "${{ github.event_name }}" = "push" ]; then
-            BASE="${{ github.event.before }}"
+          else
+            BASE="$DISPATCH_BASE"
           fi
           case "$BASE" in 0000000000000000000000000000000000000000) BASE="" ;; esac
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
@@ -1067,7 +1117,8 @@ jobs:
   # permissions, cache poisoning, script injection. In ci-gate's needs.
   zizmor:
     name: Workflow security lint (zizmor)
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 10  # UNMEASURED: new job
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -1095,7 +1146,8 @@ jobs:
   # lives in the justfile's `license` recipe (or deny.toml for Rust).
   license-scan:
     name: Dependency license scan
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 6.9
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -1224,7 +1276,7 @@ jobs:
   # this job weekly-and-nightly and (worse) couple unrelated jobs' cadences.
   fuzz:
     name: Fuzz / property tests
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 20  # slowest 11.0
     # Nightly cron only — not the weekly Scorecard one (see `on.schedule`).
     if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
@@ -1406,10 +1458,10 @@ jobs:
   # failing gate actually blocks the merge.
   ci-gate:
     name: CI gate
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
     timeout-minutes: 10  # slowest 1.8
     needs: [lint-and-test, secret-scan, semgrep, license-scan, zizmor{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}{{#if governance}}, governance{{/if governance}}]
-    if: always()
+    if: always() && github.event_name != 'push'
     steps:
       - name: Require all upstream jobs to succeed
         env:
@@ -1435,7 +1487,8 @@ jobs:
   # needed.
   governance:
     name: AI governance gate
-    runs-on: ${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push'
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
     timeout-minutes: 10  # slowest 0.8
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6

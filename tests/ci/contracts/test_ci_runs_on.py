@@ -22,7 +22,9 @@ from project_init.scaffold import scaffold
 from tests.helpers import fallback_preset, fallback_variables
 from tests.workflow import _strip_shell_comments, load_workflow
 
-_EXPR = "${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}"
+_EXPR = (
+    "${{ github.event.repository.private && (vars.CI_RUNS_ON || 'self-hosted') || 'ubuntu-24.04' }}"
+)
 
 # Workflows that carry secrets/PATs or deploy credentials — must stay pinned.
 _PINNED_WORKFLOWS = (

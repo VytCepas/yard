@@ -116,6 +116,7 @@ _PLUGIN_VERSION_LINE_RE = re.compile(
 _DIGEST_LINE_RE = re.compile(r"^(\s*project_init_digest:[ \t]*)[^\s#]*", re.MULTILINE)
 # Same value-only shape for the visible `enforcement:` line (ADR-031).
 _ENFORCEMENT_LINE_RE = re.compile(r"^(\s*enforcement:[ \t]*)[^\s#]*", re.MULTILINE)
+_CI_RUNNER_LINE_RE = re.compile(r"^(\s*ci_runner:[ \t]*)[^\s#]*", re.MULTILINE)
 _ENFORCEMENT_LOWERED_LINE_RE = re.compile(r"^[ \t]*is_enforcement_lowered:.*\n?", re.MULTILINE)
 # A never-clobber sibling: `<file>.new` or `<file>.new.N` (see scaffold._new_sibling).
 _SIBLING_RE = re.compile(r"\.new(\.\d+)?$")
@@ -823,6 +824,8 @@ def _overlay_off_defaults() -> dict[str, str]:
     re-render faithfully with them off. One source so migration and backfill
     can't disagree on the ~16 keys they otherwise hand-built identically.
     """
+    from project_init.variables import ci_runner_variables
+
     return {
         "devcontainer": "",
         "mise": "",
@@ -843,6 +846,9 @@ def _overlay_off_defaults() -> dict[str, str]:
         # never chose a lower posture, so it gets the default, not advisory.
         "enforcement": "hard",
         "is_enforcement_lowered": "",
+        # #1226: a project that never chose keeps GitHub's machines. Moved without a
+        # registered runner, its checks would queue and never start.
+        **ci_runner_variables("hosted"),
         "no_egress": "",
         "egress_ok": "true",
         # Single trunk: feature PRs target the default branch.
@@ -2492,6 +2498,17 @@ def _refresh_enforcement_line(text: str, variables: dict[str, str]) -> str:
     return head + sep + tail
 
 
+def _refresh_ci_runner_line(text: str, variables: dict[str, str]) -> str:
+    """Rewrite the visible ``project.ci_runner`` to the recorded value (#1226)."""
+    head, sep, tail = text.partition(_RECORD_MARKER)
+    block = _PROJECT_BLOCK_RE.search(head)
+    value = variables.get("ci_runner")
+    if not value or not block:
+        return text
+    body = _CI_RUNNER_LINE_RE.sub(lambda m: f"{m.group(1)}{value}", block.group(1), count=1)
+    return head[: block.start(1)] + body + head[block.end(1) :] + sep + tail
+
+
 def _refresh_plugin_version_line(text: str, variables: dict[str, str]) -> str:
     """Rewrite the visible ``project_init_plugin_version`` to the recorded value.
 
@@ -2611,6 +2628,7 @@ def apply_drift(
         text = _VERSION_LINE_RE.sub(rf"\g<1>{variables['project_init_version']}", text, count=1)
         text = _refresh_plugin_version_line(text, variables)
         text = _refresh_enforcement_line(text, variables)
+        text = _refresh_ci_runner_line(text, variables)
         text = _ensure_visible_project_fields(text, staging)
         text = _ensure_context_key(text)
         text = _ensure_ci_block(text)
@@ -3657,12 +3675,16 @@ def run_upgrade(  # noqa: C901, PLR0913, PLR0915 — CLI entry point; options ma
     interactive: bool = False,
     adopt: list[str] | None = None,
     enforcement: str | None = None,
+    ci_runner: str | None = None,
 ) -> int:
     """Entry point for the upgrade subcommand; returns a process exit code.
 
     *enforcement* (``--enforcement``) sets the posture explicitly: ``advisory``
     records ``is_enforcement_lowered``, ``hard`` clears it (ADR-031). Omitted, a
     recorded explicit lowering is kept and anything else becomes ``hard``.
+
+    *ci_runner* (``--ci-runner``) moves a private repo's checks to its own
+    runners or back (#1226). Omitted, the recorded choice stands.
 
     *adopt* (``--adopt-base``) records the current render of those paths as
     their merge base in ``.agents/.upgrade-base.json`` and exits; the adopted
@@ -3696,6 +3718,10 @@ def run_upgrade(  # noqa: C901, PLR0913, PLR0915 — CLI entry point; options ma
         variables = {**variables, "no_plugin": "true", "plugin_mode": ""}
 
     variables = _raise_enforcement(_stamp_versions(variables), enforcement)
+    if ci_runner is not None:
+        from project_init.variables import ci_runner_variables
+
+        variables = {**variables, **ci_runner_variables(ci_runner)}
 
     staging_root = Path(tempfile.mkdtemp(prefix="project-init-upgrade-"))
     staging = staging_root / "render"

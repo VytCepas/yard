@@ -10,6 +10,8 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Added
 
+- *(PI-1226)* A new private project runs its checks on its own runners (`ci_runner` in `.agents/config.yaml`, `--ci-runner self-hosted|hosted`); a pull request leaves draft only when `CI gate` is green; after a merge the checks run again only for code no pull request tested
+- After `upgrade`: nothing moves by itself. To use your own runners, register one and run `project-init upgrade --apply --ci-runner self-hosted`
 - *(PI-1185)* `gates/drift-check.sh`, part of `just lint`: a shared file that a project edited or deleted is red, unless `drift.accepted` in `.agents/config.yaml` lists it with a reason
 - After `upgrade`: run `sh gates/drift-check.sh`; restore each file it names with `--restore <path>`, or add the row `--rows` prints
 - `.agents/memory/user-rules.md`: one table of what the user said that holds beyond one request, a row before the work it came with. `CLAUDE.md` imports it and `AGENTS.md` names it, so every session has it. A new project has it in place of the blank pages `user-role.md` and `feedback-conventions.md`; an existing one keeps those

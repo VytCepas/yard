@@ -240,6 +240,7 @@ project-init variable resolution: flag→prompt→preset precedence + template c
 - `def resolve_agents` — Parse/validate an --agents value; claude is always included first.
 - `def agent_layers` — Template layers contributed by the selected agents (no fallback).
 - `def deploy_identity_error` — Schema-pattern gate for the captured deploy identity (PI-899).
+- `def ci_runner_variables` — The recorded choice and the runner label ci.yml falls back to in a private repo (#1226).
 - `def detect_languages` — Return ``{language: [marker, ...]}`` for each language present in *target*.
 - `def detect_nested_languages` — Return ``{language: [relative marker path, ...]}`` for markers BELOW *target*'s root.
 - `def package_name` — Snake form of *project_slug* — the Python package/module identifier.

@@ -165,6 +165,6 @@ fast-ci: lint test
 ci-local-on:
     gh variable set CI_RUNS_ON --body self-hosted
 
-# back to GitHub-hosted runners
+# back to where `ci_runner` in .agents/config.yaml says (#1226)
 ci-local-off:
     gh variable delete CI_RUNS_ON
