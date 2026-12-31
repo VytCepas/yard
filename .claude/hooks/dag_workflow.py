@@ -799,7 +799,8 @@ def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> in
 
 
 _GATE = "CI gate"  # the one check ci.yml requires
-_NO_RUNNER_AFTER = 60  # seconds with nothing started before the runners are looked up
+_NO_RUNNER_AFTER = 60  # seconds without a verdict before the runners are looked up
+_NO_RUNNER_LOOKS = 3  # empty looks in a row: an ephemeral runner is gone for a moment between jobs
 
 
 def _has_gate() -> bool:
@@ -811,8 +812,8 @@ def _has_gate() -> bool:
         return False
 
 
-def _gate_state(pr_number: int, sha: str | None = None) -> tuple[str, bool]:
-    """The gate on the PR's current head: (green | red | pending, has any check started).
+def _gate_state(pr_number: int, sha: str | None = None) -> str:
+    """The gate on the PR's current head: green, red or pending.
 
     With *sha*, a PR whose head GitHub has not moved to it yet is pending: the
     checks it shows are the previous commit's.
@@ -823,21 +824,35 @@ def _gate_state(pr_number: int, sha: str | None = None) -> tuple[str, bool]:
     except json.JSONDecodeError:
         data = {}
     if not data or (sha and data.get("headRefOid") != sha):
-        return "pending", False
+        return "pending"
     rollup = data.get("statusCheckRollup") or []
-    started = any(e.get("status") in {"IN_PROGRESS", "COMPLETED"} for e in rollup)
     gate = [e for e in rollup if e.get("name") == _GATE]
     if not gate or gate[-1].get("status") != "COMPLETED":
-        return "pending", started
-    return ("green" if gate[-1].get("conclusion") == "SUCCESS" else "red"), started
+        return "pending"
+    return "green" if gate[-1].get("conclusion") == "SUCCESS" else "red"
+
+
+def _uses_own_runners() -> bool:
+    """True when this project's checks wait for its own runners: CI_RUNS_ON, else ci_runner."""
+    code, out = _gh(["variable", "get", "CI_RUNS_ON"])
+    if code == 0 and out.strip():
+        return not re.match(r"(ubuntu|windows|macos)-", out.strip())
+    config = Path(__file__).resolve().parents[1] / "config.yaml"
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return re.search(r"^\s+ci_runner:\s*self-hosted\b", text, re.MULTILINE) is not None
 
 
 def _no_runner_online() -> bool:
-    """True only when GitHub lists this private repo's runners and none is online.
+    """True only when the checks need this private repo's runners and none is online.
 
     A public repo, or a list this login may not read, is never reported: the
     wait then ends at its timeout instead of on a guess.
     """
+    if not _uses_own_runners():
+        return False
     code, out = _gh(["repo", "view", "--json", "isPrivate,isInOrganization,nameWithOwner"])
     try:
         repo = json.loads(out) if code == 0 else {}
@@ -851,9 +866,9 @@ def _no_runner_online() -> bool:
         lists.append(f"orgs/{slug.split('/')[0]}/actions/runners")
     for path in lists:
         code, out = _gh(
-            ["api", path, "--jq", '[.runners[] | select(.status == "online")] | length']
+            ["api", "--paginate", path, "--jq", '.runners[] | select(.status == "online") | .name']
         )
-        if code != 0 or out.strip() != "0":
+        if code != 0 or out.strip():
             return False
     return True
 
@@ -863,17 +878,17 @@ def _wait_for_gate(pr_number: int, sha: str) -> int:
     raw = os.environ.get("PI_CI_TIMEOUT", "900")
     timeout = int(raw) if raw.isdigit() and int(raw) else 900
     waited = 0
-    looked = False
+    empty_looks = 0
     while True:
-        state, started = _gate_state(pr_number, sha)
+        state = _gate_state(pr_number, sha)
         if state == "green":
             return 0
         if state == "red":
             sys.stderr.write(f"finish: '{_GATE}' failed on PR #{pr_number}; fix it, then re-run.\n")
             return 1
-        if not started and not looked and waited >= _NO_RUNNER_AFTER:
-            looked = True
-            if _no_runner_online():
+        if waited >= _NO_RUNNER_AFTER:
+            empty_looks = empty_looks + 1 if _no_runner_online() else 0
+            if empty_looks == _NO_RUNNER_LOOKS:
                 sys.stderr.write(
                     "finish: no runner is online, so the checks will not start. Start one "
                     "(.agents/docs/guides/self-hosted-ci-runner.md), or move this project to GitHub's "
@@ -905,7 +920,7 @@ def cmd_promote(pr_number: int | None) -> int:
         _, url = _gh(["pr", "view", str(pr_number), "--json", "url", "-q", ".url"])
         sys.stdout.write(f"PR #{pr_number} is already ready for review: {url.strip()}\n")
         return 0
-    if _has_gate() and (state := _gate_state(pr_number)[0]) != "green":
+    if _has_gate() and (state := _gate_state(pr_number)) != "green":
         sys.stderr.write(
             f"promote: '{_GATE}' is {state} on PR #{pr_number}; it leaves draft when that check is "
             "green. finish_pr.sh waits for it.\n"
