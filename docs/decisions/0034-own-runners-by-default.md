@@ -37,4 +37,4 @@ A private scaffold ran its checks on GitHub's paid machines, and again after the
 
 - A new private project needs a runner before its first pull request.
 - Each update of a branch that fell behind runs the checks again, on the project's own runners.
-- Deploys, Scorecard and the two Docker jobs of `ci.yml` (image build, Dockerfile lint) stay on GitHub's machines and still cost minutes: a runner may have no Docker. `CI_RUNS_ON` moves the Docker jobs to one that has it.
+- Deploys, Scorecard, the workflows pinned for their token (board, review status) and the two Docker jobs of `ci.yml` (image build, Dockerfile lint) stay on GitHub's machines and still cost minutes. A runner may have no Docker; `CI_RUNS_ON` moves the Docker jobs to one that has it.

@@ -182,14 +182,17 @@ def dag(monkeypatch: pytest.MonkeyPatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "_has_gate", lambda: True)
+    monkeypatch.setattr(module, "_uses_own_runners", lambda: True)
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
     monkeypatch.delenv("PI_CI_TIMEOUT", raising=False)
     return module
 
 
 def _view(status: str, conclusion: str = "", oid: str = HEAD) -> str:
+    # A check that GitHub's machines already ran must not hide a missing runner.
+    other = {"name": "board-sync", "status": "COMPLETED", "conclusion": "SUCCESS"}
     gate = {"name": "CI gate", "status": status, "conclusion": conclusion}
-    return json.dumps({"headRefOid": oid, "statusCheckRollup": [gate]})
+    return json.dumps({"headRefOid": oid, "statusCheckRollup": [other, gate]})
 
 
 def _fake_gh(
@@ -207,7 +210,9 @@ def _fake_gh(
         if args[0] == "repo":
             return 0, json.dumps(repo)
         if args[0] == "api":
-            return (runners or {}).get(args[1], (1, ""))
+            assert "--paginate" in args, "GitHub lists 30 runners a page"
+            answer = (runners or {}).get(args[2], (1, ""))
+            return answer.pop(0) if isinstance(answer, list) else answer
         return 0, ""
 
     monkeypatch.setattr(module, "_gh", gh)
@@ -244,7 +249,7 @@ def test_the_wait_ignores_the_previous_commits_green(dag, monkeypatch):
     assert dag._wait_for_gate(7, HEAD) == 1
 
 
-NONE_ONLINE = {"repos/o/r/actions/runners": (0, "0\n"), "orgs/o/actions/runners": (0, "0\n")}
+NONE_ONLINE = {"repos/o/r/actions/runners": (0, ""), "orgs/o/actions/runners": (0, "")}
 
 
 def test_the_wait_ends_early_when_no_runner_is_online(dag, monkeypatch, capsys):
@@ -257,8 +262,8 @@ def test_the_wait_ends_early_when_no_runner_is_online(dag, monkeypatch, capsys):
 @pytest.mark.parametrize(
     "runners",
     [
-        {**NONE_ONLINE, "orgs/o/actions/runners": (0, "1\n")},
-        {"repos/o/r/actions/runners": (0, "0\n")},
+        {**NONE_ONLINE, "orgs/o/actions/runners": (0, "mac\n")},
+        {"repos/o/r/actions/runners": (0, "")},
     ],
     ids=["one-online", "list-not-readable"],
 )
@@ -266,6 +271,40 @@ def test_the_wait_goes_on_when_a_runner_may_exist(dag, monkeypatch, capsys, runn
     _fake_gh(dag, monkeypatch, [_view("QUEUED")] * 20 + [_view("COMPLETED", "SUCCESS")], runners)
     assert dag._wait_for_gate(7, HEAD) == 0
     assert "no runner is online" not in capsys.readouterr().err
+
+
+def test_a_runner_gone_for_a_moment_does_not_end_the_wait(dag, monkeypatch, capsys):
+    gone, back = (0, ""), (0, "mac\n")
+    runners = {**NONE_ONLINE, "orgs/o/actions/runners": [gone, gone, back, gone, gone, back]}
+    _fake_gh(dag, monkeypatch, [_view("QUEUED")] * 12 + [_view("COMPLETED", "SUCCESS")], runners)
+    assert dag._wait_for_gate(7, HEAD) == 0
+    assert "no runner is online" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("variable", "recorded", "own"),
+    [
+        ("", "self-hosted", True),
+        ("", "hosted", False),
+        ("", None, False),
+        ("mine", "hosted", True),
+        ("ubuntu-24.04", "self-hosted", False),
+    ],
+)
+def test_the_runners_matter_only_when_the_checks_use_them(
+    monkeypatch, tmp_path: Path, variable: str, recorded: str | None, own: bool
+):
+    hook = tmp_path / ".agents/hooks/dag_workflow.py"
+    hook.parent.mkdir(parents=True)
+    shutil.copy(DAG, hook)
+    line = f"  ci_runner: {recorded}  # self-hosted | hosted\n" if recorded else ""
+    (tmp_path / ".agents/config.yaml").write_text(f"project:\n{line}")
+    spec = importlib.util.spec_from_file_location("dag_route", hook)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "_gh", lambda _a: (0, variable) if variable else (1, ""))
+    assert module._uses_own_runners() is own
 
 
 def _forget_the_choice(target: Path) -> None:
