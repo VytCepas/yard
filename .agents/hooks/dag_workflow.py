@@ -798,8 +798,115 @@ def cmd_push(branch: str | None, max_retries: int, *, force: bool = False) -> in
     return 1
 
 
+_GATE = "CI gate"  # the one check ci.yml requires
+_NO_RUNNER_AFTER = 60  # seconds without a verdict before the runners are looked up
+_NO_RUNNER_LOOKS = 3  # empty looks in a row: an ephemeral runner is gone for a moment between jobs
+
+
+def _has_gate() -> bool:
+    """True when this project's ci.yml reports the gate; a project without it owes none."""
+    workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    try:
+        return f"name: {_GATE}" in workflow.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def _gate_state(pr_number: int, sha: str | None = None) -> str:
+    """The gate on the PR's current head: green, red or pending.
+
+    With *sha*, a PR whose head GitHub has not moved to it yet is pending: the
+    checks it shows are the previous commit's.
+    """
+    code, out = _gh(["pr", "view", str(pr_number), "--json", "headRefOid,statusCheckRollup"])
+    try:
+        data = json.loads(out) if code == 0 else {}
+    except json.JSONDecodeError:
+        data = {}
+    if not data or (sha and data.get("headRefOid") != sha):
+        return "pending"
+    rollup = data.get("statusCheckRollup") or []
+    gate = [e for e in rollup if e.get("name") == _GATE]
+    if not gate or gate[-1].get("status") != "COMPLETED":
+        return "pending"
+    return "green" if gate[-1].get("conclusion") == "SUCCESS" else "red"
+
+
+def _uses_own_runners() -> bool:
+    """True when this project's checks wait for its own runners: CI_RUNS_ON, else ci_runner."""
+    code, out = _gh(["variable", "get", "CI_RUNS_ON"])
+    if code == 0 and out.strip():
+        return not re.match(r"(ubuntu|windows|macos)-", out.strip())
+    config = Path(__file__).resolve().parents[1] / "config.yaml"
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return re.search(r"^\s+ci_runner:\s*self-hosted\b", text, re.MULTILINE) is not None
+
+
+def _no_runner_online() -> bool:
+    """True only when the checks need this private repo's runners and none is online.
+
+    A public repo, or a list this login may not read, is never reported: the
+    wait then ends at its timeout instead of on a guess.
+    """
+    if not _uses_own_runners():
+        return False
+    code, out = _gh(["repo", "view", "--json", "isPrivate,isInOrganization,nameWithOwner"])
+    try:
+        repo = json.loads(out) if code == 0 else {}
+    except json.JSONDecodeError:
+        repo = {}
+    if not repo.get("isPrivate"):
+        return False
+    slug = repo["nameWithOwner"]
+    lists = [f"repos/{slug}/actions/runners"]
+    if repo.get("isInOrganization"):
+        lists.append(f"orgs/{slug.split('/')[0]}/actions/runners")
+    for path in lists:
+        code, out = _gh(
+            ["api", "--paginate", path, "--jq", '.runners[] | select(.status == "online") | .name']
+        )
+        if code != 0 or out.strip():
+            return False
+    return True
+
+
+def _wait_for_gate(pr_number: int, sha: str) -> int:
+    """Wait until the gate settles on *sha*; 0 only when it is green."""
+    raw = os.environ.get("PI_CI_TIMEOUT", "900")
+    timeout = int(raw) if raw.isdigit() and int(raw) else 900
+    waited = 0
+    empty_looks = 0
+    while True:
+        state = _gate_state(pr_number, sha)
+        if state == "green":
+            return 0
+        if state == "red":
+            sys.stderr.write(f"finish: '{_GATE}' failed on PR #{pr_number}; fix it, then re-run.\n")
+            return 1
+        if waited >= _NO_RUNNER_AFTER:
+            empty_looks = empty_looks + 1 if _no_runner_online() else 0
+            if empty_looks == _NO_RUNNER_LOOKS:
+                sys.stderr.write(
+                    "finish: no runner is online, so the checks will not start. Start one "
+                    "(.agents/docs/guides/self-hosted-ci-runner.md), or move this project to GitHub's "
+                    "machines: project-init upgrade --apply --ci-runner hosted\n"
+                )
+                return 1
+        if waited >= timeout:
+            sys.stderr.write(
+                f"finish: '{_GATE}' did not settle on PR #{pr_number} within {timeout}s "
+                "(PI_CI_TIMEOUT); the PR stays a draft. Re-run once it has.\n"
+            )
+            return 1
+        time.sleep(10)
+        waited += 10
+
+
 def cmd_promote(pr_number: int | None) -> int:
-    """Mark a draft PR ready for review."""
+    """Mark a draft PR ready for review, once its checks are green (#1226)."""
     if pr_number is None:
         pr_number = _detect_pr_number()
     if pr_number is None:
@@ -813,6 +920,12 @@ def cmd_promote(pr_number: int | None) -> int:
         _, url = _gh(["pr", "view", str(pr_number), "--json", "url", "-q", ".url"])
         sys.stdout.write(f"PR #{pr_number} is already ready for review: {url.strip()}\n")
         return 0
+    if _has_gate() and (state := _gate_state(pr_number)) != "green":
+        sys.stderr.write(
+            f"promote: '{_GATE}' is {state} on PR #{pr_number}; it leaves draft when that check is "
+            "green. finish_pr.sh waits for it.\n"
+        )
+        return 1
     code, _ = _gh(["pr", "ready", str(pr_number)])
     if code != 0:
         sys.stderr.write(f"promote: gh pr ready failed for #{pr_number}\n")
@@ -823,7 +936,7 @@ def cmd_promote(pr_number: int | None) -> int:
 
 
 def cmd_finish(pr_number: int | None, review_cycle: int | None) -> int:
-    """Push, promote, then hand off to monitor_pr.sh for CI/review/merge."""
+    """Push, wait for green, promote, then hand off to monitor_pr.sh for CI/review/merge."""
     # Resolve the PR BEFORE pushing so we push that PR's head branch, never
     # whatever happens to be checked out. Pushing the current branch first let
     # a concurrent branch switch make `finish` push an unrelated branch (PI-458).
@@ -855,6 +968,11 @@ def cmd_finish(pr_number: int | None, review_cycle: int | None) -> int:
     rc = cmd_push(head, 3)
     if rc != 0:
         return rc
+    if _has_gate():
+        _, sha = _git(["rev-parse", head])
+        rc = _wait_for_gate(pr_number, sha.strip())
+        if rc != 0:
+            return rc
     rc = cmd_promote(pr_number)
     if rc != 0:
         return rc

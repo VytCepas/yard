@@ -131,6 +131,9 @@ class ScaffoldInputs:
     # profile. "advisory" only from an explicit --enforcement advisory, which is
     # recorded (is_enforcement_lowered) so a posture checker sees it.
     enforcement: str = "hard"
+    # Where a private repo's checks run (#1226): its own runners, or GitHub's paid
+    # machines. A public repo always uses GitHub's, whatever this says.
+    ci_runner: str = "self-hosted"
 
 
 SUPPORTED_PYTHON_VERSIONS: tuple[str, ...] = ("3.11", "3.12", "3.13", "3.14")
@@ -505,6 +508,15 @@ def _profile_delivery_no_plugin(profile: str, explicit_no_plugin: bool) -> bool:
 ENFORCEMENT_LEVELS = ("hard", "advisory")
 
 
+CI_RUNNERS = ("self-hosted", "hosted")
+
+
+def ci_runner_variables(ci_runner: str) -> dict[str, str]:
+    """The recorded choice and the runner label ci.yml falls back to in a private repo (#1226)."""
+    label = "self-hosted" if ci_runner == "self-hosted" else "ubuntu-24.04"
+    return {"ci_runner": ci_runner, "ci_runner_label": label}
+
+
 def _profile_enforcement(profile: str, explicit: str | None = None) -> str:  # noqa: ARG001
     """Enforcement for a scaffold: ``hard`` whatever the profile (ADR-031).
 
@@ -856,6 +868,7 @@ def _build_variables(
         # records an explicit --enforcement advisory so it is never by omission.
         "profile": inputs.profile,
         "enforcement": _profile_enforcement(inputs.profile, inputs.enforcement),
+        **ci_runner_variables(inputs.ci_runner),
         "is_enforcement_lowered": "true" if inputs.enforcement == "advisory" else "",
         # Single trunk: feature PRs target 'main'. Pinned to 'main' (not the live
         # default branch) so the rendered workflows and gh_host's base_branch()
@@ -933,6 +946,7 @@ def _resolve_inputs(
         profile=profile,
         no_egress=args.no_egress,
         enforcement=args.enforcement or "hard",
+        ci_runner=args.ci_runner,
         python_version=args.python_version or "",
         review_cycles=_resolve_review_cycles(args, effective_lifecycle),
         delivery=delivery,

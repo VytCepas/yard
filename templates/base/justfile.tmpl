@@ -166,7 +166,7 @@ fast-ci: lint test
 ci-local-on:
     gh variable set CI_RUNS_ON --body self-hosted
 
-# back to GitHub-hosted runners
+# back to where `ci_runner` in .agents/config.yaml says (#1226)
 ci-local-off:
     gh variable delete CI_RUNS_ON
 
@@ -329,7 +329,7 @@ fast-ci: lint test
 ci-local-on:
     gh variable set CI_RUNS_ON --body self-hosted
 
-# back to GitHub-hosted runners
+# back to where `ci_runner` in .agents/config.yaml says (#1226)
 ci-local-off:
     gh variable delete CI_RUNS_ON
 {{/if node}}{{#if go}}# justfile — the canonical command interface (scaffolded by project-init).
@@ -492,7 +492,7 @@ fast-ci: lint test
 ci-local-on:
     gh variable set CI_RUNS_ON --body self-hosted
 
-# back to GitHub-hosted runners
+# back to where `ci_runner` in .agents/config.yaml says (#1226)
 ci-local-off:
     gh variable delete CI_RUNS_ON
 {{/if go}}{{#if rust}}# justfile — the canonical command interface (scaffolded by project-init).
@@ -662,7 +662,7 @@ fast-ci: lint test
 ci-local-on:
     gh variable set CI_RUNS_ON --body self-hosted
 
-# back to GitHub-hosted runners
+# back to where `ci_runner` in .agents/config.yaml says (#1226)
 ci-local-off:
     gh variable delete CI_RUNS_ON
 {{/if rust}}{{#if delivery_service}}

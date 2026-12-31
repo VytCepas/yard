@@ -98,6 +98,16 @@ def _upgrade_main(argv: list[str]) -> int:
         ),
     )
     p.add_argument(
+        "--ci-runner",
+        choices=["self-hosted", "hosted"],
+        default=None,
+        help=(
+            "Move a private repo's checks to its own runners, or back to GitHub's "
+            "machines (#1226). Omitted: the recorded choice, and hosted for a project "
+            "that never recorded one"
+        ),
+    )
+    p.add_argument(
         "--non-interactive",
         action="store_true",
         help="Accepted for CLI symmetry — upgrade never prompts unless -i is given",
@@ -236,6 +246,7 @@ def _upgrade_main(argv: list[str]) -> int:
         interactive=args.interactive,
         adopt=args.adopt_base,
         enforcement=args.enforcement,
+        ci_runner=args.ci_runner,
     )
     if args.apply and rc == 0:
         _print_undo_hint(git_status, target)

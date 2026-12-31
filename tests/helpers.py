@@ -109,6 +109,8 @@ def make_variables(**overrides: str) -> dict[str, str]:
         "egress_ok": "true",
         "profile": "individual",
         "enforcement": "hard",
+        "ci_runner": "self-hosted",
+        "ci_runner_label": "self-hosted",
         "is_enforcement_lowered": "",
         "base_branch": "main",
         "graphify": "",

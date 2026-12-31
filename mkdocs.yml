@@ -60,6 +60,7 @@ nav:
     - Strictest posture by default, every profile: decisions/0031-strict-posture-by-default.md
     - Agent-readiness gates: decisions/0032-agent-readiness-gates.md
     - Prose in words, memory tier 0, feature map, contract seam: decisions/0033-prose-words-memory-tier-zero-feature-map-seam.md
+    - Own runners by default in private repos: decisions/0034-own-runners-by-default.md
   - Development:
     - Template system: development/template-system.md
     - Memory descriptor: development/memory-descriptor.md

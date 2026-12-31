@@ -477,6 +477,16 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--ci-runner",
+        choices=["self-hosted", "hosted"],
+        default="self-hosted",
+        help=(
+            "Where a private repo's checks run (#1226): self-hosted (default: your own "
+            "runners, no paid minutes; register one first) or hosted (GitHub's machines). "
+            "A public repo always uses GitHub's"
+        ),
+    )
+    p.add_argument(
         "--no-egress",
         action="store_true",
         help=(
@@ -553,6 +563,7 @@ WIZARD_MECHANICAL_FLAGS: frozenset[str] = frozenset(
         "no_plugin",
         "no_egress",
         "enforcement",
+        "ci_runner",
         "non_interactive",
         "unevaluated_memory_tiers",
         "strict",

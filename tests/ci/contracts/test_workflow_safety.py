@@ -21,6 +21,10 @@ from tests.helpers import make_variables
 _ROOT = Path(__file__).resolve().parents[3]
 _TEMPLATES = sorted(_ROOT.glob("templates/*/dot_github/workflows/*"))
 _PRIVATE_RUNNER = "${{ github.event.repository.private && vars.CI_RUNS_ON || 'ubuntu-24.04' }}"
+# The same guard with the project's own default behind the variable (#1226).
+_OWN_RUNNER = (
+    "${{ github.event.repository.private && (vars.CI_RUNS_ON || '%s') || 'ubuntu-24.04' }}"
+)
 _SKIP_GUARD = "(vars.CI_RUNS_ON == '' || !github.event.repository.private)"
 _PUBLISHING = {
     ("deploy.yml", "build-push"),
@@ -520,7 +524,8 @@ def test_only_a_private_repository_can_leave_github_runners():
     for variant, name, _workflow, job_id, job in _all_jobs():
         runs_on = job["runs-on"]
         where = f"{variant} {name}:{job_id}"
-        assert runs_on == _PRIVATE_RUNNER or re.fullmatch(r"ubuntu-[\d.]+", runs_on), where
+        allowed = {_PRIVATE_RUNNER, _OWN_RUNNER % "self-hosted"}
+        assert runs_on in allowed or re.fullmatch(r"ubuntu-[\d.]+", runs_on), where
         condition = str(job.get("if", ""))
         if "CI_RUNS_ON" in condition:
             assert _SKIP_GUARD in condition, f"{where}: {condition}"
@@ -532,4 +537,5 @@ def test_the_variable_is_never_read_any_other_way():
             if line.lstrip().startswith("#"):
                 continue
             rest = line.replace(_PRIVATE_RUNNER, "").replace(_SKIP_GUARD, "")
+            rest = rest.replace(_OWN_RUNNER % "{{ci_runner_label}}", "")
             assert "vars.CI_RUNS_ON" not in rest.split("  # ", 1)[0], f"{path.name}: {line}"

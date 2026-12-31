@@ -42,6 +42,10 @@ gate needs the fix below.
 
 ## 3. Durable fix — self-hosted runner (zero billed minutes)
 
+`ci_runner: self-hosted` in `.agents/config.yaml` means a private repo's checks already
+run on your runners: if they hang, no runner is online, so start one. To move a project
+there for good, use `project-init upgrade --apply --ci-runner self-hosted`.
+
 Follow `.agents/docs/guides/self-hosted-ci-runner.md`: register a runner
 (**`--ephemeral` recommended**), verify it shows online under Settings →
 Actions → Runners, then:
