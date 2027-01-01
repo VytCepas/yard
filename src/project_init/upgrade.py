@@ -1316,14 +1316,37 @@ def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     return "\n".join(lines) + "\n" if restored else merged
 
 
+#: Ignore rules of the options ADR-035 removed; the upgrade leaves those files on disk.
+_RETIRED_IGNORES = (
+    "graphify-out/*",
+    ".cocoindex_code/",
+    ".agents/vault/.obsidian/workspace*",
+    ".agents/vault/.obsidian/cache",
+    ".agents/vault/.trash/",
+)
+
+
+def _keep_live_rules(merged: str, ours: str, target: Path) -> str:
+    """*merged* with the project's rules the render dropped that still cover a file."""
+    had, have = set(ours.splitlines()), set(merged.splitlines())
+    live = [
+        rule
+        for rule in _RETIRED_IGNORES
+        if rule in had - have and any(target.glob(rule.rstrip("/")))
+    ]
+    if live:
+        merged = "\n".join([*merged.splitlines(), *live]) + "\n"
+    return _keep_live_negations(merged, ours, target)
+
+
 def _kept_negations(rel: Path, current: bytes, new_bytes: bytes, target: Path) -> str | None:
-    """The render of an unedited .gitignore with its live ``!path`` lines kept, or None."""
+    """The render of an unedited .gitignore with its live rules kept, or None."""
     if rel.name != ".gitignore":
         return None
     ours, theirs = _decode(current), _decode(new_bytes)
     if ours is None or theirs is None:
         return None
-    kept = _keep_live_negations(theirs, ours, target)
+    kept = _keep_live_rules(theirs, ours, target)
     return None if kept == theirs else kept
 
 
@@ -1338,7 +1361,7 @@ def _repair_merge(rel: Path, merged: str, ours: str, target: Path) -> str:
         if _merge_problem(rel, merged):
             return _drop_duplicate_recipes(merged, ours)
     elif rel.name == ".gitignore":
-        return _keep_live_negations(merged, ours, target)
+        return _keep_live_rules(merged, ours, target)
     return merged
 
 

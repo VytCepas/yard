@@ -134,6 +134,34 @@ def test_an_unedited_gitignore_keeps_a_live_negation(tmp_path: Path) -> None:
     assert report.merge_results[Path(".gitignore")] == old
 
 
+@pytest.mark.parametrize("edited", [False, True], ids=["unedited", "edited"])
+def test_what_a_removed_option_left_stays_ignored(tmp_path: Path, edited: bool) -> None:
+    """ADR-035: the files stay on disk, so a `git add -A` must not start committing them."""
+    from project_init.upgrade import compute_drift, hash_bytes
+
+    repo, staging = tmp_path / "repo", tmp_path / "staging"
+    for rel in ("graphify-out/graph.json", "graphify-out/GRAPH_REPORT.md", ".cocoindex_code/x.db"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("x\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    gone = (
+        "graphify-out/*\n!graphify-out/GRAPH_REPORT.md\n.cocoindex_code/\n.agents/vault/.trash/\n"
+    )
+    old, new = f"build/\n{gone}.idea/\n", "build/\n.idea/\n"
+    (repo / ".gitignore").write_text("mine/\n" * edited + old)
+    staging.mkdir()
+    (staging / ".gitignore").write_text(new)
+    rel = Path(".gitignore")
+    record = {".gitignore": hash_bytes(old.encode())}
+    report = compute_drift(repo, staging, [rel], record, {".gitignore": old})
+    text = report.merge_results.get(rel, new)
+    (repo / ".gitignore").write_text(text)
+    assert _ignored(repo, "graphify-out/graph.json")
+    assert _ignored(repo, ".cocoindex_code/x.db")
+    assert not _ignored(repo, "graphify-out/GRAPH_REPORT.md")
+    assert ".agents/vault/.trash/" not in text, "a rule with nothing left to ignore goes"
+
+
 def test_a_clean_justfile_merge_still_merges() -> None:
     base = "lint:\n\techo\n"
     report = _classify("justfile", base, base + "\nmine:\n\tx\n", "theirs:\n\ty\n\n" + base)
