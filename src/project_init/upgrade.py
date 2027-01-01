@@ -1631,10 +1631,7 @@ def _memory_stack_from_flags(v: dict[str, str]) -> str:
 #: Template variables of the options ADR-035 removed. Dropped from a record on read,
 #: so an upgrade renders without them and re-records the project clean.
 _RETIRED_VARIABLES = (
-    "amp",
-    "antigravity",
     "cloud_oidc",
-    "cursor",
     "deploy_container",
     "deploy_enabled",
     "deploy_fly",
@@ -1644,7 +1641,6 @@ _RETIRED_VARIABLES = (
     "graphify",
     "iac",
     "iac_enabled",
-    "junie",
     "multi_model",
     "observability",
     "obsidian",
@@ -1689,7 +1685,7 @@ def _drop_retired_options(variables: dict[str, str]) -> dict[str, str]:
         v["agents"] = ",".join(kept)
         v["multi_agent"] = "true" if "codex" in kept else ""
         v["other_agents"] = "true" if len(kept) > 1 else ""
-    for key in (*_RETIRED_VARIABLES, "gemini"):
+    for key in (*_RETIRED_VARIABLES, *_RETIRED_AGENTS):
         v.pop(key, None)
     if used:
         sys.stderr.write(

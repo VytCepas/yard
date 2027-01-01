@@ -376,19 +376,12 @@ def generate_preset(name: str, *, extends: str, description: str = "", version: 
     return path
 
 
-# Agents whose native wiring ships as a template layer (PI-137); ollama is
-# instructions-level only. Single source for scaffold + upgrade (PI-189).
-_AGENT_LAYERS = ("codex",)
-
-
 # Version of the machine-readable descriptor contract a root orchestrator reads
 # (#498, ADR-025): the config.yaml `memory:` block schema + the top-level
 # descriptor fields. Bumped only when that contract changes shape — independent
 # of project_init_version (the tool version). A child config that PREDATES this
 # field is contract v0 by the reader's rule; the scaffolder always stamps current.
 CONTRACT_VERSION = "2"
-
-_MEMORY_TIERS = {"auto": "0"}
 
 #: Stack names older records carry. The descriptor contract keeps them readable for
 #: good (#466), so each resolves to the one stack that still ships instead of blanking
@@ -415,7 +408,7 @@ def memory_tier(memory_stack: str) -> str:
     descriptor: the config memory block is gated out). Aliases are resolved first
     (#958), so a retired stack name never renders a blank ``tier:``.
     """
-    return _MEMORY_TIERS.get(normalize_memory_stack(memory_stack), "")
+    return "0" if normalize_memory_stack(memory_stack) == "auto" else ""
 
 
 def memory_layers(memory_stack: str) -> list[str]:
@@ -457,7 +450,7 @@ def overlay_layers(
         extra = [*extra, "lifecycle"]
         if no_plugin:
             extra = [*extra, "lifecycle-fallback"]
-    return [*extra, *(a for a in _AGENT_LAYERS if a in chosen)]
+    return [*extra, "codex"] if "codex" in chosen else extra
 
 
 def marketplace_source_vars(repo_url: str) -> dict[str, str]:
@@ -1022,11 +1015,6 @@ def _apply_preset_vars(variables: dict[str, str], preset: dict[str, Any]) -> dic
     return merged
 
 
-# Harness directory each non-Claude surface gets. ollama and vscode generate no
-# directory of their own, so neither is listed.
-_SURFACE_DIRS = {"codex": ".codex/"}
-
-
 def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     """Gate flags for what the rendered instructions may name (harbor#967).
 
@@ -1050,7 +1038,7 @@ def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
     has_code_map = any((docs / name).is_file() for name in ("code-map.md", "CODE_MAP.md"))
     can_make_code_map = bool(has_just and variables.get("python"))
     agents = [a.strip() for a in variables.get("agents", "").split(",")]
-    dirs = ", ".join(f"`{_SURFACE_DIRS[a]}`" for a in agents if a in _SURFACE_DIRS)
+    dirs = "`.codex/`" if "codex" in agents else ""
     # A project with no language template runs its own recorded commands in CI (yard#1162 #27).
     own = not any(variables.get(lang) for lang in ("python", "node", "go", "rust"))
     lint = variables.get("lint_command", "") if own else ""

@@ -63,7 +63,7 @@ def option_line(index: int, name: str, description: str, *, recommended: bool = 
 
     Centralises the ``[key]N[/key]. name — desc`` format so choosers can't
     drift apart (the preset/mcp group used to style the number, the
-    delivery/deploy/iac group the name).
+    delivery/deploy group the name).
     """
     mark = "  [recommend](recommended)[/recommend]" if recommended else ""
     return f"  [key]{index}[/key]. [heading]{name}[/heading] — [muted]{description}[/muted]{mark}"

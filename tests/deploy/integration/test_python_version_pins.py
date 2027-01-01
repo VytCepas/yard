@@ -162,7 +162,6 @@ def _wizard(
     # prompts bind positionally.
     monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: set(opened))
     monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-    monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
     monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "auto")
     monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "github")
     monkeypatch.setattr(_wiz, "_choose_review_cycles_interactive", lambda *a, **k: 2)

@@ -444,7 +444,6 @@ _ADDED_SINCE_BASELINE = {
     ".github/workflows/validate-pr.yml",
     # Hosted-pinned jobs skip when CI_RUNS_ON is set (deliberate if: guard).
     ".github/workflows/review-status.yml",
-    ".agents/skills/report-upstream-issue/SKILL.md",
     ".agents/skills/index.md",
     ".agents/project-init.md",
     ".agents/config.yaml",

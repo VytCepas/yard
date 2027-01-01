@@ -24,7 +24,7 @@ No MCP is installed by default. These in particular are intentionally absent —
 
 The DB MCPs were removed in PI-387: the reference servers (`@modelcontextprotocol/server-postgres`, `mcp-server-sqlite`) were archived with unpatched SQL-injection CVEs, and a DB MCP overlaps with the agent's native shell access — the same rationale as Filesystem above. A project that wants structured, guard-railed DB access can add a maintained server (e.g. `@bytebase/dbhub`) itself.
 
-**No third-party MCP servers ship with this scaffold** (decided 2026-11-26): none are pinned and none are run resident. Docs lookup uses the docs the installed package ships or WebFetch; browser automation uses a pinned CLI, not an MCP server. A project that needs a server adds it itself, pinned, and records it in `.agents/governance/ai-declarations.md` when governance is on.
+**No third-party MCP servers ship with this scaffold** (decided 2026-11-26): none are pinned and none are run resident. Docs lookup uses the docs the installed package ships or WebFetch; browser automation uses a pinned CLI, not an MCP server. A project that needs a server adds it itself, pinned.
 
 ## Consequences
 

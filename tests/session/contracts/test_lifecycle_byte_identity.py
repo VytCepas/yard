@@ -454,7 +454,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/hooks/prod_guard.py",
     # #606: the pre-edit issue guard — a new lifecycle hook, not lifecycle-move drift.
     ".agents/hooks/admission_issue_edit.py",
-    ".agents/skills/report-upstream-issue/SKILL.md",
     ".agents/skills/index.md",
     # ... and its discoverability rows in the surface-independent skill tables.
     ".agents/project-init.md",

@@ -181,7 +181,6 @@ class TestWizardCapture:
         monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"delivery"})
         monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "service")
         monkeypatch.setattr(_wiz, "_choose_deploy_interactive", lambda: "cloud-run")
-        monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
         monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
         inputs = __main__._gather_inputs_interactive(
             default_name="proj", no_plugin=False, profile="individual"
@@ -202,7 +201,6 @@ class TestWizardCapture:
         monkeypatch.setattr(_wiz, "_prompt", fake_prompt)
         monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"delivery"})
         monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-        monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
         monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
         inputs = __main__._gather_inputs_interactive(
             default_name="proj", no_plugin=False, profile="individual"
