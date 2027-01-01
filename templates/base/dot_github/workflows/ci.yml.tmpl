@@ -84,10 +84,11 @@ jobs:
           tested() {
             head="$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\") | .head.sha][0] // \"\"")" || return 1
             [ -n "$head" ] || return 1
-            gate="$(gh api "repos/$GH_REPO/commits/$head/check-runs?check_name=CI%20gate&filter=latest" --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion][0] // ""')" || return 1
-            [ "$gate" = "success" ] || return 1
+            gate="$(gh api "repos/$GH_REPO/commits/$head/check-runs?check_name=CI%20gate&filter=latest" --jq '[.check_runs[] | select(.app.slug == "github-actions") | "\(.conclusion) \(.id)"][0] // ""')" || return 1
+            [ "${gate%% *}" = "success" ] || return 1
+            # Not the head's own tree: CI tested the head merged into its base (#1228).
+            tested_tree="$(gh api "repos/$GH_REPO/check-runs/${gate#* }/annotations" --jq '[.[] | select(.title == "Tested code") | .message][0] // ""')" || return 1
             merged_tree="$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)" || return 1
-            tested_tree="$(gh api "repos/$GH_REPO/git/commits/$head" --jq .tree.sha)" || return 1
             [ -n "$merged_tree" ] && [ "$merged_tree" = "$tested_tree" ]
           }
           if tested; then
@@ -1475,6 +1476,18 @@ jobs:
             fi
           done
           echo "All required jobs passed."
+      - name: Record the code this run tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          # `merged-check` reads this notice; without it CI only runs once more after the merge.
+          if tree="$(gh api "repos/$GH_REPO/git/commits/$SHA" --jq .tree.sha)" && [ -n "$tree" ]; then
+            echo "::notice title=Tested code::$tree"
+          else
+            echo "::warning::Could not read which code this run tested; CI will run again after the merge."
+          fi
 {{#if governance}}
   # ADR-018 (#412): governance-as-code. Validates every real
   # .agents/governance/**/SYSTEM_CARD.md and fails on missing/placeholder fields,

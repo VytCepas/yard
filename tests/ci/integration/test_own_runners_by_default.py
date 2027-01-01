@@ -119,17 +119,23 @@ if args[0] == "api":
 """
 
 
+def _note(title: str, message: str) -> dict[str, str]:
+    return {"title": title, "message": message}
+
+
 def _answers(**over: object) -> dict[str, object]:
     pull = {"merged_at": "2026-01-01", "merge_commit_sha": SHA, "head": {"sha": HEAD}}
-    gate = {"app": {"slug": "github-actions"}, "conclusion": "success"}
+    gate = {"id": 5, "app": {"slug": "github-actions"}, "conclusion": "success"}
     base: dict[str, object] = {
         f"commits/{SHA}/pulls": [pull],
         f"commits/{HEAD}/check-runs": {"check_runs": [gate]},
         f"git/commits/{SHA}": {"tree": {"sha": "tree"}},
-        f"git/commits/{HEAD}": {"tree": {"sha": "tree"}},
+        f"git/commits/{HEAD}": {"tree": {"sha": "head-tree"}},
+        "check-runs/5/annotations": [_note("other", "older"), _note("Tested code", "tree")],
     }
     names = {"pulls": f"commits/{SHA}/pulls", "gate": f"commits/{HEAD}/check-runs"}
-    names["tested_tree"] = f"git/commits/{HEAD}"
+    names["head_tree"] = f"git/commits/{HEAD}"
+    names["notes"] = "check-runs/5/annotations"
     return {**base, **{names[key]: value for key, value in over.items()}}
 
 
@@ -150,29 +156,59 @@ def _answers(**over: object) -> dict[str, object]:
             True,
         ),
         ({"gate": {"check_runs": [{"app": {"slug": "other"}, "conclusion": "success"}]}}, True),
-        ({"tested_tree": {"tree": {"sha": "older"}}}, True),
-        ({"tested_tree": None}, True),
+        ({"notes": [_note("Tested code", "older")]}, True),
+        # #1228: CI tested the head merged into its base, so the head's own tree proves nothing.
+        ({"notes": [_note("Tested code", "older")], "head_tree": {"tree": {"sha": "tree"}}}, True),
+        ({"notes": []}, True),
+        ({"notes": None}, True),
         ({"pulls": None}, True),
     ],
-    ids=["tested", "no-pr", "unmerged", "no-gate", "red", "forged", "moved", "no-tree", "api-down"],
+    ids=[
+        "tested",
+        "no-pr",
+        "unmerged",
+        "no-gate",
+        "red",
+        "forged",
+        "moved",
+        "only-the-head-matches",
+        "no-record",
+        "record-not-readable",
+        "api-down",
+    ],
 )
 def test_ci_starts_after_a_merge_only_for_untested_code(
     project: Path, tmp_path: Path, over: dict, starts: bool
 ):
     script = steps(job(load_workflow(project), "merged-check"))[0]["run"]
+    done = _run(script, tmp_path, _answers(**over), BEFORE=BEFORE, BRANCH="main")
+    assert done.returncode == 0, done.stderr
+    started = f"workflow run ci.yml --ref main -f base={BEFORE}" in (tmp_path / "log").read_text()
+    assert started is starts, done.stdout
+
+
+def _run(script: str, tmp_path: Path, answers: dict, **extra: str):
     stub = tmp_path / "gh"
     stub.write_text(GH)
     stub.chmod(0o755)
-    log = tmp_path / "log"
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GH_LOG": str(log)}
-    env |= {"GH_ANSWERS": json.dumps(_answers(**over)), "GH_REPO": "o/r", "SHA": SHA}
-    env |= {"BEFORE": BEFORE, "BRANCH": "main"}
-    done = subprocess.run(
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GH_LOG": str(tmp_path / "log")}
+    env |= {"GH_ANSWERS": json.dumps(answers), "GH_REPO": "o/r", "SHA": SHA, **extra}
+    return subprocess.run(
         ["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60
     )
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq, as gh --jq does")
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_gate_records_the_code_it_tested(project: Path, tmp_path: Path, readable: bool):
+    """`merged-check` reads this record (#1228); without one the gate stays green and CI reruns."""
+    gate = steps(job(load_workflow(project), "ci-gate"))
+    assert "needs.*.result" in gate[0]["env"]["RESULTS"], "a red run must stop before the record"
+    assert gate[1]["env"]["SHA"] == "${{ github.sha }}", "the commit that the jobs checked out"
+    tree = {"tree": {"sha": "tree"}} if readable else None
+    done = _run(gate[1]["run"], tmp_path, {f"git/commits/{SHA}": tree})
     assert done.returncode == 0, done.stderr
-    started = f"workflow run ci.yml --ref main -f base={BEFORE}" in log.read_text()
-    assert started is starts, done.stdout
+    assert ("::notice title=Tested code::tree\n" in done.stdout) is readable
 
 
 @pytest.fixture
