@@ -189,6 +189,10 @@ _OLD_TOKEN = re.compile(
 )
 # Never compared or touched by an upgrade, or not the project's own text.
 _UNREAD = (".git/", ".agents/memory/", ".agents/vault/", "vendor/", "gates/naming.baseline")
+# Skills ADR-035 removed: the upgrade leaves the project's copies as they were.
+_RETIRED = re.compile(
+    r"^\.(agents|claude)/skills/(diagram|report_upstream_issue|session_summary|status)/"
+)
 
 
 def test_nothing_in_the_project_names_an_old_path(upgraded: tuple[Path, set[str]]) -> None:
@@ -197,12 +201,15 @@ def test_nothing_in_the_project_names_an_old_path(upgraded: tuple[Path, set[str]
     hits: list[str] = []
     for f in sorted(p for p in target.rglob("*") if p.is_file()):
         rel = f.relative_to(target).as_posix()
-        if rel.startswith(_UNREAD) or rel in SHIMMED_OLD_PATHS:
+        if rel.startswith(_UNREAD) or rel in SHIMMED_OLD_PATHS or _RETIRED.match(rel):
             continue
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
+        if f.name == ".upgrade-base.json":
+            kept = {k: v for k, v in json.loads(text).items() if not _RETIRED.match(k)}
+            text = json.dumps(kept)
         hits += [f"{rel}: {m.group(1)}" for m in _OLD_TOKEN.finditer(text)]
     assert not hits, "old names still referenced:\n" + "\n".join(hits[:40])
 
