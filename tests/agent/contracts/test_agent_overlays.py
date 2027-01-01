@@ -337,9 +337,23 @@ class TestAgentGuardAdapter:
         assert "prod_guard" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
     @pytest.mark.parametrize("dialect", ["cursor", "antigravity"])
-    def test_a_retired_dialect_blocks_nothing_and_does_not_crash(
-        self, tmp_path: Path, dialect: str
-    ):
-        """An old hooks file left in a project still calls the adapter with its dialect."""
+    def test_an_old_surfaces_payload_is_let_through(self, tmp_path: Path, dialect: str):
+        """A hooks file an older scaffold left behind still calls the adapter. Its payload
+        is not Codex's, so the adapter gives no verdict and the surface runs the command;
+        git hooks and CI bind it (ADR-007)."""
         target = _scaffold_agents(tmp_path / "p", "codex")
-        self._run_adapter(target, dialect, "ls")
+        command = "terraform destroy -auto-approve"
+        payloads = {
+            "cursor": {"command": command},
+            "antigravity": {"toolCall": {"args": {"CommandLine": command}}},
+        }
+        adapter = target / ".agents" / "hooks" / "admission_agent_adapter.py"
+        done = subprocess.run(
+            [sys.executable, str(adapter), dialect],
+            input=json.dumps(payloads[dialect]),
+            capture_output=True,
+            text=True,
+            cwd=target,
+            check=False,
+        )
+        assert (done.returncode, done.stdout) == (0, "")

@@ -3,7 +3,7 @@ title: CI architecture the scaffolder generates into downstream projects (templa
 ---
 flowchart TB
     subgraph SRC["Source of truth (this repo)"]
-        TPL["templates/base/dot_github/workflows/ci.yml.tmpl\n(handlebars-gated: {{#if python/node/go/rust}}\n{{#if lifecycle}} {{#if delivery_service}} {{#if governance}})"]
+        TPL["templates/base/dot_github/workflows/ci.yml.tmpl\n(handlebars-gated: {{#if python/node/go/rust}}\n{{#if lifecycle}} {{#if delivery_service}})"]
     end
     TPL -->|"project-init scaffold run"| TARGET[("target project repo\n.github/ + .agents/")]
 
@@ -39,8 +39,7 @@ flowchart TB
         LS["license-scan"]
         FZ["fuzz (go only)"]
         SC["scorecard\nOpenSSF, PINNED ubuntu-24.04\n(never follows CI_RUNS_ON)"]
-        GOV["governance {{#if governance}}\nvalidates AI system cards"]
-        GATE["ci-gate\nREQUIRED CHECK\nneeds: lint-and-test, secret-scan[, governance]\nMUST follow CI_RUNS_ON var so it can still run\nduring a billing lockout"]
+        GATE["ci-gate\nREQUIRED CHECK\nneeds: lint-and-test, secret-scan, …\nMUST follow CI_RUNS_ON var so it can still run\nduring a billing lockout"]
         VALIDATEPR["validate-pr.yml.tmpl\nPR title + Closes-keyword lint"]
         ISSUEVAL["issue-validation.yml\nvalidates issue metadata"]
         REVSTATUST["review-status.yml\nmirrors review decision -> commit status"]
@@ -50,7 +49,6 @@ flowchart TB
         LT --> IT --> MT
         LT --> GATE
         SS --> GATE
-        GOV --> GATE
     end
 
     TARGET -->|"push / PR"| CIWF

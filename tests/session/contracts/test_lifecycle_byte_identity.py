@@ -294,6 +294,10 @@ Exception (harbor#1972): the two blank note pages `user-role.md` and `feedback-c
 way to one table, `user-rules.md`; the notes' index, the memory guide and, in the no-plugin combos,
 the save-memory skill name it. Those keys were dropped, added or re-pinned, in all four fixtures, by
 a re-pin that refused to write if any other key had drifted.
+
+Exception (PI-1230, ADR-035): the baseline is the `auto` scaffold now. The vault files, the
+skills and the hook that were removed left it, and only files that change edited were re-pinned,
+after verifying every other file still matched.
 """
 
 from __future__ import annotations

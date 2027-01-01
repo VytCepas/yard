@@ -1676,14 +1676,14 @@ def _drop_retired_options(variables: dict[str, str]) -> dict[str, str]:
         if v.get(key)
     ]
     if v.get("memory_stack") and normalize_memory_stack(v["memory_stack"]) != v["memory_stack"]:
-        used.append(f"memory stack {v['memory_stack']}")
+        used.append(f"memory stack {v['memory_stack']} (now auto)")
         v["memory_stack"] = normalize_memory_stack(v["memory_stack"])
         v["memory_tier"] = memory_tier(v["memory_stack"])
     if v.get("deploy_target") in _RETIRED_DEPLOY_TARGETS:
         used.append(f"deploy target {v['deploy_target']}")
         v["deploy_target"] = "none"
     agents = _recorded_agents(v)
-    kept = [a for a in agents if a not in _RETIRED_AGENTS]
+    kept = [a for a in agents if a not in _RETIRED_AGENTS] or ["claude"]
     if kept != agents:
         used += [a for a in agents if a in _RETIRED_AGENTS]
         v["agents"] = ",".join(kept)
@@ -1695,6 +1695,13 @@ def _drop_retired_options(variables: dict[str, str]) -> dict[str, str]:
         sys.stderr.write(
             f"note: this project records {', '.join(used)}, which project-init no longer "
             "ships (ADR-035); the files are left in place, not removed or updated.\n"
+        )
+    hooked = [a for a in agents if a in ("antigravity", "cursor")]
+    if hooked:
+        # Their hooks files call the shared adapter, which now answers Codex only.
+        sys.stderr.write(
+            f"note: the command guard no longer blocks in {', '.join(hooked)}; delete the hooks "
+            "file left behind (.cursor/hooks.json, .agents/hooks.json). Git hooks and CI still bind.\n"
         )
     return v
 

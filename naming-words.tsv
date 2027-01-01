@@ -1,5 +1,4 @@
 id	note
-amp	tool: the Amp coding agent, a harness project-init scaffolds for (templates/amp)
 autofix	technical: a linter applying its own fixes (ruff --fix); the post-edit lint hook must not autofix mid-edit
 clippy	tool: the Rust linter, configured by clippy.toml
 decomposition	English

@@ -1,6 +1,6 @@
 {{#if deploy_cloud_run}}# Cloud integration seam — OIDC + env contract
 
-This project's deploy/infra workflows authenticate to your cloud with **OpenID
+This project's deploy workflow authenticates to your cloud with **OpenID
 Connect (OIDC)** — short-lived, federated tokens, **no long-lived keys in repo
 secrets**. project-init scaffolds the *workflow side* of that handshake and stops
 at the cloud boundary. The *cloud side* — the workload-identity provider, the
@@ -9,52 +9,37 @@ service account/role, org policies, monitoring, and the rest of the landing zone
 not something this scaffolder provisions. This file is the **contract** between
 the two.
 
-## What the workflows expect (the env contract)
+## What the workflow expects (the env contract)
 
 Set these as **repo (or environment) variables/secrets** — the landing zone /
-your cloud setup provides the values. The deploy (`deploy.yml`) and infra
-(`infrastructure.yml`) workflows read them in their OIDC login step. A Cloud Run
-target ships that step (Workload Identity Federation, no key file); for another
-cloud, add it where the workflow says so.
+your cloud setup provides the values. `deploy.yml` reads them in its OIDC login
+step (Workload Identity Federation, no key file).
 
 **GCP (workload identity federation):**
 | Name | Kind | Meaning |
 |------|------|---------|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | variable | full WIF provider resource name |
 | `GCP_SERVICE_ACCOUNT` | environment variable | service account `deploy.yml` impersonates |
-| `GCP_PLAN_SERVICE_ACCOUNT` | variable | read-only account for `tofu plan` |
-| `GCP_APPLY_SERVICE_ACCOUNT` | variable | account for `tofu apply`, never the plan one |
 | `GCP_PROJECT_ID` | variable | target project |
 | `GCP_REGION` | variable | deploy region (e.g. Cloud Run) |
-
-**AWS (OIDC role):**
-| Name | Kind | Meaning |
-|------|------|---------|
-| `AWS_ROLE_ARN` | variable | role the workflow assumes via OIDC |
-| `AWS_REGION` | variable | target region |
 
 ## What the cloud side must provide (the OIDC trust contract)
 
 1. An OIDC trust between the cloud and GitHub's token issuer
    (`https://token.actions.githubusercontent.com`), scoped to **this repository**
-   (and ideally to the `production` / `infra-apply` environments).
+   (and ideally to the `staging` / `production` environments).
 2. A service account / role with **least-privilege** permissions for what the
    workflow deploys — and *no* standing credentials handed to the repo.
 3. The variable values above.
 
-Keep plan and apply apart **in the trust conditions**, not only in the workflow: a
-pull request can edit the workflow that runs on it. Allow the apply account only
-for subject `repo:<owner>/<repo>:environment:infra-apply` (and restrict that
-environment to the default branch), the deploy account for the `staging` and
-`production` environments, and give the plan account read access only.
+Limit the deploy account **in the trust conditions**, not only in the workflow: a
+pull request can edit the workflow that runs on it. Allow it only for the subjects
+`repo:<owner>/<repo>:environment:staging` and `…:environment:production`, and
+restrict both environments to the default branch.
 
 Set `GCP_SERVICE_ACCOUNT` on each environment (Settings → Environments), not on the
 repository, with a different account for `staging` and `production`: one shared
 account lets a staging run change production.
-
-**Anyone who can open a pull request from a branch of this repository can use the
-plan account** and read all it can read, including state and any secrets in it.
-Grant it nothing you would not show every such person.
 
 ## Secret Manager, at fixed versions
 
@@ -75,5 +60,5 @@ account only. The deploy account does not need to read any value.
 Governance, monitoring, IAM, org policies, and the landing zone are **out of
 scope for project-init** (ADR-015). They belong to a separate platform product
 that this contract plugs into — keep that product's lifecycle independent of this
-repo. The scaffolded workflows are the consumer; the landing zone is the provider.
+repo. The scaffolded workflow is the consumer; the landing zone is the provider.
 {{/if deploy_cloud_run}}

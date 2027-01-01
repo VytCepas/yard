@@ -70,6 +70,7 @@ def test_a_record_with_every_retired_option_upgrades_clean(tmp_path: Path, prese
     said = capsys.readouterr().err
     for name in ("AI governance", "observability", "multi-model", "OpenTofu", "fly", "cursor"):
         assert name in said, name
+    assert "no longer blocks in cursor, antigravity" in said
 
     recorded_preset, variables, _manifest, _migrated = read_scaffold_record(target)
     assert recorded_preset == "auto"
@@ -88,12 +89,21 @@ def test_a_record_with_every_retired_option_upgrades_clean(tmp_path: Path, prese
     assert "no longer" not in again.err
 
 
-def test_a_lone_retired_surface_leaves_a_claude_only_project(tmp_path: Path):
+def test_a_lone_retired_surface_leaves_a_claude_only_project(tmp_path: Path, capsys):
     target = _scaffold(tmp_path / "p")
     _record(target, "auto", {"agents": "claude,cursor", "cursor": "true", "other_agents": "true"})
     _preset, variables, _manifest, _migrated = read_scaffold_record(target)
     assert variables["agents"] == "claude"
     assert variables["multi_agent"] == variables["other_agents"] == ""
+    assert "no longer blocks in cursor;" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("recorded", ["cursor", "gemini", "amp,junie"])
+def test_a_record_of_retired_agents_only_falls_back_to_claude(tmp_path: Path, recorded: str):
+    target = _scaffold(tmp_path / "p")
+    _record(target, "auto", {"agents": recorded})
+    _preset, variables, _manifest, _migrated = read_scaffold_record(target)
+    assert variables["agents"] == "claude"
 
 
 def test_upgrade_keeps_the_files_retired_options_wrote(tmp_path: Path, capsys):
@@ -104,6 +114,10 @@ def test_upgrade_keeps_the_files_retired_options_wrote(tmp_path: Path, capsys):
         ".agents/governance/SYSTEM_CARD.md": "a card\n",
         ".agents/multi-model/config.json": "{}\n",
         "infrastructure/main.tf": "# mine\n",
+        # From before the rename to the naming standard: not moved either.
+        "infra/main.tf": "# older\n",
+        ".agents/governance/AI_USAGE_POLICY.md": "a policy\n",
+        ".agents/scripts/setup_graphify.sh": "#!/bin/sh\n",
     }
     for rel, text in kept.items():
         (target / rel).parent.mkdir(parents=True, exist_ok=True)

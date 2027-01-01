@@ -49,11 +49,8 @@ _SCAFFOLD_ARGS = [
     "--language",
     "python",
     "--no-plugin",
-    "--governance",
-    "--iac",
-    "opentofu",
     "--agents",
-    "claude,codex,junie",
+    "claude,codex",
 ]
 
 
@@ -143,7 +140,7 @@ def upgraded(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, set[str]]:
 def test_the_scaffold_before_had_the_old_names(upgraded: tuple[Path, set[str]]) -> None:
     """Guards the fixture: a scaffold that never had the old names proves nothing."""
     _target, had = upgraded
-    for must in (".agents/scripts/monitor_pr.sh", ".agents/hooks/_py.sh", "PLAN.md", "infra"):
+    for must in (".agents/scripts/monitor_pr.sh", ".agents/hooks/_py.sh", "PLAN.md"):
         assert must in had, f"the {_BEFORE[:7]} scaffold has no {must}"
 
 
@@ -188,8 +185,7 @@ _OLD_TOKEN = re.compile(
         for o, _n in sorted(RENAMED_LEAVES, key=lambda p: -len(p[0]))
         if o not in {Path(s).name for s in SHIMMED_OLD_PATHS}
     )
-    + r"|docs/adr/|\.agents/docs/decisions/|skills/INDEX\.md|CODE_MAP\.md|NIST_RMF_CROSSWALK|AI_USAGE_POLICY"
-    + r"|working-directory: infra|\"infra/\*\*\")(?![A-Za-z0-9_])"
+    + r"|docs/adr/|\.agents/docs/decisions/|skills/INDEX\.md|CODE_MAP\.md)(?![A-Za-z0-9_])"
 )
 # Never compared or touched by an upgrade, or not the project's own text.
 _UNREAD = (".git/", ".agents/memory/", ".agents/vault/", "vendor/", "gates/naming.baseline")
