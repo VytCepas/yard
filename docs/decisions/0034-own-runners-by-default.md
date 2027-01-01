@@ -25,6 +25,7 @@ A private scaffold ran its checks on GitHub's paid machines, and again after the
 - A public repo always uses GitHub's machines. They are free there, and a fork's code must not run on a private machine.
 - The checks run on the draft pull request. `promote-review.sh` and `finish-pr.sh` take it out of draft only when `CI gate` is green on its current head.
 - After a merge only `merged-check` runs. It starts the rest when the merged tree is not the tree the pull request tested, and on any doubt.
+- `CI gate` writes the tree it tested as a notice on its own check, and `merged-check` compares with that. The branch head's tree is not it: CI tests the head merged into its base (#1228).
 - `finish-pr.sh` says so when no runner is online. A workflow cannot: its token may not list runners.
 
 ## Rejected

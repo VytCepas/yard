@@ -24,6 +24,7 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ### Bug Fixes
 
+- *(PI-1228)* After a merge, `merged-check` compares with the code that `CI gate` tested, not with the branch head: untested code is no longer skipped, and a branch that was behind its base no longer runs CI twice
 - The lifecycle guard names the wait alone for `gh pr checks --watch`; it named a command that also merges
 - A `git push` that only deletes on the remote passes when it is written out (`git push origin --delete <branch>`); it was sent to the push script, which cannot delete
 - The refusal of a raw merge says that the merge script prints the repository's own merge gate where there is one
