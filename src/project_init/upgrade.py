@@ -1328,14 +1328,15 @@ _RETIRED_IGNORES = (
 
 def _keep_live_rules(merged: str, ours: str, target: Path) -> str:
     """*merged* with the project's rules the render dropped that still cover a file."""
-    had, have = set(ours.splitlines()), set(merged.splitlines())
-    live = [
-        rule
-        for rule in _RETIRED_IGNORES
-        if rule in had - have and any(target.glob(rule.rstrip("/")))
-    ]
-    if live:
-        merged = "\n".join([*merged.splitlines(), *live]) + "\n"
+    had, lines = ours.splitlines(), merged.splitlines()
+    for rule in _RETIRED_IGNORES:
+        if rule not in had or rule in lines or not any(target.glob(rule.rstrip("/"))):
+            continue
+        # The last match wins, so the rule goes back above the exceptions that followed it.
+        later = {ln for ln in had[had.index(rule) :] if ln.lstrip().startswith("!")}
+        at = next((i for i, ln in enumerate(lines) if ln in later), len(lines))
+        lines.insert(at, rule)
+        merged = "\n".join(lines) + "\n"
     return _keep_live_negations(merged, ours, target)
 
 
@@ -1672,6 +1673,8 @@ _RETIRED_VARIABLES = (
     "rag_wired",
 )
 _RETIRED_AGENTS = ("gemini", "antigravity", "cursor", "amp", "junie")
+#: The hooks file each retired surface used to call the shared guard adapter.
+_RETIRED_HOOKS = {"antigravity": ".agents/hooks.json", "cursor": ".cursor/hooks.json"}
 _RETIRED_DEPLOY_TARGETS = ("fly", "k8s", "registry", "custom")
 #: Presets a record may still name; their layers now come from the recorded stack alone.
 _RETIRED_PRESETS = ("governed", "obsidian-only", "obsidian-graphify")
@@ -1715,12 +1718,13 @@ def _drop_retired_options(variables: dict[str, str]) -> dict[str, str]:
             f"note: this project records {', '.join(used)}, which project-init no longer "
             "ships (ADR-035); the files are left in place, not removed or updated.\n"
         )
-    hooked = [a for a in agents if a in ("antigravity", "cursor")]
-    if hooked:
-        # Their hooks files call the shared adapter, which now answers Codex only.
+    hooked = {a: _RETIRED_HOOKS[a] for a in agents if a in _RETIRED_HOOKS}
+    if hooked and "codex" in kept:
+        # Codex keeps the shared adapter rendered, and it now answers Codex only. Without
+        # Codex the old adapter stays as it was and still blocks.
         sys.stderr.write(
-            f"note: the command guard no longer blocks in {', '.join(hooked)}; delete the hooks "
-            "file left behind (.cursor/hooks.json, .agents/hooks.json). Git hooks and CI still bind.\n"
+            f"note: after the upgrade the command guard no longer blocks in {', '.join(hooked)}; "
+            f"delete {', '.join(hooked.values())}, left behind. Git hooks and CI still bind.\n"
         )
     return v
 

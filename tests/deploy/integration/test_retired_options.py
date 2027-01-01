@@ -95,7 +95,20 @@ def test_a_lone_retired_surface_leaves_a_claude_only_project(tmp_path: Path, cap
     _preset, variables, _manifest, _migrated = read_scaffold_record(target)
     assert variables["agents"] == "claude"
     assert variables["multi_agent"] == variables["other_agents"] == ""
-    assert "no longer blocks in cursor;" in capsys.readouterr().err
+    # Without Codex the old adapter is not replaced, so its guard still blocks: no note.
+    assert "no longer blocks" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("agent", "hooks"), [("cursor", ".cursor/hooks.json"), ("antigravity", ".agents/hooks.json")]
+)
+def test_the_guard_note_names_the_one_hooks_file(tmp_path: Path, agent: str, hooks: str, capsys):
+    target = _scaffold(tmp_path / "p", "--agents", "codex")
+    _record(target, "auto", {"agents": f"claude,codex,{agent}"})
+    capsys.readouterr()
+    read_scaffold_record(target)
+    said = capsys.readouterr().err
+    assert f"no longer blocks in {agent}; delete {hooks}," in said
 
 
 @pytest.mark.parametrize("recorded", ["cursor", "gemini", "amp,junie"])

@@ -39,7 +39,7 @@ A removed flag fails and names this record. It is not accepted in silence.
 ## What happens to an existing project
 
 - `upgrade` drops the retired options from the record and says which it found. An old agent, deploy target or memory stack maps to what still ships.
-- It says when a Cursor or Antigravity hooks file is left behind: that guard no longer blocks.
+- In a project that also uses Codex, it says that the guard no longer blocks in Cursor or Antigravity. Without Codex the old guard files are left as they were and still block.
 - It keeps the ignore rules of a removed option while files they cover are still there.
 - It deletes nothing. Files those options wrote stay in place and are listed as no longer rendered. Notes in `.agents/vault/` and files in `.agents/governance/` are still never copied into `.claude/`.
 - The descriptor contract stays at v2, which only ever adds. The schema keeps the old stack names and fields, marked retired, so a descriptor written before this record stays valid.
