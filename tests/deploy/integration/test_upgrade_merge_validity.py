@@ -169,6 +169,22 @@ def test_what_a_removed_option_left_stays_ignored(tmp_path: Path, edited: bool) 
     assert ".agents/vault/.trash/" not in text, "a rule with nothing left to ignore goes"
 
 
+@pytest.mark.parametrize("own", ["graphify-out/GRAPH_REPORT.md", "*.md"])
+def test_an_exception_the_project_overrode_is_not_brought_back(tmp_path: Path, own: str) -> None:
+    """The project ignores the report the template un-ignored; its later line wins, before and after."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "graphify-out").mkdir()
+    (tmp_path / "graphify-out" / "GRAPH_REPORT.md").write_text("x\n")
+    gone = "graphify-out/*\n!graphify-out/GRAPH_REPORT.md\n"
+    base, theirs = f"build/\n{gone}.idea/\n", "build/\n.idea/\n"
+    ours = f"{base}\n# ours\n{own}\n"
+    (tmp_path / ".gitignore").write_text(ours)
+    assert _ignored(tmp_path, "graphify-out/GRAPH_REPORT.md")
+    report = _classify(".gitignore", base, ours, theirs, tmp_path)
+    (tmp_path / ".gitignore").write_text(report.merge_results[Path(".gitignore")])
+    assert _ignored(tmp_path, "graphify-out/GRAPH_REPORT.md")
+
+
 def test_a_clean_justfile_merge_still_merges() -> None:
     base = "lint:\n\techo\n"
     report = _classify("justfile", base, base + "\nmine:\n\tx\n", "theirs:\n\ty\n\n" + base)

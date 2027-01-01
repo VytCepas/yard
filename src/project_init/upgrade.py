@@ -1287,6 +1287,11 @@ def _gitignore_matches(pattern: str, path: str, *, is_dir: bool = False) -> bool
     return False
 
 
+def _ignores(line: str, path: str) -> bool:
+    """True when the .gitignore *line* is a pattern that ignores *path*."""
+    return bool(line.strip()) and line.lstrip()[0] not in "#!" and _gitignore_matches(line, path)
+
+
 def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     """Restore a ``!path`` the render dropped while *path* still exists (yard#1162 #6).
 
@@ -1298,17 +1303,14 @@ def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     lines = merged.splitlines()
     have = set(lines)
     restored = False
-    for line in ours.splitlines():
+    own = ours.splitlines()
+    for n, line in enumerate(own):
         path = line.strip()[1:].strip("/") if line.strip().startswith("!") else ""
         if not path or line in have or not (target / path).exists():
             continue
-        hits = [
-            i
-            for i, ln in enumerate(lines)
-            if ln.strip()
-            and not ln.lstrip().startswith(("#", "!"))
-            and _gitignore_matches(ln, path)
-        ]
+        if any(_ignores(later, path) for later in own[n + 1 :]):
+            continue  # the project ignores the path again further down
+        hits = [i for i, ln in enumerate(lines) if _ignores(ln, path)]
         lines.insert(hits[-1] + 1 if hits else len(lines), line)
         have.add(line)
         restored = True
