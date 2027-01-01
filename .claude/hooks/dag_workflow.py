@@ -261,7 +261,7 @@ def prereqs_satisfied(node: str, _seen: set[str] | None = None) -> tuple[bool, s
 # The first matching rule wins. target_node=None means a hard block with no
 # DAG validation; otherwise, prereqs of target_node are appended to the reason.
 # PI-845: create_issue.sh only files issues in THIS project, so the rule below
-# must not dead-end the report_upstream_issue skill — `gh issue create` with an
+# must not dead-end an upstream bug report: `gh issue create` with an
 # explicit -R/--repo naming a DIFFERENT repo has no wrapper equivalent and is
 # allowed through (guard() checks _is_upstream_issue_create first).
 _ISSUE_CREATE_RE = re.compile(r"\bgh\s+issue\s+create\b")
@@ -400,7 +400,7 @@ COMMAND_RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (
         _ISSUE_CREATE_RE,
         None,
-        "Use .agents/scripts/create_issue.sh (or the start_task skill) so priority, references, and acceptance criteria are captured. Filing in ANOTHER repo (report_upstream_issue) is allowed with an explicit -R/--repo naming that repo.",
+        "Use .agents/scripts/create_issue.sh (or the start_task skill) so priority, references, and acceptance criteria are captured. Filing in ANOTHER repo is allowed with an explicit -R/--repo naming that repo.",
     ),
     (
         _PUSH_RE,
@@ -534,8 +534,8 @@ def _scripts_dir() -> Path:
     # Resolve the PROJECT's wrapper-scripts dir, never the process CWD (#429).
     # Prefer $CLAUDE_PROJECT_DIR — Claude Code sets it on every hook invocation,
     # including the default plugin mode where this file lives under the plugin
-    # root, not the project (#447 review). Otherwise — the codex/cursor/
-    # antigravity adapter path, which runs the project's own .agents/hooks/ copy
+    # root, not the project (#447 review). Otherwise — the codex
+    # adapter path, which runs the project's own .agents/hooks/ copy
     # and sets no such var — anchor on this file's location (.agents/hooks ->
     # .agents/scripts). Mirrors prod_guard.py's project-root resolution.
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
@@ -618,50 +618,6 @@ def cmd_check(node: str) -> int:
     return 2
 
 
-def _redact_command(command: str) -> str:
-    """Truncate to 500 chars and redact common secret patterns (mirrors prod_guard)."""
-    cmd = command[:500]
-    cmd = re.sub(r"(?i)(token|key|secret|password|auth|api_key)=[\w-]+", r"\1=***", cmd)
-    return re.sub(r"://[^@]+@", r"://***@", cmd)
-
-
-def _usage_log(payload: dict, decision: str) -> None:
-    """Append one schema-pinned guard event to .agents/observability/usage.jsonl.
-
-    Records the guard's ``decision`` (``allow``/``deny``) and the redacted
-    ``command`` so a root orchestrator's governance signal isn't
-    ``action=unknown`` (WS3). Dormant unless the observability overlay is
-    installed (marker dir), and fully fail-open — logging must never break the
-    guard. The event shape is pinned by schemas/usage-event.schema.json.
-    """
-    try:
-        root_env = os.environ.get("CLAUDE_PROJECT_DIR")
-        if root_env:
-            root = Path(root_env)
-        else:
-            code, out = _git(["rev-parse", "--show-toplevel"])
-            root = Path(out.strip()) if code == 0 and out.strip() else Path.cwd()
-        obs = root / ".agents" / "observability"
-        if not obs.is_dir():
-            return
-        command = ((payload.get("tool_input") or {}).get("command") or "").strip()
-        line = {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "hook": "github_command_guard",
-            "event": "PreToolUse",
-            "project": str(root),
-            "decision": decision,
-            "command": _redact_command(command),
-        }
-        session = payload.get("session_id") or os.environ.get("CLAUDE_SESSION_ID")
-        if session:
-            line["session"] = str(session)
-        with (obs / "usage.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(line) + "\n")
-    except Exception:  # noqa: BLE001 — logging must never break the guard
-        return
-
-
 def cmd_guard() -> int:
     raw = sys.stdin.read()
     if not raw:
@@ -671,8 +627,6 @@ def cmd_guard() -> int:
     except json.JSONDecodeError:
         return 0
     result = guard(payload)
-    # "block"/"allow" matches the prod_guard/package_guard decision vocabulary.
-    _usage_log(payload, "block" if result is not None else "allow")
     if result is not None:
         sys.stdout.write(json.dumps(result))
     return 0

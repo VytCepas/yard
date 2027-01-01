@@ -167,7 +167,7 @@ jobs:
           mkdir -p /tmp/smoke-target
           project-init /tmp/smoke-target \
             --non-interactive \
-            --preset obsidian-only \
+            --preset auto \
             --name smoke \
             --description "wheel smoke test" \
             --language python \
@@ -222,7 +222,7 @@ jobs:
       - name: Scaffold a project (templates -> real scripts)
         run: |
           uv run project-init /tmp/sc-target \
-            --non-interactive --preset obsidian-only --name sc \
+            --non-interactive --preset auto --name sc \
             --description "shellcheck" --language python --no-plugin --strict
 
       - name: ShellCheck rendered shell scripts
@@ -346,7 +346,7 @@ jobs:
       - name: Scaffold a project
         run: |
           uv run project-init /tmp/macos-target \
-            --non-interactive --preset obsidian-only --name mac \
+            --non-interactive --preset auto --name mac \
             --description "macos portability" --language python --no-plugin --strict
 
       - name: SessionStart bootstrap runs under bash 3.2 (sha256sum->shasum)
