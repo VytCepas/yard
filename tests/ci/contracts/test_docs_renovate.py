@@ -55,7 +55,7 @@ class TestVariableContract:
     def test_backfill_defaults_on_for_legacy_record(self):
         # A pre-#477 record has neither field; both backfill ON (opt-out) so the
         # gated files re-render unchanged.
-        v = _backfill_variables({"memory_stack": "obsidian-only"})
+        v = _backfill_variables({"memory_stack": "auto"})
         assert (v["want_docs"], v["renovate"]) == ("true", "true")
 
     def test_backfill_preserves_recorded_optout(self):

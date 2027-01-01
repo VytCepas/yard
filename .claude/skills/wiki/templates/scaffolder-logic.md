@@ -10,8 +10,7 @@ The scaffolder is a deterministic tool that generates a canonical `.agents/` lay
 
 Templates are stored in `templates/` and copied into target projects:
 - `templates/base/` — Always included
-- `templates/obsidian/` — Obsidian-specific overlay
-- `templates/graphify/` — Graphify memory overlay
+- `templates/auto/` — Agent-memory files
 - `templates/presets/` — TOML preset definitions
 
 ### Template Naming

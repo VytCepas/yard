@@ -292,12 +292,12 @@ def _concern_main(argv: list[str], *, enable: bool) -> int:
         src.add_argument(
             "--purge",
             action="store_true",
-            help="also DELETE orphaned source data (memory/vault notes) — destructive",
+            help="also DELETE orphaned source data (memory notes) — destructive",
         )
         src.add_argument(
             "--export",
             metavar="DIR",
-            help="move orphaned source data (memory/vault notes) to DIR before removing",
+            help="move orphaned source data (memory notes) to DIR before removing",
         )
     args = p.parse_args(argv)
     target = Path(args.target).resolve()

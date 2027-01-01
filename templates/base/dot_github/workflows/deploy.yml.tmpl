@@ -1,4 +1,4 @@
-{{#if deploy_container}}# Deploy ({{deploy_target}}) — build once, promote the SAME image digest through
+{{#if deploy_cloud_run}}# Deploy ({{deploy_target}}) — build once, promote the SAME image digest through
 # environments (ADR-015). Staging deploys automatically on merge to
 # {{base_branch}}; production is gated by the `production` GitHub Environment
 # (arm its protection rules with `.agents/scripts/setup-environment-protection.sh`).
@@ -75,16 +75,16 @@ jobs:
     # Base branch only: workflow_dispatch can start this file from any branch.
     if: ${{ (vars.CI_RUNS_ON == '' || !github.event.repository.private) && github.ref == 'refs/heads/{{base_branch}}' }}  # hosted-only: skip (not fail) when CI_RUNS_ON routes CI to a self-hosted runner
     environment: staging
-{{#if deploy_cloud_run}}    permissions:
+    permissions:
       contents: read
       id-token: write       # keyless cloud login
-{{/if deploy_cloud_run}}    env:
+    env:
       IMAGE: ${{ needs.build-push.outputs.image }}@${{ needs.build-push.outputs.digest }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           persist-credentials: false
-{{#if deploy_cloud_run}}      # Workload Identity Federation: GitHub's OIDC token buys a short-lived
+      # Workload Identity Federation: GitHub's OIDC token buys a short-lived
       # Google one. The variables are resource names, not secrets. Set GCP_SERVICE_ACCOUNT
       # on the environment, not the repository: a different account for staging and production.
       - name: Log in to Google Cloud (keyless)
@@ -108,14 +108,11 @@ jobs:
             --credential-source-field-name=value
           gcloud auth login --cred-file="$creds" --quiet
           echo "GOOGLE_APPLICATION_CREDENTIALS=$creds" >> "$GITHUB_ENV"
-{{/if deploy_cloud_run}}      - name: Deploy ${{ env.IMAGE }} to staging
+      - name: Deploy ${{ env.IMAGE }} to staging
         run: |
-{{#if deploy_cloud_run}}          # TODO: ship the image with the login above:
+          # TODO: ship the image with the login above:
           # gcloud run deploy {{deploy_app}} --image "$IMAGE" --region "{{deploy_region}}"
-{{/if deploy_cloud_run}}{{#if deploy_fly}}          # TODO: flyctl deploy --image "$IMAGE" --app {{deploy_app}}-staging
-{{/if deploy_fly}}{{#if deploy_k8s}}          # TODO: kubectl set image deploy/{{deploy_app}} app="$IMAGE" -n staging
-          #   (or: helm upgrade --set image="$IMAGE")
-{{/if deploy_k8s}}          echo "Deploy '$IMAGE' to staging — replace this with your ship command."
+          echo "Deploy '$IMAGE' to staging — replace this with your ship command."
 
   # --- promote the SAME digest to production, gated by the environment ---
   deploy-production:
@@ -128,16 +125,16 @@ jobs:
     # The `production` GitHub Environment is the server-side gate (required
     # reviewers / wait timer). An agent cannot bypass it. See #324 / setup-environment-protection.sh.
     environment: production
-{{#if deploy_cloud_run}}    permissions:
+    permissions:
       contents: read
       id-token: write       # keyless cloud login
-{{/if deploy_cloud_run}}    env:
+    env:
       IMAGE: ${{ needs.build-push.outputs.image }}@${{ needs.build-push.outputs.digest }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           persist-credentials: false
-{{#if deploy_cloud_run}}      # Workload Identity Federation: GitHub's OIDC token buys a short-lived
+      # Workload Identity Federation: GitHub's OIDC token buys a short-lived
       # Google one. The variables are resource names, not secrets. Set GCP_SERVICE_ACCOUNT
       # on the environment, not the repository: a different account for staging and production.
       - name: Log in to Google Cloud (keyless)
@@ -161,10 +158,8 @@ jobs:
             --credential-source-field-name=value
           gcloud auth login --cred-file="$creds" --quiet
           echo "GOOGLE_APPLICATION_CREDENTIALS=$creds" >> "$GITHUB_ENV"
-{{/if deploy_cloud_run}}      - name: Deploy ${{ env.IMAGE }} to production
+      - name: Deploy ${{ env.IMAGE }} to production
         run: |
-{{#if deploy_cloud_run}}          # TODO: gcloud run deploy {{deploy_app}} --image "$IMAGE" --region "{{deploy_region}}"
-{{/if deploy_cloud_run}}{{#if deploy_fly}}          # TODO: flyctl deploy --image "$IMAGE" --app {{deploy_app}}
-{{/if deploy_fly}}{{#if deploy_k8s}}          # TODO: kubectl set image deploy/{{deploy_app}} app="$IMAGE" -n production
-{{/if deploy_k8s}}          echo "Deploy '$IMAGE' to production — replace this with your ship command."
-{{/if deploy_container}}
+          # TODO: gcloud run deploy {{deploy_app}} --image "$IMAGE" --region "{{deploy_region}}"
+          echo "Deploy '$IMAGE' to production — replace this with your ship command."
+{{/if deploy_cloud_run}}

@@ -318,8 +318,8 @@ def test_a_deleted_file_the_template_no_longer_ships_is_not_drift(repo: Path) ->
 
 
 _KINDS = {
-    "python": ["--language", "python", "--preset", "governed", "--governance", "--observability"],
-    "node": ["--language", "node", "--preset", "obsidian-only", "--agents", "codex,junie"],
+    "python": ["--language", "python", "--preset", "auto"],
+    "node": ["--language", "node", "--preset", "auto", "--agents", "codex"],
     "go": ["--language", "go", "--preset", "core"],
     "rust": ["--language", "rust", "--preset", "auto"],
     "none": ["--language", "none", "--preset", "core", "--no-plugin"],
@@ -362,10 +362,7 @@ _PROJECTS_OWN = (
     "docs/*",
     "vendor/naming/*",  # gates/doc-check.sh compares it with its MANIFEST.tsv
     ".agents/docs/*",
-    ".agents/governance/*",
     ".agents/memory/*",
-    ".agents/vault/*",
-    ".agents/multi-model/*",
     ".agents/*.json",
     ".agents/*.toml",
     ".agents/*.yaml",
@@ -382,7 +379,6 @@ _PROJECTS_OWN = (
     ".vscode/*",
     "contracts/*",
     "deploy/*",
-    "infrastructure/*",
 )
 
 

@@ -35,7 +35,7 @@ def _register_labels(root: Path) -> set[str]:
 def _run_setup(tmp_path: Path, refused: str = "") -> tuple[Path, Path, str]:
     """Scaffold a project, run its setup script, return it, its labels and the output."""
     target = tmp_path / "proj"
-    scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
+    scaffold(target, memory_preset("auto"), make_variables(), strict=True)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"

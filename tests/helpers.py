@@ -56,17 +56,9 @@ def make_variables(**overrides: str) -> dict[str, str]:
         "deploy_region": "us-central1",
         "deploy_health_url": "",
         "deploy_target": "none",
-        "deploy_enabled": "",
-        "deploy_container": "",
-        "deploy_registry": "",
         "deploy_cloud_run": "",
-        "deploy_fly": "",
-        "deploy_k8s": "",
-        "iac": "none",
-        "iac_enabled": "",
-        "cloud_oidc": "",
         "want_devcontainer": "",
-        "memory_stack": "obsidian-only",
+        "memory_stack": "auto",
         "lifecycle_tier": "github",
         "lifecycle": "true",
         "lifecycle_off": "",
@@ -91,16 +83,9 @@ def make_variables(**overrides: str) -> dict[str, str]:
         "vscode_off": "true",
         "agents": "claude",
         "codex": "",
-        "antigravity": "",
-        "cursor": "",
-        "amp": "",
-        "junie": "",
         "ollama": "",
         "multi_agent": "",
         "other_agents": "",
-        "multi_model": "",
-        "governance": "",
-        "observability": "",
         # Matches the CLI default: plugin-first (PI-165). Tests exercising
         # the copied payload use fallback_variables()/fallback_preset().
         "plugin_mode": "true",
@@ -113,9 +98,6 @@ def make_variables(**overrides: str) -> dict[str, str]:
         "ci_runner_label": "self-hosted",
         "is_enforcement_lowered": "",
         "base_branch": "main",
-        "graphify": "",
-        "obsidian": "true",
-        "rag": "",
         "project_owner": "",
         "license": "none",
         "license_holder": "my-project",
@@ -133,13 +115,9 @@ def make_variables(**overrides: str) -> dict[str, str]:
             if (defaults.get("devcontainer") or defaults.get("delivery") == "service")
             else ""
         )
-    # Mirror the memory variable contract (#466): obsidian/graphify/memory are
+    # Mirror the memory variable contract (#466): memory and memory_tier are
     # derived from memory_stack unless a test overrides them explicitly.
     stack = defaults["memory_stack"]
-    if "obsidian" not in overrides:
-        defaults["obsidian"] = "true" if stack in ("obsidian-only", "obsidian-graphify") else ""
-    if "graphify" not in overrides:
-        defaults["graphify"] = "true" if stack == "obsidian-graphify" else ""
     if "memory" not in overrides:
         defaults["memory"] = "" if stack == "none" else "true"
     if "memory_tier" not in overrides:
@@ -165,19 +143,17 @@ def fallback_variables(**overrides: str) -> dict[str, str]:
     return make_variables(plugin_mode="", no_plugin="true", **overrides)
 
 
-def memory_preset(name: str = "obsidian-only") -> dict:
-    """Preset with its memory overlays (obsidian/graphify) derived, as a
-    plugin-mode scaffold does (#466).
+def memory_preset(name: str = "auto") -> dict:
+    """Preset with its memory layer derived, as a plugin-mode scaffold does (#466).
 
-    The memory backend is no longer hard-coded in preset `layers`; it is derived
-    from `memory_stack` via overlay_layers() at the scaffold call site. Tests
-    that scaffold a preset directly must mirror that, or the vault/memory content
-    (now in the obsidian overlay) is missing.
+    The memory backend is not hard-coded in preset `layers`; it is derived from
+    `memory_stack` via overlay_layers() at the scaffold call site. Tests that
+    scaffold a preset directly must mirror that, or the memory content is missing.
     """
     from project_init.scaffold import load_preset, overlay_layers
 
     preset = load_preset(name)
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     # Default to a full (lifecycle-ON) scaffold (#476) so tests using this
     # helper still find the lifecycle scripts/hooks/workflows, which now live in
     # the lifecycle overlay rather than base.
@@ -185,17 +161,16 @@ def memory_preset(name: str = "obsidian-only") -> dict:
     return {**preset, "layers": [*preset["layers"], *extra]}
 
 
-def fallback_preset(name: str = "obsidian-only") -> dict:
+def fallback_preset(name: str = "auto") -> dict:
     """Preset dict with memory + fallback layers appended, as --no-plugin does.
 
-    Mirrors the scaffold call site: memory overlays (obsidian/graphify) are
-    derived from the preset's memory_stack via overlay_layers(), not listed in
-    the preset's `layers` (#466).
+    Mirrors the scaffold call site: the memory layer is derived from the preset's
+    memory_stack via overlay_layers(), not listed in the preset's `layers` (#466).
     """
     from project_init.scaffold import load_preset, overlay_layers
 
     preset = load_preset(name)
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     # Full (lifecycle-ON) --no-plugin scaffold (#476): include the lifecycle +
     # lifecycle-fallback overlays so the copied lifecycle hooks/skills are present.
     extra = overlay_layers([], no_plugin=True, memory_stack=stack, lifecycle=True)

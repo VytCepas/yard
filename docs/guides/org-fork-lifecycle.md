@@ -45,7 +45,7 @@ import on EMU.
   it bundles + the egress posture (notify-of-options, #247).
 - **Delivery** is host-adaptive (#248): github.com/GHES → fork + marketplace (a
   full git URL is emitted off github.com); EMU/GHE.com → copied-in (`--no-plugin`).
-- **Company preset**: `project-init preset new acme-backend --extends obsidian-only`,
+- **Company preset**: `project-init preset new acme-backend --extends auto`,
   then edit `templates/presets/acme-backend.toml` (layers/vars/deps inherit; a
   `min_project_init_version` marker guards compatibility) (#252).
 - **Locked down?** add `--no-egress` to omit the external official marketplace

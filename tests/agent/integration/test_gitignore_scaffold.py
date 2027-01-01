@@ -21,7 +21,7 @@ def _scaffold(target: Path, *extra: str) -> int:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "gi",
             "--description",
@@ -50,7 +50,7 @@ def _ignored(target: Path, rel_paths: list[str]) -> list[str]:
 @pytest.mark.integration
 def test_no_emitted_file_is_gitignored(tmp_path: Path):
     target = tmp_path / "proj"
-    assert _scaffold(target, "--agents", "claude,codex,antigravity", "--no-plugin") == 0
+    assert _scaffold(target, "--agents", "claude,codex", "--no-plugin") == 0
     subprocess.run(["git", "init", "-q"], cwd=target, check=True)
 
     emitted = [

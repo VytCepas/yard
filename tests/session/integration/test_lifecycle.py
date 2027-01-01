@@ -43,13 +43,13 @@ class TestLifecyclePrecedence:
 
     def test_default_ships_lifecycle(self, tmp_path: Path):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only")
+        _scaffold(target, "--preset", "auto")
         assert _has_lifecycle(target)
         assert (target / ".github" / "workflows" / "board-automation.yml").is_file()
 
     def test_flag_none_declines_lifecycle(self, tmp_path: Path):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only", "--lifecycle", "none")
+        _scaffold(target, "--preset", "auto", "--lifecycle", "none")
         assert not _has_lifecycle(target)
         assert not (target / ".github" / "workflows" / "board-automation.yml").exists()
         assert not (target / ".agents" / "hooks" / "dag_workflow.py").exists()
@@ -94,7 +94,7 @@ class TestLifecycleUpgradeRoundTrip:
 
     def test_lifecycle_github_upgrades_without_drift(self, tmp_path: Path, capsys):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only")
+        _scaffold(target, "--preset", "auto")
         capsys.readouterr()
         assert main(["upgrade", str(target)]) == 0
         assert "No drift" in capsys.readouterr().out
@@ -106,7 +106,7 @@ class TestOldRecordUpgrade:
 
     def test_record_without_lifecycle_var_upgrades_clean(self, tmp_path: Path, capsys):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only")
+        _scaffold(target, "--preset", "auto")
         config = target / _CONFIG_REL
         before_body = config.read_text().split(_RECORD_MARKER)[0]
 

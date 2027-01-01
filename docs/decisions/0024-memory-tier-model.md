@@ -10,7 +10,7 @@ superseded_by: -
 
 # ADR-024: Memory tiers — a graded ladder over the à-la-carte backend, with a parked RAG rung
 
-- Status: Accepted
+- Status: Accepted, narrowed by [ADR-035](0035-remove-unused-options.md): tier 0 only
 - Date: 2026-06-26
 - Implements: spike #478 (define the memory-tier model)
 - Relates to: ADR-004 (Obsidian docs integration), ADR-009 (Graphify memory preset /

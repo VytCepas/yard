@@ -63,8 +63,8 @@ def test_this_repos_workflows_load():
 
 def test_scaffolded_workflows_load(tmp_path: Path):
     """Renders the templates, so an invalid trigger cannot ship to a new project."""
-    preset = load_preset("obsidian-only")
-    extra = overlay_layers([], no_plugin=True, memory_stack="obsidian-only", lifecycle=True)
+    preset = load_preset("auto")
+    extra = overlay_layers([], no_plugin=True, memory_stack="auto", lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     target = tmp_path / "proj"
     scaffold(target, preset, make_variables(no_plugin="true", plugin_mode=""))

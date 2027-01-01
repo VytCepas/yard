@@ -35,24 +35,24 @@ nav:
     - Conventional commit titles: decisions/0006-conventional-commit-titles.md
     - Security enforcement layers: decisions/0007-security-enforcement-layers.md
     - Distribution channel: decisions/0008-distribution-channel.md
-    - Graphify memory preset: decisions/0009-graphify-memory-preset.md
+    - Graphify memory preset (superseded): decisions/0009-graphify-memory-preset.md
     - Plugin marketplace dual-ship: decisions/0010-plugin-marketplace-dual-ship.md
     - PyPI trusted publishing: decisions/0011-pypi-trusted-publishing.md
     - Prod-safety guard: decisions/0012-prod-safety-admission-hook.md
     - Distribution & governance model: decisions/0013-distribution-governance-model.md
     - Environment promotion chains (superseded): decisions/0014-environment-promotion-chains.md
     - Env & deploy model: decisions/0015-env-deploy-model.md
-    - Model-agnostic switching (CCR): decisions/0016-model-agnostic-switching.md
+    - Model-agnostic switching (superseded): decisions/0016-model-agnostic-switching.md
     - Per-surface config generator: decisions/0017-per-surface-config-generator.md
-    - AI-governance overlay: decisions/0018-ai-governance-overlay.md
-    - Local observability overlay: decisions/0019-local-observability-overlay.md
+    - AI-governance overlay (superseded): decisions/0018-ai-governance-overlay.md
+    - Local observability overlay (superseded): decisions/0019-local-observability-overlay.md
     - Memory backend decomposition: decisions/0020-memory-backend-decomposition.md
     - Quality vs lifecycle tier boundary: decisions/0021-quality-vs-lifecycle-tier-boundary.md
     - Toolchain gate map: decisions/0022-toolchain-gate-map.md
     - Wizard explanation standard: decisions/0023-wizard-explanation-standard.md
     - Memory tier model: decisions/0024-memory-tier-model.md
     - Agentic-OS root layer: decisions/0025-agentic-os-root-layer.md
-    - Tier-3 RAG engine (cocoindex): decisions/0026-tier3-rag-engine-cocoindex.md
+    - Tier-3 RAG engine (superseded): decisions/0026-tier3-rag-engine-cocoindex.md
     - Claude config projection (.claude mirror): decisions/0027-claude-config-projection.md
     - Session-scoped reminder injection: decisions/0028-session-scoped-reminder-injection.md
     - Gateway wizard (six-ask default path): decisions/0029-gateway-wizard.md
@@ -61,6 +61,7 @@ nav:
     - Agent-readiness gates: decisions/0032-agent-readiness-gates.md
     - Prose in words, memory tier 0, feature map, contract seam: decisions/0033-prose-words-memory-tier-zero-feature-map-seam.md
     - Own runners by default in private repos: decisions/0034-own-runners-by-default.md
+    - Remove unused options: decisions/0035-remove-unused-options.md
   - Development:
     - Template system: development/template-system.md
     - Memory descriptor: development/memory-descriptor.md

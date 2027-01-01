@@ -15,7 +15,7 @@ from tests.helpers import make_variables
 
 
 def _scaffold(target: Path, **overrides: str) -> Path:
-    scaffold(target, load_preset("obsidian-only"), make_variables(**overrides), strict=True)
+    scaffold(target, load_preset("auto"), make_variables(**overrides), strict=True)
     return target
 
 
@@ -27,19 +27,13 @@ def _library(target: Path, language: str = "python") -> Path:
 
 
 def _service_deploy(target: Path, deploy: str) -> Path:
-    container = deploy in ("cloud-run", "fly", "k8s", "custom")
     return _scaffold(
         target,
         delivery="service",
         delivery_service="true",
         language="python",
         deploy_target=deploy,
-        deploy_enabled="true" if deploy != "none" else "",
-        deploy_container="true" if container else "",
-        deploy_registry="true" if deploy == "registry" else "",
         deploy_cloud_run="true" if deploy == "cloud-run" else "",
-        deploy_fly="true" if deploy == "fly" else "",
-        deploy_k8s="true" if deploy == "k8s" else "",
     )
 
 
@@ -77,23 +71,8 @@ class TestContainerImageProvenance:
         assert "id-token: write" in deploy
         assert "attestations: write" in deploy
 
-    def test_registry_publish_attests_image_digest(self, tmp_path: Path):
-        reg = (
-            _service_deploy(tmp_path / "reg", "registry")
-            / ".github"
-            / "workflows"
-            / "registry-publish.yml"
-        ).read_text()
-        assert "actions/attest-build-provenance" in reg
-        # The build step needs an id so its digest output can be referenced.
-        assert "id: build" in reg
-        assert "subject-digest: ${{ steps.build.outputs.digest }}" in reg
-        assert "push-to-registry: true" in reg
-        assert "id-token: write" in reg
-        assert "attestations: write" in reg
-
     def test_renders_cleanly(self, tmp_path: Path):
         deploy = (
-            _service_deploy(tmp_path / "svc", "fly") / ".github" / "workflows" / "deploy.yml"
+            _service_deploy(tmp_path / "svc", "cloud-run") / ".github" / "workflows" / "deploy.yml"
         ).read_text()
         assert "{{#if" not in deploy and "{{/if" not in deploy

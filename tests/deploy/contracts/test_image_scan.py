@@ -15,7 +15,7 @@ from tests.helpers import make_variables
 
 
 def _scaffold(target: Path, **overrides: str) -> Path:
-    scaffold(target, load_preset("obsidian-only"), make_variables(**overrides), strict=True)
+    scaffold(target, load_preset("auto"), make_variables(**overrides), strict=True)
     return target
 
 

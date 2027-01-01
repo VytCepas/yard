@@ -45,8 +45,8 @@ def _scaffold_with_lifecycle(target: Path) -> Path:
     The workflows live in the `lifecycle` overlay, not in base, so a plain
     `scaffold(preset)` does not produce the file under test (#476).
     """
-    preset = load_preset("obsidian-only")
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    preset = load_preset("auto")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     extra = overlay_layers([], no_plugin=False, memory_stack=stack, lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     scaffold(target, preset, make_variables(memory_stack=stack, plugin_mode="true"))

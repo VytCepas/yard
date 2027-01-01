@@ -14,7 +14,7 @@ class TestScaffoldIntegrity:
 
     def test_strict_mode_passes_for_both_presets(self, tmp_path: Path):
         """PI-17: strict scaffolding must succeed for every shipped preset."""
-        for preset_name in ["obsidian-only", "obsidian-graphify"]:
+        for preset_name in ["auto", "core"]:
             target = tmp_path / preset_name
             preset = load_preset(preset_name)
             variables = make_variables(
@@ -30,7 +30,7 @@ class TestScaffoldIntegrity:
         # Match {{...}} but not ${{...}} (GitHub Actions expression syntax)
         placeholder_re = re.compile(r"(?<!\$)\{\{[^}]+\}\}")
         offenders: list[str] = []
-        for preset_name in ["obsidian-only", "obsidian-graphify"]:
+        for preset_name in ["auto", "core"]:
             target = tmp_path / preset_name
             preset = load_preset(preset_name)
             variables = make_variables(
@@ -131,17 +131,17 @@ class TestStrictMode:
         user_file = target / "user.txt"
         user_file.write_text("keep me\n", encoding="utf-8")
 
-        preset = load_preset("obsidian-only")
+        preset = load_preset("auto")
         scaffold(target, preset, make_variables(), strict=True)
 
         assert user_file.read_text(encoding="utf-8") == "keep me\n"
         assert (target / ".agents" / "settings.json").is_file()
 
     def test_strict_preserves_user_memory_files_on_rerun(self, tmp_path: Path):
-        """Strict mode should honor the same memory/vault idempotency as default mode."""
+        """Strict mode should honor the same memory idempotency as default mode."""
         target = tmp_path / "p"
-        # memory_preset: vault/memory live in the obsidian overlay now (#466).
-        preset = memory_preset("obsidian-only")
+        # memory_preset: agent memory lives in its own layer (#466).
+        preset = memory_preset("auto")
         scaffold(target, preset, make_variables(), strict=True)
 
         memory_file = target / ".agents" / "memory" / "project-context.md"
@@ -153,7 +153,7 @@ class TestStrictMode:
     def test_non_strict_still_permissive(self, tmp_path: Path):
         """Default mode tolerates unknown variables (back-compat)."""
         target = tmp_path / "p"
-        preset = load_preset("obsidian-only")
+        preset = load_preset("auto")
         variables = make_variables()
         # Non-strict on shipped templates: no exception.
         scaffold(target, preset, variables, strict=False)
@@ -170,7 +170,7 @@ class TestStrictMode:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "strict-test",
                 "--description",

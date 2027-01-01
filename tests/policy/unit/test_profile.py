@@ -34,7 +34,7 @@ def _inputs(profile: str, *, explicit_no_plugin: bool = False) -> ScaffoldInputs
 
 
 def _vars(profile: str, **kw: bool) -> dict:
-    return _build_variables(load_preset("obsidian-only"), _inputs(profile, **kw))
+    return _build_variables(load_preset("auto"), _inputs(profile, **kw))
 
 
 class TestProfileBundles:
@@ -102,7 +102,7 @@ class TestProfileRecorded:
         target = tmp_path / "p"
         scaffold(
             target,
-            load_preset("obsidian-only"),
+            load_preset("auto"),
             make_variables(profile="standalone"),
             strict=True,
         )
@@ -114,8 +114,8 @@ class TestProfileRecorded:
 
         target = tmp_path / "p"
         variables = make_variables(profile="org", enforcement="hard")
-        created = scaffold(target, load_preset("obsidian-only"), variables, strict=True)
-        write_scaffold_record(target, "obsidian-only", variables, created)
+        created = scaffold(target, load_preset("auto"), variables, strict=True)
+        write_scaffold_record(target, "auto", variables, created)
         _, recorded, _, _ = read_scaffold_record(target)
         assert recorded["profile"] == "org"
         assert recorded["enforcement"] == "hard"
@@ -129,10 +129,10 @@ class TestUpgradeBackfill:
 
         target = tmp_path / "p"
         variables = make_variables()
-        created = scaffold(target, load_preset("obsidian-only"), variables, strict=True)
+        created = scaffold(target, load_preset("auto"), variables, strict=True)
         # Simulate a pre-#247 record: drop profile/enforcement from stored vars.
         legacy = {k: v for k, v in variables.items() if k not in ("profile", "enforcement")}
-        write_scaffold_record(target, "obsidian-only", legacy, created)
+        write_scaffold_record(target, "auto", legacy, created)
         # The record stores variables as JSON; a legacy record has no "profile" key
         # (the human section uses `profile:`, the record JSON would use `"profile":`).
         assert '"profile":' not in (target / ".agents" / "config.yaml").read_text()

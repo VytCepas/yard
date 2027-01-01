@@ -30,7 +30,7 @@ In any Claude Code session, run:
 /project-init
 ```
 
-The wizard asks for project name, language, memory stack, and MCPs — then scaffolds `.agents/` in the current project directory.
+The wizard asks for a preset, name, description and language — then scaffolds `.agents/` in the current project directory.
 
 ### Option 2 — From a shell (non-interactive, for CI or scripting)
 
@@ -38,7 +38,7 @@ The wizard asks for project name, language, memory stack, and MCPs — then scaf
 cd your-project
 uvx --from ~/.local/share/project-init project-init . \
   --non-interactive \
-  --preset obsidian-only \
+  --preset auto \
   --name my-app \
   --description "A short description" \
   --language python
@@ -48,10 +48,10 @@ The most-used flags:
 
 | Flag | Values | Default |
 |------|--------|---------|
-| `--preset` | `core`, `auto`, `obsidian-only`, `obsidian-graphify`, `governed` (see `--list-presets`) | (asked interactively) |
+| `--preset` | `core`, `auto` (see `--list-presets`) | (asked interactively) |
 | `--language` | `python`, `node`, `go`, `rust`, `none` | `none` |
 | `--python-version` | `3.11`, `3.12`, `3.13`, `3.14` | `pyproject.toml`'s `requires-python` floor, else `3.11` |
-| `--memory` | `none`, `auto`, `obsidian-only`, `obsidian-graphify`, `obsidian-graphify-rag` | the preset's tier |
+| `--memory` | `none`, `auto` | the preset's choice |
 | `--lifecycle` | `github`, `none` | `github` |
 | `--review-cycles` | `0` (no review control), `1`, `2`, … | `2` (requires `--lifecycle github`) |
 | `--strict` | flag (fail on unrendered placeholders) | off |
@@ -72,8 +72,7 @@ re-derives the matrix from it on every run — so the wizard stops asking, and a
 `--python-version` that contradicts it is rejected rather than half-applied.
 To move an existing project, edit `requires-python` and re-run `project-init upgrade`.
 
-The full surface (delivery/deploy/IaC overlays, governance, observability,
-multi-model, agents, license, profile, …) is documented by `project-init --help`
+The full surface (delivery and deploy, agents, license, profile, …) is documented by `project-init --help`
 and the [README](https://github.com/VytCepas/project-init#readme); machine-readable
 preset discovery via `project-init --list-presets --json`.
 
@@ -82,21 +81,16 @@ preset discovery via `project-init --list-presets --json`.
 ## 3. Choosing a Preset
 
 A preset is just a starting bundle — every piece can still be declined or
-added individually at the prompts (or later, see §7).
+added individually at the prompts (or later, see §6).
 
 | Preset | When to use |
 |--------|-------------|
-| **core** | Leanest: the agentic base layer with **no memory backend** and no vault. |
-| **auto** | Flat agent-memory files in `.agents/memory/` — no Obsidian vault. |
-| **obsidian-only** | Small to medium projects. Plain markdown vault, no external APIs needed. Human-friendly and agent-readable. **Recommended default.** |
-| **obsidian-graphify** | Code-heavy projects. Adds a Graphify code knowledge graph agents query before grepping. No API keys for IDE use (ADR-009). |
-| **governed** | obsidian-only plus the AI-governance policy layer (for projects that build/operate an AI system). |
+| **core** | Leanest: the agentic base layer with **no memory files**. |
+| **auto** | The base layer plus flat agent-memory files in `.agents/memory/`. **Recommended default.** |
 
-Start with `obsidian-only` when in doubt. Move up or down the memory ladder
-later with `project-init add memory <stack> --target . --apply` (a stack name:
-`auto`, `obsidian-only`, `obsidian-graphify`, `obsidian-graphify-rag`; or
-`remove memory`) — it merges without overwriting your existing memory or
-vault content.
+Start with `auto` when in doubt. Switch later with `project-init add memory auto
+--target . --apply` or `project-init remove memory --target . --apply`; neither
+overwrites your existing memory notes.
 
 ---
 
@@ -115,12 +109,6 @@ your-project/
     │   ├── SCHEMA.md            # Memory type definitions
     │   ├── project-context.md   # Starter: project goals
     │   └── user-rules.md        # What you said that still holds; read in every session
-    ├── vault/                   # Obsidian vault — open this dir as vault root
-    │   ├── log.md               # Operational log (auto-appended by hooks)
-    │   ├── decisions/           # Architecture Decision Records
-    │   ├── design/              # Design notes
-    │   ├── sessions/            # Session summaries
-    │   └── knowledge/           # Reference material
     ├── docs/                    # Agent-readable reference docs
     ├── hooks/                   # Deterministic safety hooks
     ├── scripts/                 # GitHub lifecycle scripts
@@ -158,16 +146,6 @@ Memory lives in `.agents/memory/`. Four types:
 
 Each memory is a markdown file with YAML frontmatter. `MEMORY.md` is the index — agents grep it without loading every file.
 
-Run `/session-summary` at the end of each session to record what was done and update memory.
-
-### Obsidian Vault
-
-Open `.agents/vault/` as the vault root in Obsidian to get wikilinks, graph view, and Templater templates for ADRs, session notes, design notes, and knowledge entries.
-
-Session notes land in `vault/sessions/` via `/session-summary` — a running operational log.
-
-Write an ADR for every non-obvious architectural decision. Future agents will understand why choices were made.
-
 ### Hooks
 
 Wired in `.agents/settings.json`:
@@ -189,7 +167,7 @@ from the official `security-guidance` plugin, enabled in `settings.json`.
 | Skill | Purpose |
 |-------|---------|
 | `/start-task` | Create GitHub issue + branch + draft PR |
-| `/session-summary` | Save session note and update memory |
+| `/save-memory` | Save a fact worth keeping to agent memory |
 | `/github-workflow` | Load PR lifecycle instructions |
 | `/add-hook` | Add a new hook to `settings.json` |
 | `/add-decision-record` | Record an architectural decision (MADR template) |
@@ -200,20 +178,7 @@ Use `/start-task` before any non-trivial work — one issue, one branch, one PR 
 
 ---
 
-## 6. Graphify (Optional — Code-Heavy Projects)
-
-If you chose `obsidian-graphify`, run the one-time setup and build the graph:
-
-```bash
-.agents/scripts/setup-graphify.sh   # installs the CLI, skill, and post-commit hook
-# then inside your agent: /graphify .
-```
-
-The graph rebuilds incrementally per commit; agents query `graphify-out/graph.json` before grepping (see `.agents/rules/graphify.md`). No API keys needed for IDE use.
-
----
-
-## 7. Common Customization
+## 6. Common Customization
 
 **Add a hook**: run `/add-hook` or edit `.agents/settings.json` directly. Scripts go in `.agents/hooks/`.
 
@@ -223,7 +188,7 @@ The graph rebuilds incrementally per commit; agents query `graphify-out/graph.js
 your project and the current templates (nothing is touched); `project-init
 upgrade . --apply` re-renders, 3-way-merging files you edited and parking real
 conflicts as `<file>.new` siblings. Re-running the wizard itself is also safe
-anytime — it never overwrites `memory/` or `vault/` content.
+anytime — it never overwrites `memory/` content.
 
 **Plugin vs `--no-plugin`**: by default a scaffold is *plugin-first* — its
 `settings.json` references the `project-init-workflow` / `project-init-lifecycle`
@@ -236,17 +201,16 @@ or drop one you no longer want — use `add` / `remove` instead of re-running th
 wizard. They toggle one concern and re-render the shared wiring:
 
 ```bash
-project-init add governance --target . --apply        # opt into a declined tier
-project-init add memory obsidian-only --target . --apply
+project-init add lifecycle --target . --apply         # opt into a declined tier
+project-init add memory auto --target . --apply
 project-init remove lifecycle --target . --apply       # drop a concern
 ```
 
-Concerns: `lifecycle`, `governance`, `observability`, `multi-model`, `docs`,
-`renovate`, `memory <stack>`. Both default to a **dry-run** (report only) until you
+Concerns: `lifecycle`, `docs`, `renovate`, `memory auto`. Both default to a **dry-run** (report only) until you
 pass `--apply`, which requires a clean git tree.
 
 `remove` deletes only the files it scaffolded unchanged — your edits are kept. And
-`remove memory` **keeps your notes** (`memory/`, `vault/`) by default; to also move
+`remove memory` **keeps your notes** (`memory/`) by default; to also move
 or delete that source data, add `--export <dir>` (move it out first) or `--purge`
 (delete it — destructive, commit first so git can recover it):
 
@@ -257,7 +221,7 @@ project-init remove memory --target . --apply --purge
 
 ---
 
-## 8. Validation After Scaffolding
+## 7. Validation After Scaffolding
 
 ```bash
 # Verify hooks are in place
@@ -272,7 +236,7 @@ git commit --allow-empty -m "test: verify hooks"
 
 ---
 
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 | Problem | Fix |
 |---------|-----|

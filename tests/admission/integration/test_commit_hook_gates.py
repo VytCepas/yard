@@ -59,7 +59,7 @@ def _scanner(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Monke
 
 def _git_hooks(target: Path) -> tuple[str, str]:
     """Render a scaffold and return (pre-commit, pre-push) hook text."""
-    scaffold(target, load_preset("obsidian-only"), make_variables(language="python", python="true"))
+    scaffold(target, load_preset("auto"), make_variables(language="python", python="true"))
     pre_commit = (target / ".github" / "hooks" / "pre-commit").read_text()
     pre_push = (target / ".github" / "hooks" / "pre-push").read_text()
     return pre_commit, pre_push
@@ -138,9 +138,7 @@ def test_pre_push_does_not_point_the_recipe_at_the_pushing_repo(tmp_target: Path
     repository a nested `git init` ends up talking to.
     """
     _require_tool("git")
-    scaffold(
-        tmp_target, load_preset("obsidian-only"), make_variables(language="python", python="true")
-    )
+    scaffold(tmp_target, load_preset("auto"), make_variables(language="python", python="true"))
     (tmp_target / "justfile").write_text("lint:\n\t@true\n")
     subprocess.run(["git", "init", "-q", "."], cwd=tmp_target, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_target, check=True)
@@ -268,7 +266,7 @@ def test_git_pre_commit_lints_the_index_not_the_worktree(tmp_path: Path):
     """
     _require_tool("just")
     target = tmp_path / "proj"
-    scaffold(target, load_preset("obsidian-only"), make_variables(language="python", python="true"))
+    scaffold(target, load_preset("auto"), make_variables(language="python", python="true"))
     hook = target / ".github" / "hooks" / "pre-commit"
     # Replace the scaffolded justfile with a sentinel lint recipe.
     (target / "justfile").write_text(
@@ -301,7 +299,7 @@ def test_git_pre_commit_ignores_unstaged_mess_on_a_clean_index(tmp_path: Path):
     """The inverse of the above: unrelated dirty WIP must not fail a clean commit."""
     _require_tool("just")
     target = tmp_path / "proj"
-    scaffold(target, load_preset("obsidian-only"), make_variables(language="python", python="true"))
+    scaffold(target, load_preset("auto"), make_variables(language="python", python="true"))
     hook = target / ".github" / "hooks" / "pre-commit"
     (target / "justfile").write_text(
         "lint:\n    #!/usr/bin/env bash\n    if grep -q BAD x.txt; then exit 1; fi\n"
@@ -352,7 +350,7 @@ def test_git_pre_commit_never_destroys_unstaged_work_it_cannot_isolate(
     """
     _require_tool("just")
     target = tmp_path / "proj"
-    scaffold(target, load_preset("obsidian-only"), make_variables(language="python", python="true"))
+    scaffold(target, load_preset("auto"), make_variables(language="python", python="true"))
     hook = target / ".github" / "hooks" / "pre-commit"
     (target / "justfile").write_text("lint:\n    @echo LINT_OK\n")
 

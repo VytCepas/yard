@@ -1,8 +1,8 @@
 """Stable access to the machine-readable descriptor contract schemas (#786).
 
-project-init emits a ``config.yaml`` descriptor and ``usage.jsonl`` events that a
-root orchestrator (projects-orchestrator) consumes. ``schemas/*.json`` are the
-single source of truth for those shapes (#603). This module is the *stable,
+project-init emits a ``config.yaml`` descriptor that a root orchestrator
+(projects-orchestrator) consumes. ``schemas/*.json`` is the single source of truth
+for its shape (#603). This module is the *stable,
 public accessor* a consumer pins against instead of vendoring a private copy:
 
     from project_init.schema import load_descriptor_schema
@@ -32,17 +32,11 @@ if not _SCHEMAS_DIR.exists():
     _SCHEMAS_DIR = _PACKAGE_DIR.parent.parent / "schemas"
 
 _DESCRIPTOR_SCHEMA = "descriptor.schema.json"
-_USAGE_EVENT_SCHEMA = "usage-event.schema.json"
 
 
 def descriptor_schema_path() -> Path:
     """Absolute path to the descriptor (``config.yaml``) JSON Schema."""
     return _SCHEMAS_DIR / _DESCRIPTOR_SCHEMA
-
-
-def usage_event_schema_path() -> Path:
-    """Absolute path to the usage-event (``usage.jsonl`` line) JSON Schema."""
-    return _SCHEMAS_DIR / _USAGE_EVENT_SCHEMA
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
@@ -56,8 +50,3 @@ def _load_json_object(path: Path) -> dict[str, Any]:
 def load_descriptor_schema() -> dict[str, Any]:
     """Parsed descriptor JSON Schema — validate an emitted ``config.yaml`` against it."""
     return _load_json_object(descriptor_schema_path())
-
-
-def load_usage_event_schema() -> dict[str, Any]:
-    """Parsed usage-event JSON Schema — validate one ``usage.jsonl`` line against it."""
-    return _load_json_object(usage_event_schema_path())

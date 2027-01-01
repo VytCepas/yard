@@ -46,10 +46,6 @@ def test_enter_only_matches_the_pre_collapse_defaults(monkeypatch):
     assert inputs.review_cycles == 2
     assert inputs.delivery == "prototype"
     assert inputs.deploy == "none"
-    assert inputs.iac == "none"
-    assert inputs.multi_model is False
-    assert inputs.governance is False
-    assert inputs.observability is False
     assert inputs.memory == "auto"  # tier 0 is the default (I10, ADR-033)
     assert inputs.lifecycle == "github"
     assert inputs.want_docs is True
@@ -66,16 +62,12 @@ def test_default_path_runs_no_group_chooser(monkeypatch):
         "_choose_profile_interactive",
         "_choose_delivery_interactive",
         "_choose_deploy_interactive",
-        "_choose_iac_interactive",
         "_choose_agents_interactive",
         "_choose_devcontainer_interactive",
         "_choose_mise_interactive",
         "_choose_vscode_interactive",
         "_choose_docs_interactive",
         "_choose_renovate_interactive",
-        "_choose_multi_model_interactive",
-        "_choose_governance_interactive",
-        "_choose_observability_interactive",
         "_choose_memory_interactive",
         "_choose_lifecycle_interactive",
         "_choose_review_cycles_interactive",
@@ -100,11 +92,11 @@ def test_opened_memory_group_runs_its_choosers(monkeypatch):
     monkeypatch.setattr(_wiz, "_prompt", lambda _label, default="": default)
     monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: k.get("default", False))
     monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"memory"})
-    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "obsidian-graphify-rag")
+    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "none")
     monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "github")
     monkeypatch.setattr(_wiz, "_choose_review_cycles_interactive", lambda *a, **k: 5)
     inputs = __main__._gather_inputs_interactive(default_name="demo", no_plugin=False, profile=None)
-    assert inputs.memory == "obsidian-graphify-rag"
+    assert inputs.memory == "none"
     assert inputs.review_cycles == 5
 
 
@@ -128,7 +120,7 @@ def test_gateway_lists_pinned_flags(monkeypatch, capsys):
 
 def test_preview_echo_surfaces_the_security_resolution(monkeypatch, capsys):
     """The security surface is echoed, not silently defaulted (harbor J1):
-    enforcement, egress, lifecycle gate, agent surfaces, governance —
+    enforcement, egress, lifecycle gate, agent surfaces —
     shown BEFORE the gateway so accepting the standard setup is informed."""
     _enter_only(monkeypatch)
     out = capsys.readouterr().out
@@ -138,21 +130,6 @@ def test_preview_echo_surfaces_the_security_resolution(monkeypatch, capsys):
     assert "github / 2" in out  # lifecycle / review cycles
     assert "claude" in out  # agent surfaces
     assert "safety.allow starts [] (deny-by-default)" in out
-
-
-def test_preview_echo_positions_the_rag_tier_for_preset_memory(monkeypatch, capsys):
-    """ADR-024: when the preset pins memory and the ladder chooser never runs,
-    the echo still positions graph/RAG as opt-in, scale-gated rungs."""
-    _enter_only(
-        monkeypatch,
-        preset_name="obsidian-only",
-        preset_memory="obsidian-only",
-        allow_unevaluated_memory=True,
-    )
-    out = capsys.readouterr().out
-    assert "tier 1" in out
-    assert "multi-project" in out
-    assert "obsidian-only" in out
 
 
 def test_opened_group_re_echoes_the_final_resolution(monkeypatch, capsys):
@@ -169,29 +146,16 @@ def test_opened_group_re_echoes_the_final_resolution(monkeypatch, capsys):
     assert "none / 0" in out  # re-echo shows the changed lifecycle / cycles
 
 
-def test_preset_memory_above_tier_zero_is_held_to_auto_without_the_flag(monkeypatch):
-    """I10: Enter-through on a tier-1 preset must not scaffold the vault unasked."""
-    inputs = _enter_only(monkeypatch, preset_memory="obsidian-only")
-    assert inputs.memory == "auto"
+def test_memory_prompt_maps_the_two_menu_items_and_honours_the_default(monkeypatch):
+    seen = []
 
-
-def test_tier_zero_prompt_maps_the_two_menu_items(monkeypatch):
-    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 2)
-    assert _wiz._choose_memory_interactive(allow_higher=False) == "auto"
-    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 1)
-    assert _wiz._choose_memory_interactive(allow_higher=False) == "none"
-
-
-def test_tier_zero_prompt_honours_a_none_default_and_maps_both_items(monkeypatch):
-    seen = {}
-
-    def ask(_label, n, default=1):
-        seen.update(n=n, default=default)
+    def enter(_label, n, default=1):
+        seen.append((n, default))
         return default
 
-    monkeypatch.setattr(_wiz, "_prompt_menu_index", ask)
-    assert _wiz._choose_memory_interactive(default="none", allow_higher=False) == "none"
-    assert seen == {"n": 2, "default": 1}
-    assert _wiz._choose_memory_interactive(default="auto", allow_higher=False) == "auto"
-    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 2)
-    assert _wiz._choose_memory_interactive(allow_higher=False) == "auto"
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", enter)
+    assert _wiz._choose_memory_interactive(default="none") == "none"
+    assert _wiz._choose_memory_interactive(default="auto") == "auto"
+    assert seen == [(2, 1), (2, 2)]
+    monkeypatch.setattr(_wiz, "_prompt_menu_index", lambda _l, n, default=1: 1)
+    assert _wiz._choose_memory_interactive(default="auto") == "none"

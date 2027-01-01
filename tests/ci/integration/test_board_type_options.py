@@ -96,7 +96,7 @@ else:
 @pytest.fixture
 def target(tmp_path: Path) -> Path:
     t = tmp_path / "proj"
-    scaffold(t, memory_preset("obsidian-only"), make_variables(), strict=True)
+    scaffold(t, memory_preset("auto"), make_variables(), strict=True)
     return t
 
 

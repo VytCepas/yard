@@ -16,7 +16,7 @@ def test_option_line_single_house_style() -> None:
     line = pc.option_line(2, "core", "no memory backend")
     assert "2" in line and "core" in line and "no memory backend" in line
     assert "(recommended)" not in line
-    assert "(recommended)" in pc.option_line(1, "obsidian-only", "the default", recommended=True)
+    assert "(recommended)" in pc.option_line(1, "auto", "the default", recommended=True)
 
 
 def test_is_interactive_tracks_console_tty(monkeypatch) -> None:
@@ -32,17 +32,15 @@ def test_render_presets_plain_lists_every_preset(capsys) -> None:
     presets = [
         {"name": "core", "description": "no memory", "vars": {"memory_stack": "none"}},
         {
-            "name": "obsidian-only",
-            "description": "vault only",
-            "vars": {"memory_stack": "obsidian-only"},
+            "name": "auto",
+            "description": "flat memory",
+            "vars": {"memory_stack": "auto"},
         },
     ]
-    pc.render_presets(
-        presets, default_idx=2, memory_by_name={"core": "none", "obsidian-only": "obsidian-only"}
-    )
+    pc.render_presets(presets, default_idx=2, memory_by_name={"core": "none", "auto": "auto"})
     out = capsys.readouterr().out
     assert "Available presets" in out
-    assert "core" in out and "obsidian-only" in out
+    assert "core" in out and "auto" in out
     # The recommended marker lands on the default index only.
     assert out.count("(recommended)") == 1
 
@@ -69,9 +67,9 @@ def test_render_presets_shows_resolved_inherited_memory(monkeypatch, capsys) -> 
     monkeypatch.setattr(pc, "console", rec)
     monkeypatch.setattr(pc, "is_interactive", lambda: True)
     presets = [{"name": "governed", "description": "policy layer", "vars": {}}]
-    pc.render_presets(presets, default_idx=1, memory_by_name={"governed": "obsidian-only"})
+    pc.render_presets(presets, default_idx=1, memory_by_name={"governed": "auto"})
     out = capsys.readouterr().out
-    assert "obsidian-only" in out
+    assert "auto" in out
 
 
 def test_render_presets_handles_missing_memory(capsys) -> None:

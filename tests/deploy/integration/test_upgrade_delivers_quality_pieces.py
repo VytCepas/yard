@@ -28,7 +28,7 @@ _VALIDATION = re.compile(r"## Validation\n.*?(?=\n## |\Z)", re.DOTALL)
 
 
 def _scaffold(target: Path, *extra: str) -> None:
-    args = [str(target), "--preset", "obsidian-only", "--non-interactive", "--name", "fixture"]
+    args = [str(target), "--preset", "auto", "--non-interactive", "--name", "fixture"]
     assert main([*args, "--description", "an old repo", "--language", "python", *extra]) == 0
 
 

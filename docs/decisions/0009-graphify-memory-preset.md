@@ -1,16 +1,16 @@
 ---
 kind: decision-record
 owner: @VytCepas
-status: accepted
+status: superseded
 alias: D-9
 date: 2026-06-12
 supersedes: -
-superseded_by: -
+superseded_by: D-35
 ---
 
 # ADR-009: Graphify becomes the recommended KG memory preset; LightRAG demoted to legacy
 
-- Status: Accepted (amended 2026-06-12: LightRAG overlay removed — see Consequences)
+- Status: Superseded by [ADR-035](0035-remove-unused-options.md); was Accepted (amended 2026-06-12: LightRAG overlay removed — see Consequences)
 - Date: 2026-06-12
 - Implements: evaluation required by #130
 

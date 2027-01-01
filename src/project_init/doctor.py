@@ -69,7 +69,6 @@ def check_scaffold_record(target: Path) -> tuple[Check, dict[str, str] | None]:
     from project_init.upgrade import (
         UpgradeError,
         _backfill_variables,
-        _migrate_agents,
         _parse_record_block,
         scaffold_record_path,
     )
@@ -125,7 +124,7 @@ def check_scaffold_record(target: Path) -> tuple[Check, dict[str, str] | None]:
     # and the raw parse would leave the plugin check to misread it as plugin mode
     # and false-FAIL a valid copied-hooks project (Codex review). The backfill
     # defaults such records to no_plugin, which is what pre-plugin scaffolds were.
-    variables = _migrate_agents(_backfill_variables(variables))
+    variables = _backfill_variables(variables)
     return Check("PASS", "scaffold record", f"{shown} records preset {_preset!r}"), variables
 
 

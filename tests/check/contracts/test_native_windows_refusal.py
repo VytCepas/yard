@@ -48,7 +48,7 @@ class TestScaffolderRefuses:
     def test_scaffold_refuses_native_windows(self, tmp_path: Path, answer: str) -> None:
         target = tmp_path / "t"
         proc = _cli(
-            tmp_path, answer, str(target), "--non-interactive", "--preset", "obsidian-only",
+            tmp_path, answer, str(target), "--non-interactive", "--preset", "auto",
             "--name", "t", "--description", "d", "--language", "python",
         )  # fmt: skip
         assert proc.returncode == 1, proc.stderr

@@ -14,15 +14,12 @@ hooks + lifecycle skills). Derived copies:
   mode only when the lifecycle tier is on, so a `--lifecycle none` scaffold
   advertises no lifecycle hooks/skills in plugin mode either (mirrors the
   no-plugin lifecycle-fallback overlay).
-- templates/{codex,antigravity,amp}/dot_agents/skills/ and
-  templates/junie/dot_junie/skills/ (PI-137, PI-386, PI-397): Codex/Antigravity/
-  Amp read .agents/skills, Junie reads .junie/skills — byte-identical copies of
-  the full skill set (core + lifecycle; per ADR-020's graceful-degradation
-  precedent the lifecycle skills stay on these surfaces and no-op when their
-  scripts are absent). A skill whose frontmatter sets
+- templates/codex/dot_agents/skills/ (PI-137): Codex reads .agents/skills —
+  byte-identical copies of the full skill set (core + lifecycle; per ADR-020's
+  graceful-degradation precedent the lifecycle skills stay there and no-op when
+  their scripts are absent). A skill whose frontmatter sets
   `disable-model-invocation: true` also gets Codex's equivalent
-  (`agents/openai.yaml`) and an `INVOCATION.md` recording the harnesses that
-  have no equivalent and so list it anyway (#973).
+  (`agents/openai.yaml`, #973).
 
 Templated files (e.g. plan/SKILL.md.tmpl) are project-specific and stay
 scaffold-only.
@@ -53,9 +50,6 @@ LIFECYCLE_FALLBACK_CLAUDE = REPO_ROOT / "templates" / "lifecycle-fallback" / "do
 WORKFLOW_PLUGIN = REPO_ROOT / "plugins" / "project-init-workflow"
 LIFECYCLE_PLUGIN = REPO_ROOT / "plugins" / "project-init-lifecycle"
 CODEX_SKILLS = REPO_ROOT / "templates" / "codex" / "dot_agents" / "skills"
-ANTIGRAVITY_SKILLS = REPO_ROOT / "templates" / "antigravity" / "dot_agents" / "skills"
-AMP_SKILLS = REPO_ROOT / "templates" / "amp" / "dot_agents" / "skills"
-JUNIE_SKILLS = REPO_ROOT / "templates" / "junie" / "dot_junie" / "skills"
 
 # PI-881: pins each plugin's version to a hash of its shipped payload. Claude
 # Code caches a plugin by version, so a payload change that forgets to bump the
@@ -225,9 +219,8 @@ def lifecycle_hook_scripts() -> list[Path]:
     """LIFECYCLE plugin hook scripts (#476).
 
     The guard + workflow-state hooks plus everything they exec/source as siblings
-    — python-resolve.sh (base), the dag_workflow.py library (lifecycle), and usage-log.sh
-    (fallback, for the guarded self-log) — so the plugin is self-contained under
-    CLAUDE_PLUGIN_ROOT.
+    — python-resolve.sh (base) and the dag_workflow.py library (lifecycle) — so the
+    plugin is self-contained under CLAUDE_PLUGIN_ROOT.
     """
     scripts = [
         p
@@ -236,7 +229,6 @@ def lifecycle_hook_scripts() -> list[Path]:
     ]
     scripts.append(TEMPLATE_CLAUDE / "hooks" / "python-resolve.sh")
     scripts.append(LIFECYCLE_CLAUDE / "hooks" / "dag_workflow.py")
-    scripts.append(FALLBACK_CLAUDE / "hooks" / "usage-log.sh")
     return sorted(scripts)
 
 
@@ -312,17 +304,8 @@ def _ship_gated_skill(src: Path, dest: Path, var: str) -> None:
 #
 # `disable-model-invocation: true` keeps a skill out of the model's listing, so
 # it runs only when a person asks for it. It is Claude Code's field and is not
-# in the Agent Skills spec, so copying it verbatim into the other trees exports
-# a regression: each harness that ignores it lists the skill like any other, and
-# nothing in the diff shows that. The generator therefore decides per harness.
-#
-# The three `.agents/skills` layers (Codex, Amp, Antigravity) land on ONE
-# directory in a scaffold, so no per-harness choice can be made by including or
-# omitting a file there — whichever layer is selected, every harness reading the
-# directory sees the same skill. That rules out "refuse on the harnesses that
-# lack a control". What remains: emit the nearest equivalent where one exists
-# (Codex reads a sibling file the others ignore) and record the demotion
-# wherever none does, in the generated tree, next to the skill.
+# in the Agent Skills spec, so copying it verbatim into the Codex tree would list
+# the skill like any other. Codex reads a sibling policy file, emitted here.
 
 #: Claude Code's frontmatter key for an invoked-only skill.
 INVOKED_ONLY_KEY = "disable-model-invocation"
@@ -333,45 +316,6 @@ INVOKED_ONLY_KEY = "disable-model-invocation"
 #: with `true` keeps it listed.
 CODEX_POLICY_REL = Path("agents") / "openai.yaml"
 CODEX_POLICY = "policy:\n  allow_implicit_invocation: false\n"
-
-#: The record written beside every invoked-only skill in every generated tree.
-INVOCATION_RECORD = "INVOCATION.md"
-
-#: (harness, outcome, how — and how we know). One table feeds the record and the
-#: docs, so a harness that gains a control changes one row. Only Codex was run.
-HARNESS_INVOCATION: tuple[tuple[str, str, str], ...] = (
-    (
-        "Claude Code",
-        "honoured",
-        "reads `disable-model-invocation: true`, its own field, from `.claude/skills` "
-        "(the mirror of `.agents/skills`)",
-    ),
-    (
-        "Codex",
-        "honoured",
-        "reads the generated `agents/openai.yaml` (`policy.allow_implicit_invocation: "
-        "false`) and drops the skill from the model's listing; explicit `$skill` "
-        "invocation still works. Listing verified with codex-cli 0.144.3",
-    ),
-    (
-        "Amp",
-        "demoted: always listed",
-        "documents `name`, `description` and `mcpServers` and no per-skill invocation "
-        "control. Documentation only, not run",
-    ),
-    (
-        "Antigravity",
-        "demoted: always listed",
-        "documents `name` and `description` and no per-skill invocation control. "
-        "Documentation only, not run",
-    ),
-    (
-        "Junie",
-        "demoted: always listed",
-        "documents `name` and `description`; its only switch, `/skills`, turns skills "
-        "on or off globally, never one at a time. Documentation only, not run",
-    ),
-)
 
 
 def invoked_only(skill_md: Path) -> bool:
@@ -430,28 +374,11 @@ def disables_implicit_invocation(policy: str) -> bool:
     return False
 
 
-def invocation_record(name: str) -> str:
-    """The generated note that says what each harness does with invoked-only *name*."""
-    rows = "\n".join(f"| {h} | {outcome} | {how} |" for h, outcome, how in HARNESS_INVOCATION)
-    return (
-        f"# `{name}` is invoked-only: what each harness does with that\n\n"
-        "Generated by project-init's skill sync (#973). Do not edit; edit the source\n"
-        "skill and re-sync.\n\n"
-        f"The source skill sets `{INVOKED_ONLY_KEY}: true`, a Claude Code field that\n"
-        "is not part of the Agent Skills spec. A harness without an equivalent lists\n"
-        "this skill to the model like any other, so the model may run it without being\n"
-        "asked. Those rows say `demoted`.\n\n"
-        "| Harness | Outcome | How, and how we know |\n"
-        "|---|---|---|\n"
-        f"{rows}\n"
-    )
-
-
 def _write_emitted(path: Path, text: str, gate: str | None) -> None:
     """Write a generated file, gated like its skill (``.tmpl`` + ``{{#if gate}}``).
 
     A gated skill vanishes from a scaffold with the concern off (PI-537 #5); its
-    policy and record must vanish with it rather than stand in an empty dir.
+    policy must vanish with it rather than stand in an empty dir.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if gate:
@@ -461,7 +388,7 @@ def _write_emitted(path: Path, text: str, gate: str | None) -> None:
 
 
 def _mark_invoked_only(source_md: Path, dest: Path, gate: str | None) -> bool:
-    """Emit the Codex policy and the record beside an invoked-only skill (#973).
+    """Emit the Codex policy beside an invoked-only skill (#973).
 
     Returns whether the skill is invoked-only. A source skill that ships its own
     `agents/openai.yaml` keeps its content, but only if that file already disables
@@ -481,7 +408,6 @@ def _mark_invoked_only(source_md: Path, dest: Path, gate: str | None) -> bool:
             "false, so Codex would list it. Make the two agree, then re-run (#973)."
         )
     _write_emitted(dest / CODEX_POLICY_REL, policy, gate)
-    _write_emitted(dest / INVOCATION_RECORD, invocation_record(source_md.parent.name), gate)
     return True
 
 
@@ -501,33 +427,25 @@ def agent_skill_trees() -> dict[str, Path]:
     """The committed agent-skill trees `just sync-plugin` writes, by surface label."""
     return {
         "codex": CODEX_SKILLS,
-        "antigravity": ANTIGRAVITY_SKILLS,
-        "amp": AMP_SKILLS,
-        "junie": JUNIE_SKILLS,
     }
 
 
 def _sync_agent_skills(trees: dict[str, Path] | None = None) -> list[str]:
-    """Byte-identical SKILL.md trees per surface (Codex/Antigravity/Amp/Junie).
+    """Byte-identical SKILL.md trees per surface (Codex).
 
-    Codex/Antigravity/Amp use `.agents/skills`; Junie uses `.junie/skills`. Each
-    layer ships its own copy of the FULL skill set so the surface works
-    standalone — all discover `<dir>/<name>/SKILL.md` natively, no command
-    pointers (PI-386, PI-397). The full set is the core + lifecycle skills plus
+    Codex discovers `.agents/skills/<name>/SKILL.md` natively, so its layer ships
+    its own copy of the FULL skill set and works standalone. The full set is the core + lifecycle skills plus
     the base `plan` skill (PI-491), so it matches the CAPABILITIES inventory.
 
     Lifecycle skills are shipped gated on ``{{#if lifecycle}}`` (PI-537 #5) so a
-    `--lifecycle none` scaffold drops them from `.agents/skills` and
-    `.junie/skills`, just as it leaves out the `lifecycle-fallback` overlay that
+    `--lifecycle none` scaffold drops them from `.agents/skills`, just as it leaves out the `lifecycle-fallback` overlay that
     carries them on the Claude path.
 
-    An invoked-only skill gets the Codex policy and a demotion record beside it
-    (#973), and the returned lines say so, so the outcome is visible when the
-    sync runs as well as in the tree. *trees* redirects the output (tests).
+    An invoked-only skill gets the Codex policy beside it (#973), and the returned
+    lines say so. *trees* redirects the output (tests).
     """
     synced = []
     lifecycle_names = {d.name for d in lifecycle_skill_dirs()}
-    demoted = ", ".join(h for h, outcome, _ in HARNESS_INVOCATION if outcome != "honoured")
     plan_md = TEMPLATE_CLAUDE / "skills" / "plan" / "SKILL.md.tmpl"
     for label, dest in (trees or agent_skill_trees()).items():
         if dest.exists():
@@ -545,9 +463,7 @@ def _sync_agent_skills(trees: dict[str, Path] | None = None) -> list[str]:
         synced.append(f"{label}:skills/plan")
         synced.append(f"{label}:skills/verify-feature")
         synced += [
-            f"{label}:skills/{name} is invoked-only: Codex policy emitted; "
-            f"demoted on {demoted} (see {INVOCATION_RECORD})"
-            for name in marked
+            f"{label}:skills/{name} is invoked-only: Codex policy emitted" for name in marked
         ]
     return synced
 

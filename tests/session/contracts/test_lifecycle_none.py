@@ -96,7 +96,7 @@ class TestVariableContract:
     def test_backfill_legacy_record_gains_lifecycle_on(self):
         # A pre-#476 record has no lifecycle field; backfill derives it ON
         # (lifecycle is opt-OUT) so the gated templates re-render unchanged.
-        v = _backfill_variables({"memory_stack": "obsidian-only"})
+        v = _backfill_variables({"memory_stack": "auto"})
         assert (v["lifecycle_tier"], v["lifecycle"], v["lifecycle_off"]) == ("github", "true", "")
 
     @pytest.mark.parametrize("tier,life,off", CONTRACT)
@@ -256,9 +256,7 @@ class TestLifecycleNoneScaffold:
         # dag_workflow.py / start-issue.sh as examples — not user-facing paths and
         # not present as wired hooks in a lifecycle-off scaffold. Allowed.
         allowed = {
-            ".agents/hooks/usage-log.sh",
             ".agents/scripts/gh-host.sh",
-            ".claude/hooks/usage-log.sh",
             ".claude/scripts/gh-host.sh",
         }
         offenders = {}
@@ -290,9 +288,9 @@ class TestPluginSplit:
 
     def _settings(self, tmp_path: Path, lifecycle: str) -> dict:
         target = tmp_path / lifecycle
-        preset = load_preset("obsidian-only")
+        preset = load_preset("auto")
         extra = overlay_layers(
-            [], no_plugin=False, memory_stack="obsidian-only", lifecycle=lifecycle == "github"
+            [], no_plugin=False, memory_stack="auto", lifecycle=lifecycle == "github"
         )
         preset = {**preset, "layers": [*preset["layers"], *extra]}
         scaffold(target, preset, make_variables(lifecycle_tier=lifecycle), strict=True)
@@ -339,7 +337,7 @@ class TestPluginSplit:
 
 
 class TestAgentSurfaceLifecycleSkills:
-    """PI-537 #5: the per-agent skill layers (codex/antigravity) gate lifecycle
+    """PI-537 #5: the per-agent skill layers (codex) gate lifecycle
     skills on {{#if lifecycle}}, so `--lifecycle none` drops them from
     `.agents/skills` just as it does from `.agents/skills` — previously they
     leaked, referencing scripts the declined concern never scaffolds."""
@@ -364,7 +362,7 @@ class TestAgentSurfaceLifecycleSkills:
                 "--lifecycle",
                 lifecycle,
                 "--agents",
-                "claude,codex,antigravity",
+                "claude,codex",
             ]
         )
 

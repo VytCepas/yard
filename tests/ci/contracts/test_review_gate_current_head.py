@@ -46,8 +46,8 @@ pytestmark = pytest.mark.skipif(not shutil.which("jq"), reason="jq is required b
 
 def _workflow(target: Path) -> Path:
     """Render a lifecycle-ON scaffold and return its review-status workflow."""
-    preset = load_preset("obsidian-only")
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    preset = load_preset("auto")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     extra = overlay_layers([], no_plugin=False, memory_stack=stack, lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     scaffold(target, preset, make_variables(memory_stack=stack, plugin_mode="true"))

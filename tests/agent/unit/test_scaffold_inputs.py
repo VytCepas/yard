@@ -18,7 +18,7 @@ def test_resolve_inputs_returns_named_record():
             "x",
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "demo",
             "--description",
@@ -38,7 +38,7 @@ def test_resolve_inputs_returns_named_record():
 
 def test_resolve_inputs_none_when_interactive():
     parser = _build_parser()
-    args = parser.parse_args(["x", "--preset", "obsidian-only"])
+    args = parser.parse_args(["x", "--preset", "auto"])
     assert _resolve_inputs(args, parser, Path("x")) is None
 
 
@@ -62,14 +62,14 @@ def test_scaffold_inputs_is_frozen():
 
 
 def test_migrate_and_backfill_share_off_defaults():
-    """PI-190: the ~16 'off' overlay/governance defaults come from one source."""
+    """PI-190: the ~16 'off' overlay defaults come from one source."""
     from project_init.upgrade import _overlay_off_defaults
 
     d = _overlay_off_defaults()
     assert d["agents"] == "claude"
     assert d["no_plugin"] == "true"
     assert d["license"] == "none"
-    assert all(d[k] == "" for k in ("devcontainer", "mise", "vscode", "codex", "antigravity"))
+    assert all(d[k] == "" for k in ("devcontainer", "mise", "vscode", "codex", "ollama"))
 
 
 class TestDeliveryModel:
@@ -109,9 +109,7 @@ class TestDeliveryModel:
         from tests.helpers import make_variables
 
         target = tmp_path / "p"
-        scaffold(
-            target, load_preset("obsidian-only"), make_variables(delivery="library"), strict=True
-        )
+        scaffold(target, load_preset("auto"), make_variables(delivery="library"), strict=True)
         config = (target / ".agents" / "config.yaml").read_text()
         assert "delivery: library" in config
 
@@ -128,21 +126,21 @@ class TestDeliveryModel:
 
 
 class TestConfigSchemaEnvFields:
-    """PI-327 (epic #316): .agents/config.yaml records the delivery/deploy/iac
+    """PI-327 (epic #316): .agents/config.yaml records the delivery/deploy
     schema so `upgrade` can re-render and backfill faithfully."""
 
-    def test_config_records_all_three_overlays(self, tmp_path):
+    def test_config_records_both_overlays(self, tmp_path):
         from project_init.scaffold import load_preset, scaffold
         from tests.helpers import make_variables
 
         target = tmp_path / "p"
         scaffold(
             target,
-            load_preset("obsidian-only"),
-            make_variables(delivery="service", deploy_target="cloud-run", iac="opentofu"),
+            load_preset("auto"),
+            make_variables(delivery="service", deploy_target="cloud-run"),
             strict=True,
         )
         config = (target / ".agents" / "config.yaml").read_text()
         assert "delivery: service" in config
         assert "deploy: cloud-run" in config
-        assert "iac: opentofu" in config
+        assert "iac:" not in config

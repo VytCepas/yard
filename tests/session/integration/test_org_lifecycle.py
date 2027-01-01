@@ -18,7 +18,7 @@ def _scaffold_org(target: Path, *extra: str) -> None:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "acme-svc",
             "--description",

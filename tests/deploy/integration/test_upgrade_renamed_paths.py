@@ -41,7 +41,7 @@ _OUR_RECORD = "# ADR-009: a decision the team wrote\n"
 _SCAFFOLD_ARGS = [
     "--non-interactive",
     "--preset",
-    "obsidian-only",
+    "auto",
     "--name",
     "renames",
     "--description",

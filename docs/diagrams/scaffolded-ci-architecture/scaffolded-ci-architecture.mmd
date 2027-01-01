@@ -59,12 +59,10 @@ flowchart TB
     VALIDATEPR --> MERGE2
     DAGT -->|"gh pr merge intercepted"| MERGE2
 
-    subgraph DEPLOY["Optional: deploy / IaC tiered gates (ADR-015, {{#if deploy_container}})"]
+    subgraph DEPLOY["Optional: Cloud Run deploy gates (ADR-015, {{#if deploy_cloud_run}})"]
         BUILD["deploy.yml.tmpl: build-push\nimage by digest to GHCR, SLSA L3 provenance"]
         STAGE["deploy-staging\nenvironment: staging, auto on merge"]
         PROD["deploy-production\nneeds build-push + deploy-staging\nenvironment: production (manual approval gate)\npromotes the SAME digest, no rebuild"]
-        INFRA["infrastructure.yml.tmpl (OpenTofu)\nplan (on PR) -> apply\nenvironment: infra-apply (approval gate)"]
         BUILD --> STAGE --> PROD
     end
     MERGE2 -->|"merge to base branch"| BUILD
-    MERGE2 -->|"IaC changes"| INFRA

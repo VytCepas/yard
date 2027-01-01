@@ -18,7 +18,7 @@ from tests.helpers import make_variables
 def _settings(tmp_path: Path, **overrides: str) -> dict:
     """Scaffold with `--vscode` on plus the given gate overrides; return the
     parsed .vscode/settings.json."""
-    preset = load_preset("obsidian-only")
+    preset = load_preset("auto")
     variables = make_variables(vscode="true", vscode_off="", **overrides)
     target = tmp_path / "proj"
     scaffold(target, preset, variables)
@@ -82,17 +82,6 @@ def test_docs_build_output_hidden_per_language(tmp_path: Path):
     assert "site" not in none
 
 
-def test_overlay_artifacts_hidden(tmp_path: Path):
-    excl = _settings(tmp_path, obsidian="true", graphify="true", rag="true", observability="true")[
-        "files.exclude"
-    ]
-    assert excl.get(".agents/vault") is True  # obsidian
-    assert excl.get("graphify-out") is True  # graphify
-    assert excl.get(".cocoindex_code") is True  # rag
-    assert excl.get(".agents/observability/dashboard.html") is True  # observability
-    assert excl.get(".agents/observability/usage.jsonl") is True
-
-
 def test_no_overlays_stays_minimal_and_valid(tmp_path: Path):
     excl = _settings(
         tmp_path,
@@ -101,17 +90,10 @@ def test_no_overlays_stays_minimal_and_valid(tmp_path: Path):
         go="true",
         node="",
         rust="",
-        obsidian="",
-        graphify="",
-        rag="",
-        observability="",
         want_docs="",
     )["files.exclude"]
     assert excl.get("bin") is True  # go build output
     for absent in (
-        ".agents/vault",
-        "graphify-out",
-        ".cocoindex_code",
         "**/node_modules",
         "site",
         "_site",

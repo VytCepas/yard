@@ -69,7 +69,7 @@ def _scaffolded(target: Path) -> Path:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "naming-gate-test",
             "--description",
@@ -542,16 +542,14 @@ class TestUpgradeAddsTheGate:
         """A repo scaffolded before the gate existed, with a finding of its own."""
         target = tmp_path / "old"
         v = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), v, strict=True)
+        created = scaffold(target, memory_preset("auto"), v, strict=True)
         gate_files = {
             p
             for p in created
             if p.parts[0] in ("gates", "vendor") or p.as_posix() == "naming-exemptions.tsv"
         }
         assert gate_files, "the template ships no gate files"
-        write_scaffold_record(
-            target, "obsidian-only", v, [c for c in created if c not in gate_files]
-        )
+        write_scaffold_record(target, "auto", v, [c for c in created if c not in gate_files])
         shutil.rmtree(target / "gates")
         shutil.rmtree(target / "vendor")
         (target / ".python-version").write_text("3.11\n")  # park the #847 proposal

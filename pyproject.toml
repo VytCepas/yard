@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Vytautas Čepas", email = "vyt.cepas.ve@gmail.com" }]
-keywords = ["claude-code", "agents", "scaffolding", "obsidian", "graphify"]
+keywords = ["claude-code", "agents", "scaffolding"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",

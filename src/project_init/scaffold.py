@@ -174,23 +174,10 @@ _BLOCK_RE = re.compile(
 _ANY_PLACEHOLDER_RE = re.compile(r"(?<!\$)\{\{[^}]+\}\}")
 
 # Paths under these dirs are never overwritten on re-run (idempotency).
+# `vault` no longer ships (ADR-035); older projects still hold notes there.
 _PRESERVE_DIRS = {"memory", "vault"}
 # Except READMEs — those are always refreshed.
 _ALWAYS_OVERWRITE = {"README.md"}
-# User-owned governance files (ADR-018, #412): seeded once, then never
-# overwritten on re-run/upgrade. Preserved *intrinsically* (not via config.yaml
-# globs) so the seed-once lifecycle holds even for a project that adopts
-# governance after its initial scaffold, when config.yaml — already carrying a
-# record — is not re-rendered (Codex #416). The generated ai-bom.generated.md is
-# deliberately absent here: it must refresh every run.
-_GOVERNANCE_USER_FILES = frozenset(
-    {
-        ".agents/governance/SYSTEM_CARD.md",
-        ".agents/governance/NO_AI_SYSTEM.md",
-        ".agents/governance/ai-declarations.md",
-        ".agents/governance/config.json",
-    }
-)
 # Seed-once, owner-owned (harbor#967, #1154): each ratchet gate's baseline (naming, toolchain, doc) is written
 # when absent, then seeded from the repo's own findings and only ever shrunk by hand. So is the table of what the
 # user said: AGENTS.md names it, so a project with older notes is offered it too (harbor#1972).
@@ -390,9 +377,8 @@ def generate_preset(name: str, *, extends: str, description: str = "", version: 
 
 
 # Agents whose native wiring ships as a template layer (PI-137); ollama is
-# instructions-level only. Antigravity ships .agents/skills via this layer and its
-# hooks via surfaces.py (PI-386). Single source for scaffold + upgrade (PI-189).
-_AGENT_LAYERS = ("codex", "antigravity", "amp", "junie")
+# instructions-level only. Single source for scaffold + upgrade (PI-189).
+_AGENT_LAYERS = ("codex",)
 
 
 # Version of the machine-readable descriptor contract a root orchestrator reads
@@ -402,20 +388,15 @@ _AGENT_LAYERS = ("codex", "antigravity", "amp", "junie")
 # field is contract v0 by the reader's rule; the scaffolder always stamps current.
 CONTRACT_VERSION = "2"
 
-_MEMORY_TIERS = {
-    "auto": "0",
-    "obsidian-only": "1",
-    "obsidian-graphify": "2",
-    "obsidian-graphify-rag": "3",
-}
+_MEMORY_TIERS = {"auto": "0"}
 
-#: Legacy memory-stack spellings the descriptor contract declares PERMANENT
-#: aliases (#466), recording a prior rename regression as the reason. They are
-#: canonicalised here — in the lowest module that knows about stacks — rather
-#: than at each call site, because #958 was exactly a call site that forgot:
-#: `variables` normalised on the scaffold path, the two `upgrade` emit paths did
-#: not, and the recorded stack is precisely where a legacy alias lives.
-_MEMORY_STACK_ALIASES = {"obsidian": "obsidian-only"}
+#: Stack names older records carry. The descriptor contract keeps them readable for
+#: good (#466), so each resolves to the one stack that still ships instead of blanking
+#: the tier (#958). The vault, graph and RAG layers they once added were retired
+#: (ADR-035); notes already in `.agents/vault/` stay on disk.
+_MEMORY_STACK_ALIASES = dict.fromkeys(
+    ("obsidian", "obsidian-only", "obsidian-graphify", "obsidian-graphify-rag"), "auto"
+)
 
 
 def normalize_memory_stack(memory_stack: str) -> str:
@@ -430,73 +411,37 @@ def normalize_memory_stack(memory_stack: str) -> str:
 def memory_tier(memory_stack: str) -> str:
     """Descriptor tier number for *memory_stack* (#498, ADR-024).
 
-    The rung on the recall ladder a root orchestrator (ADR-025) reads to feature-
-    detect a child's retrieval surfaces: ``auto``→0, ``obsidian-only``→1,
-    ``obsidian-graphify``→2, ``obsidian-graphify-rag``→3. ``none`` returns ``""``
-    (no descriptor — the config memory block is gated out). Single source for the
-    scaffold + the two upgrade emit paths so they never diverge (PI-189).
-
-    Aliases are resolved first (#958). Before that, ``memory_tier("obsidian")``
-    — a spelling the contract guarantees forever — returned ``""``, and the
-    producer rendered a blank ``tier:`` beside a PRESENT ``vault_path``: a record
-    both schemas reject, which the runtime reader then read as tier 0. A tier-2
-    project lost its retrieval surfaces while `doctor` printed ``[ok]``.
+    ``auto`` is tier 0, the only tier that ships. ``none`` returns ``""`` (no
+    descriptor: the config memory block is gated out). Aliases are resolved first
+    (#958), so a retired stack name never renders a blank ``tier:``.
     """
     return _MEMORY_TIERS.get(normalize_memory_stack(memory_stack), "")
 
 
 def memory_layers(memory_stack: str) -> list[str]:
-    """Template layers contributed by the memory backend (#466, #497).
-
-    The ladder is a strict superset chain (ADR-024): ``auto`` → ``["auto"]``
-    (flat agent facts in ``.agents/memory/`` — no vault); ``obsidian-only`` →
-    ``["auto", "obsidian"]`` (adds the human Obsidian vault on top of the memory
-    facts); ``obsidian-graphify`` → ``["auto", "obsidian", "graphify"]`` (adds
-    the derived code knowledge graph); ``obsidian-graphify-rag`` → ``["auto",
-    "obsidian", "graphify", "rag"]`` (tier 3, ADR-024 §4 — adds the RAG *seam*:
-    docs + a user-run setup stub + the ``rag_endpoint`` descriptor, no engine
-    and no dependency; the tool pick stays parked in #495); ``none`` → ``[]``.
-    The memory backend
-    used to be hard-coded in each preset's ``layers``; it is now derived from
-    the recorded ``memory_stack`` so memory can be declined (``none``) and so
-    scaffold + upgrade derive the same layers (PI-189).
-    """
-    if memory_stack == "auto":
-        return ["auto"]
-    if memory_stack == "obsidian-only":
-        return ["auto", "obsidian"]
-    if memory_stack == "obsidian-graphify":
-        return ["auto", "obsidian", "graphify"]
-    if memory_stack == "obsidian-graphify-rag":
-        return ["auto", "obsidian", "graphify", "rag"]
-    return []
+    """Template layers contributed by the memory backend (#466, #497): ``auto`` or none."""
+    return ["auto"] if normalize_memory_stack(memory_stack) == "auto" else []
 
 
-def overlay_layers(  # noqa: PLR0913 — one parameter per independent overlay selector
+def overlay_layers(
     agents: str | list[str],
     *,
     no_plugin: bool,
     memory_stack: str = "none",
     lifecycle: bool = False,
-    multi_model: bool = False,
-    governance: bool = False,
-    observability: bool = False,
 ) -> list[str]:
     """Extra template layers appended to a preset beyond its base definition.
 
-    The memory overlays derived from ``memory_stack`` (#466) come first — right
-    after ``base`` — preserving the historical layer order from when presets
-    listed obsidian/graphify in ``layers``. Then the ``fallback`` layer when
+    The memory layer derived from ``memory_stack`` (#466) comes first, right
+    after ``base``. Then the ``fallback`` layer when
     plugins are off, then the GitHub-lifecycle overlay (#476/ADR-021): the
     ``lifecycle`` layer (scripts, the DAG library, board/wiki/validation
     workflows, issue/PR templates — scaffolded in both plugin and no-plugin
     modes) plus ``lifecycle-fallback`` (the lifecycle guard hooks + skills,
     copied only with --no-plugin; in plugin mode they ship as the separate
-    ``project-init-lifecycle`` plugin). Then the per-agent overlays (PI-137)
-    and the opt-in ``multi_model`` (ADR-016, #351), ``governance`` (ADR-018,
-    #410), and ``observability`` (ADR-019, #404) overlays. One source for both
-    the scaffolder and the ``upgrade`` re-render, so they can never derive a
-    different layer set (PI-189).
+    ``project-init-lifecycle`` plugin). Then the per-agent overlays (PI-137).
+    One source for both the scaffolder and the ``upgrade`` re-render, so they can
+    never derive a different layer set (PI-189).
 
     ``memory_stack`` defaults to ``"none"`` and ``lifecycle`` to ``False`` so
     overlay-agnostic callers (e.g. ``agent_layers()``) are unaffected; full
@@ -512,14 +457,7 @@ def overlay_layers(  # noqa: PLR0913 — one parameter per independent overlay s
         extra = [*extra, "lifecycle"]
         if no_plugin:
             extra = [*extra, "lifecycle-fallback"]
-    extra = [*extra, *(a for a in _AGENT_LAYERS if a in chosen)]
-    if multi_model:
-        extra = [*extra, "multi-model"]
-    if governance:
-        extra = [*extra, "governance"]
-    if observability:
-        extra = [*extra, "observability"]
-    return extra
+    return [*extra, *(a for a in _AGENT_LAYERS if a in chosen)]
 
 
 def marketplace_source_vars(repo_url: str) -> dict[str, str]:
@@ -670,7 +608,7 @@ def _should_preserve(rel_path: Path, target: Path, preserve_globs: list[str] | N
     honors the same glob (2026-07 review).
 
     KEEP IN SYNC with ``upgrade._is_preserved``, which encodes the same
-    governance/glob/README/preserve-dir policy at manifest-recording time. If
+    glob/README/preserve-dir policy at manifest-recording time. If
     the two disagree about what is "managed", scaffold and upgrade drift apart.
     """
     dest = target / rel_path
@@ -680,7 +618,7 @@ def _should_preserve(rel_path: Path, target: Path, preserve_globs: list[str] | N
         return True
     if rel_path.name in _ALWAYS_OVERWRITE:
         return False
-    if rel_path.as_posix() in _GOVERNANCE_USER_FILES | SEED_ONCE_FILES:
+    if rel_path.as_posix() in SEED_ONCE_FILES:
         return True
     # A re-scaffold must not clobber a hand-edited config.yaml that already
     # carries a scaffold record (#296); write_scaffold_record updates the record
@@ -1026,14 +964,8 @@ def _coerce_preset_var(value: object) -> str:
 
 
 # Preset [vars] keys consumed by CLI/upgrade resolution (tier/flag selection),
-# not template variables — see the skip inside _apply_preset_vars. `observability`
-# is flag-only (no preset var in v1) yet HAS a base-template gate
-# ({{#if observability}} in config.yaml.tmpl); its layer is wired from the CLI
-# flag alone, so copying a preset var here would turn the descriptor gate ON while
-# the .agents/observability/ layer stays absent — config.yaml would advertise a
-# retrieval surface the project never scaffolded. (multi_model deliberately stays
-# out: it has no base-template gate and its preset-var flow is intended, #252.)
-_PRESET_CONTROL_KEYS = frozenset({"memory_stack", "lifecycle", "governance", "observability"})
+# not template variables — see the skip inside _apply_preset_vars.
+_PRESET_CONTROL_KEYS = frozenset({"memory_stack", "lifecycle"})
 
 
 def owner_handle(owner: str) -> str:
@@ -1073,13 +1005,10 @@ def _apply_preset_vars(variables: dict[str, str], preset: dict[str, Any]) -> dic
     merged = dict(variables)
     owner_was_unset = not merged.get("project_owner")
     for key, value in preset_vars.items():
-        # Control keys (memory_stack/lifecycle/governance) configure the
-        # CLI/upgrade resolution itself and are already folded into the render
-        # variables upstream with the right precedence. Merging them here
-        # collides with the same-named gate variables: a `governed` preset's
-        # `governance = true` would refill the gate an explicit
-        # `remove governance` set to "" (never converging), and a preset's
-        # `lifecycle = "none"` — a tier name, not a gate — is a TRUTHY string
+        # Control keys (memory_stack/lifecycle) configure the CLI/upgrade resolution
+        # itself and are already folded into the render variables upstream with the
+        # right precedence. Merging them here collides with the same-named gate: a
+        # preset's `lifecycle = "none"` — a tier name, not a gate — is a TRUTHY string
         # that would turn every {{#if lifecycle}} block ON (2026-07 review).
         if key in _PRESET_CONTROL_KEYS:
             continue
@@ -1093,14 +1022,9 @@ def _apply_preset_vars(variables: dict[str, str], preset: dict[str, Any]) -> dic
     return merged
 
 
-# Harness directory each non-Claude surface gets (surfaces.SURFACES / the
-# per-agent overlays). antigravity lives in `.agents/`, which always exists, and
-# ollama, amp and vscode generate no directory of their own, so none is listed.
-_SURFACE_DIRS = {
-    "codex": ".codex/",
-    "cursor": ".cursor/",
-    "junie": ".junie/",
-}
+# Harness directory each non-Claude surface gets. ollama and vscode generate no
+# directory of their own, so neither is listed.
+_SURFACE_DIRS = {"codex": ".codex/"}
 
 
 def _presence_flags(root: Path, variables: dict[str, str]) -> dict[str, str]:
@@ -1299,29 +1223,12 @@ def _emit_generated_files(
     Derived from the canonical sources, never hand-edited, regenerated each
     scaffold/upgrade so they cannot drift.
     """
-    from project_init import capabilities, surfaces
+    from project_init import capabilities
 
-    agents = [a.strip() for a in variables.get("agents", "").split(",") if a.strip()]
-    # Per-surface hooks for the selected GUI surfaces (ADR-017 / PI-366).
-    created = surfaces.emit(target, agents=agents, conflicts=conflicts)
     # Surface-independent capabilities inventory (PI-374).
-    created += capabilities.emit(
+    created = capabilities.emit(
         target, variables, first_scaffold=first_scaffold, conflicts=conflicts
     )
-    # Governance AIBOM (ADR-018, #412): detected CCR routes. The
-    # user-owned ai-declarations.md (seeded by the overlay copy, preserved via
-    # config.yaml globs) is never touched here.
-    if variables.get("governance"):
-        from project_init import governance
-
-        created += governance.emit(
-            target,
-            variables,
-            first_scaffold=first_scaffold,
-            conflicts=conflicts,
-            detect_root=detect_root,
-        )
-
     _generate_claude_projection(
         target,
         first_scaffold=first_scaffold,
@@ -1332,8 +1239,9 @@ def _emit_generated_files(
 
 
 # Top-level `.agents/` entries Claude Code never reads, kept OUT of the `.claude/`
-# projection (#627). State/descriptors (`memory/`, `vault/`, `docs/`,
-# `governance/`, `config.yaml`) must live in exactly one place — duplicating them
+# projection (#627). State/descriptors (`memory/`, `docs/`, `config.yaml`, and the
+# retired `vault/` and `governance/` that older projects still hold) must live in
+# exactly one place — duplicating them
 # split-brains a memory write or an ADR against what Claude actually loads.
 # Lifecycle machinery (`hooks/`, `scripts/`) is referenced by absolute
 # `.agents/…` paths (settings.json points hooks at `.agents/hooks/`; scaffolded
@@ -1350,9 +1258,8 @@ _PROJECTION_JUNK = frozenset({"__pycache__", "logs", ".local", ".cache"})
 # Code loads these from the enabled plugins, so projecting the on-disk
 # `.agents/skills/` twins into `.claude/skills/` registered every one of them
 # TWICE per session (~2.4k wasted tokens + doubled picker entries, #843). The
-# on-disk copies stay — surfaces that cannot read Claude plugins (Codex,
-# Antigravity, Amp, Junie) consume `.agents/skills/` directly via their
-# overlays; only the Claude projection skips them. A contract test pins this
+# on-disk copies stay — surfaces that cannot read Claude plugins (Codex)
+# consume `.agents/skills/` directly via their overlays; only the Claude projection skips them. A contract test pins this
 # list to the actual plugins/*/skills payloads.
 PLUGIN_PROVIDED_SKILLS = frozenset(
     {
@@ -1362,16 +1269,12 @@ PLUGIN_PROVIDED_SKILLS = frozenset(
         "audit",
         "checkpoint",
         "create-issue",
-        "diagram",
         "github-workflow",
         "local-ci",
-        "report-upstream-issue",
         "request-review",
         "review",
         "save-memory",
-        "session-summary",
         "start-task",
-        "status",
         "token-efficiency",
         "verify-test-strength",
     }

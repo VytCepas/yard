@@ -6,7 +6,7 @@ import pytest
 
 
 class TestCLI:
-    def test_non_interactive_obsidian_only(self, tmp_target: Path):
+    def test_non_interactive_auto(self, tmp_target: Path):
         from project_init.__main__ import main
 
         rc = main(
@@ -14,7 +14,7 @@ class TestCLI:
                 str(tmp_target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "cli-test",
                 "--description",
@@ -25,26 +25,6 @@ class TestCLI:
         )
         assert rc == 0
         assert (tmp_target / ".agents" / "config.yaml").is_file()
-
-    def test_non_interactive_graphify(self, tmp_target: Path):
-        from project_init.__main__ import main
-
-        rc = main(
-            [
-                str(tmp_target),
-                "--non-interactive",
-                "--preset",
-                "obsidian-graphify",
-                "--name",
-                "cli-gr",
-                "--description",
-                "testing graphify",
-                "--language",
-                "python",
-            ]
-        )
-        assert rc == 0
-        assert (tmp_target / ".agents" / "scripts" / "setup-graphify.sh").is_file()
 
     def test_interactive_abort_at_prompt_leaves_no_dir(self, tmp_path: Path, monkeypatch, capsys):
         """PI-199: a Ctrl-C (or error) at an interactive prompt must not leave an
@@ -60,7 +40,7 @@ class TestCLI:
 
         monkeypatch.setattr(__main__, "_gather_inputs_interactive", boom)
         # Interactive (no --non-interactive); --preset skips the preset prompt.
-        rc = __main__.main([str(target), "--preset", "obsidian-only"])
+        rc = __main__.main([str(target), "--preset", "auto"])
         assert rc == 130
         assert "aborted" in capsys.readouterr().err
         assert not target.exists()
@@ -410,7 +390,7 @@ class TestCLIGovernanceFlags:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "gov-cli",
                 "--description",
@@ -461,7 +441,7 @@ class TestCLIOverlayFlags:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "overlay-cli",
                 "--description",
@@ -489,17 +469,15 @@ class TestCLIOverlayFlags:
 
     def test_agents_flag_renders_overlays(self, tmp_path: Path):
         target = tmp_path / "p"
-        assert self._run(target, "--agents", "codex,antigravity,ollama") == 0
+        assert self._run(target, "--agents", "codex,ollama") == 0
         assert (target / ".agents" / "skills" / "github-workflow" / "SKILL.md").is_file()
         assert (target / ".codex" / "hooks.json").is_file()
-        assert (target / ".agents" / "hooks.json").is_file()
         assert (target / ".agents" / "hooks" / "admission_agent_adapter.py").is_file()
 
     def test_agents_default_is_claude_only(self, tmp_path: Path):
         target = tmp_path / "p"
         assert self._run(target) == 0
         assert not (target / ".codex").exists()
-        # Verify no specific antigravity or other agent configs leaked
         assert not (target / ".agents" / "hooks" / "admission_agent_adapter.py").exists()
 
     def test_unknown_agent_rejected(self, tmp_path: Path):
@@ -531,7 +509,7 @@ class TestCLINonInteractiveCommandVariables:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "py-cli",
                 "--description",
@@ -553,7 +531,7 @@ class TestCLINonInteractiveCommandVariables:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "node-cli",
                 "--description",
@@ -575,7 +553,7 @@ class TestCLINonInteractiveCommandVariables:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "go-cli",
                 "--description",
@@ -598,7 +576,7 @@ class TestCLINonInteractiveCommandVariables:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "rust-cli",
                 "--description",

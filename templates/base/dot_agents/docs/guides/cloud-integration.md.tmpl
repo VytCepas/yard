@@ -1,4 +1,4 @@
-{{#if cloud_oidc}}# Cloud integration seam — OIDC + env contract
+{{#if deploy_cloud_run}}# Cloud integration seam — OIDC + env contract
 
 This project's deploy/infra workflows authenticate to your cloud with **OpenID
 Connect (OIDC)** — short-lived, federated tokens, **no long-lived keys in repo
@@ -56,10 +56,6 @@ account lets a staging run change production.
 plan account** and read all it can read, including state and any secrets in it.
 Grant it nothing you would not show every such person.
 
-> Shipped for OIDC-backed targets (Cloud Run, cloud IaC). Other targets — `fly`
-> (API token), `k8s`/`custom` (auth varies) — can reuse this same contract if they
-> authenticate to a cloud via OIDC.
-
 ## Secret Manager, at fixed versions
 
 Application secrets live in Secret Manager, not in GitHub. Name a **version
@@ -80,4 +76,4 @@ Governance, monitoring, IAM, org policies, and the landing zone are **out of
 scope for project-init** (ADR-015). They belong to a separate platform product
 that this contract plugs into — keep that product's lifecycle independent of this
 repo. The scaffolded workflows are the consumer; the landing zone is the provider.
-{{/if cloud_oidc}}
+{{/if deploy_cloud_run}}

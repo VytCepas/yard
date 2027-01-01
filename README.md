@@ -28,18 +28,16 @@ Inside any target project:
     ├── config.yaml          # record of options chosen at init
     ├── settings.json        # Claude Code settings + hooks
     ├── skills/ agents/ hooks/ scripts/ rules/
-    ├── memory/
-    │   ├── MEMORY.md        # grep-able memory index
-    └── vault/               # Obsidian vault (humans)
-        ├── decisions/ design/ sessions/ knowledge/
+    └── memory/
+        └── MEMORY.md        # grep-able memory index
 ```
 
 Principles:
 - **One folder, `.agents/`**, for everything agentic. Project root stays clean.
-- **Memory is à-la-carte** — a superset ladder (ADR-024): flat agent-memory files (`--memory auto`), **plus** an Obsidian vault for humans (`obsidian`), **plus** Graphify for agents (`obsidian-graphify`), **plus** an opt-in tier-3 RAG *seam* for multi-project/monorepo scale (`obsidian-graphify-rag` — docs + a user-run setup stub, engine not bundled; #495), or **none at all** (`--memory none` / the vault-free `core` preset). When present, the vault and the agent index are separated on disk.
+- **Memory is optional** — flat agent-memory files in `.agents/memory/` (`--memory auto`, the default), or none at all (`--memory none`, the `core` preset).
 - **The GitHub lifecycle is à-la-carte** — the issue → branch → PR → review → merge automation (DAG guard hooks, lifecycle scripts, board/validation workflows, issue/PR templates, lifecycle skills) ships by default but is declinable (`--lifecycle none`) for a forge-agnostic or minimalist scaffold. The forge-portable quality hooks (commit-msg, gitleaks, lint/format gate, prod-safety) stay either way (ADR-021).
 - **Low-token code map** — Python projects ship `example:.agents/scripts/generate-code-map.py`, a deterministic AST generator that writes `.agents/docs/code-map.md` (one line per module/class/function, from docstrings). Agents read it before grepping; in practice the map is ~3% of source size. Regenerate with `just code-map` (#496).
-- **Built-in working skills** — beyond the lifecycle, every scaffold ships on-demand `/command` skills: **`/diagram`** (draw and iterate architecture/code/idea diagrams as committed Mermaid source with live previews), **`/checkpoint`** (save a session handoff to a gitignored file, `/clear`, resume from ~500 tokens), **`/token-efficiency`** (token-frugal working habits), plus `add-hook`, `add-command`, `status`, `review`, and friends. Discover them via `/help` (plugin mode, the default) or `.agents/skills/index.md` (in `--no-plugin` scaffolds, where the skill files are copied into the project). In plugin mode `/help` lists them only once the plugin is **installed** for the project — `enabledPlugins` in `.claude/settings.json` declares it, it does not install it. Install with `claude plugin install project-init-workflow@project-init --scope project` (and `project-init-lifecycle@project-init` with the lifecycle), or `/plugin` in a session; `project-init doctor` tells you whether it is installed.
+- **Built-in working skills** — beyond the lifecycle, every scaffold ships on-demand `/command` skills: **`/checkpoint`** (save a session handoff to a gitignored file, `/clear`, resume from ~500 tokens), **`/token-efficiency`** (token-frugal working habits), plus `add-hook`, `add-command`, `review`, and friends. Discover them via `/help` (plugin mode, the default) or `.agents/skills/index.md` (in `--no-plugin` scaffolds, where the skill files are copied into the project). In plugin mode `/help` lists them only once the plugin is **installed** for the project — `enabledPlugins` in `.claude/settings.json` declares it, it does not install it. Install with `claude plugin install project-init-workflow@project-init --scope project` (and `project-init-lifecycle@project-init` with the lifecycle), or `/plugin` in a session; `project-init doctor` tells you whether it is installed.
 - **Deterministic-first** — hooks and scripts are bash/python. LLM calls only where generative.
 - **Claude-first, portable core** — built and tested for Claude Code; other agents get instructions, not enforcement. See [Agent support tiers](#agent-support-tiers).
 - **`bun` and `uv` only** — no `npm`/`npx`/`pip`/`venv` anywhere in scaffolded projects.
@@ -104,8 +102,8 @@ that is cheap, but it is not natively so — be explicit about what each agent g
 | Tier | What you get | Applies to |
 |---|---|---|
 | **Native** | Everything: deterministic hooks (lifecycle guard, pre-commit gate), skills invoked as `/commands`, settings wiring. Claude Code reads its config from `.claude/`, which the scaffolder projects from the canonical `.agents/` tree — only the config surface Claude reads (settings/skills/commands/agents/rules, each rule's `globs:` rewritten as the `paths:` Claude Code scopes rules by), rebuilt each scaffold/upgrade so it never drifts, plain files so it restores identically on Linux, macOS and Windows. Memory lives once in `.agents/`, decision records in `docs/decisions/` | Claude Code (CLI + the Anthropic VS Code extension) |
-| **Generated per-surface config** | One canonical hook spec rendered to each surface's native files (ADR-017): Codex `.codex/`, Cursor `example:.cursor/`, Antigravity `.agents/` (experimental). No MCP config is generated: the scaffold ships no MCP servers. Skills cross-read natively. Agent hooks (incl. the Codex CLI) are **best-effort/fail-open** | Codex (CLI+IDE), Cursor, Antigravity, VS Code Copilot, Amp, JetBrains Junie |
-| **Instructions + portable** | `AGENTS.md` is canonical; `CLAUDE.md` redirects to it; lifecycle scripts (plain bash), memory/vault (markdown), git hooks (`commit-msg`, `pre-push`) — agent-independent; git hooks bind once `example:.agents/scripts/install-hooks.sh` has run (server-side actions need branch protection) | Everything, including Ollama-based agents |
+| **Generated config** | The same hook spec and skills in Codex's own files (ADR-017): `.codex/hooks.json` and `.agents/skills/`. No MCP config is generated: the scaffold ships no MCP servers. Agent hooks are **best-effort/fail-open** | Codex (CLI+IDE) |
+| **Instructions + portable** | `AGENTS.md` is canonical; `CLAUDE.md` redirects to it; lifecycle scripts (plain bash), memory (markdown), git hooks (`commit-msg`, `pre-push`) — agent-independent; git hooks bind once `example:.agents/scripts/install-hooks.sh` has run (server-side actions need branch protection) | Everything else that reads `AGENTS.md`, including Ollama-based agents |
 
 ### Surface support matrix
 
@@ -116,13 +114,8 @@ Which scaffolded config each surface actually reads (full detail + sources:
 |---|---|---|---|---|
 | Claude Code CLI / VS Code ext | `CLAUDE.md` | `.claude/skills` (mirror of `.agents/skills`) | `.claude/settings.json` (mirror of `.agents/settings.json`) | yes |
 | VS Code Copilot | `CLAUDE.md`/`AGENTS.md` | `.agents/skills` | Claude hooks (matchers ignored) | yes |
-| Cursor | `AGENTS.md` | `.agents/skills` | `example:.cursor/hooks.json` (best-effort) | yes |
 | Codex (CLI + IDE) | `AGENTS.md` | `.agents/skills` | `.codex/hooks.json` (advisory) | yes |
-| Antigravity (`agy`) | `AGENTS.md` | `.agents/skills` | `.agents/hooks.json` (experimental) | yes |
-| Amp | `AGENTS.md` | `.agents/skills` | — | yes |
-| JetBrains Junie | `AGENTS.md` | `.junie/skills` | — | yes |
 | Ollama-based | `AGENTS.md` | — | — | yes |
-| ↳ *via `--multi-model`* | `CLAUDE.md` | `.claude/skills` | `.claude/settings.json` | yes |
 
 `AGENTS.md` is the portability backbone (every surface reads it); `CLAUDE.md`
 rides alongside for Claude + VS Code. The generated `.agents/CAPABILITIES.md`
@@ -132,8 +125,7 @@ lists exactly what a given scaffold exposes, on any surface.
 
 The execution model — not the surface name — decides what binds:
 
-- **Local-execution surfaces** (Claude Desktop-local, VS Code, Codex IDE, Cursor,
-  Antigravity, Gemini Code Assist): bash hooks + git hooks all
+- **Local-execution surfaces** (Claude Desktop-local, VS Code, Codex IDE): bash hooks + git hooks all
   run on your machine, so the enforcement layer is live (subject to the
   per-surface fidelity above — some drop hook matchers).
 - **Cloud-sandbox surfaces** (Claude web, Codex cloud, Jules): only
@@ -148,9 +140,9 @@ Two honest caveats hold across all of it:
   fire project-scoped hooks without an enable step; an agent reading `AGENTS.md` is
   *asked* to follow the rules. The **git hooks + CI checks are the only
   enforcement that binds every surface** — that is the real boundary (ADR-007).
-- **Automated testing covers the Claude Code artifacts + the rendered per-surface
-  files.** The suite validates settings/skills/hooks and the generated
-  surface configs; no GUI agent is driven live in CI.
+- **Automated testing covers the Claude Code artifacts + the rendered Codex
+  files.** The suite validates settings/skills/hooks and the generated Codex
+  config; no agent is driven live in CI.
 
 ## Use
 
@@ -162,7 +154,7 @@ After the **git install** (`install.sh`), a `/project-init` slash command is ava
 /project-init
 ```
 
-This runs the interactive wizard in the current project directory. The default path is **six questions** (ADR-029): preset, name, description, language, one **Customize?** gateway, and bootstrap — six for every language (the Python floor defaults to the supported minimum, is echoed in the preview, and is set with `--python-version` or under *Dev extras*). Every remaining concern (delivery, memory ladder, lifecycle, governance, dev extras, …) resolves to its documented default, is annotated with its why/cost in a resolution preview shown *before* you accept, and is one gateway selection away when you want to shape it — each concern still explains itself before asking (ADR-023).
+This runs the interactive wizard in the current project directory. The default path is **six questions** (ADR-029): preset, name, description, language, one **Customize?** gateway, and bootstrap — six for every language (the Python floor defaults to the supported minimum, is echoed in the preview, and is set with `--python-version` or under *Dev extras*). Every remaining concern (delivery, memory, lifecycle, dev extras, …) resolves to its documented default, is annotated with its why/cost in a resolution preview shown *before* you accept, and is one gateway selection away when you want to shape it — each concern still explains itself before asking (ADR-023).
 
 ### Option 2: From a shell (non-interactive, for CI / scripts)
 
@@ -173,7 +165,7 @@ With the PyPI install, plain `project-init . --non-interactive …` (or
 cd your-project
 uvx --from ~/.local/share/project-init project-init . \
   --non-interactive \
-  --preset obsidian-only \
+  --preset auto \
   --name my-app \
   --description "an app" \
   --language python
@@ -204,12 +196,8 @@ The wizard's concerns (interactive: the identity questions up front, the rest gr
 - Project name / description
 - Language (Python/Node/Go/Rust/none) — drives `lint_command`, `format_command`, `test_command`
 - Delivery model (`--delivery library|service|prototype`) — how the project ships, driving its env/CI/release bundle (ADR-015). `service` adds the container **parity bundle** (Dockerfile + `compose.yaml` + devcontainer + `just up`/`build`) and unlocks the deploy overlay; `library` adds a tag-triggered release workflow (publish **disabled** until you wire the registry); `prototype` (default) adds nothing env-specific. `service` requires a language.
-- Deploy overlay (`--deploy none|cloud-run|fly|k8s|registry|custom`; identity via `--deploy-app` (default: project slug), `--deploy-region` (default: us-central1), `--deploy-health-url` (default: none) — captured interactively in the delivery group, rendered into the descriptor deploy block the orchestrator dispatches on) — opt-in, **service only**. Container targets scaffold a build-once-**by-digest** `deploy.yml` (GitHub Environments: staging auto-deploys, production is **gated**) + a declarative `example:deploy/environments.yaml`, plus `setup-environment-protection.sh` (server-side prod gate, tiered by profile) and `what-is-deployed.sh`. `none` (default) = your platform (Vercel/Render/Fly/…) owns deploy.
-- Infrastructure-as-Code (`--iac none|opentofu`) — opt-in OpenTofu/HCL skeleton under `example:infrastructure/` + a plan-on-PR workflow (apply is **manual / environment-gated**, never apply-on-merge). Emits structure only — no resources or credentials.
-- Multi-model switching (`--multi-model`) — opt-in overlay (ADR-016) that scaffolds a [claude-code-router](https://github.com/musistudio/claude-code-router) config + a `setup_models.sh` installer, so you can run DeepSeek/Kimi/Ollama **through the Claude Code harness** with live `/model` switching and background **cost-routing** — your hooks, CI gates, and standards stay identical (they run below the model). OpenAI/Codex is better in its native `--agents` harness. CCR is **pinned**, machine-level, and the scaffolder never runs it (ADR-001). Clean by default.
-- AI governance (`--governance`) — opt-in overlay (ADR-018) that ships **governance-as-code** for projects that build or operate an AI system: a **policy layer** (AI usage policy, approved-tools / data-handling / code-provenance docs, NIST RMF crosswalk), a **system card** template carrying a flat-scalar governance manifest, a two-file **AIBOM** (generated detected-CCR-route inventory, plus a user-owned declarations file), and a **CI gate** that validates every real system card (required fields, allowed values, the `prohibited`+`allowed:true` illegal combo, declarations completeness, `last_reviewed` staleness) — failing the build, not producing a PDF. Adopts NIST AI RMF / ISO 42001 / EU AI Act / OWASP conventions (referenced, not re-authored). The gate never passes on silence: a freshly scaffolded project ships only an example and templates, so CI stays red until the team either writes a real system card or declares, with a reason and a date in `.agents/governance/NO_AI_SYSTEM.md`, that the repo ships no AI system (both together is a contradiction and fails). Most projects are not AI products — strictly opt-in, off by default. The `governed` preset enables it.
-- Observability (`--observability`) — opt-in overlay (ADR-019) that scaffolds a **file-based usage report**: a stdlib analyzer over the Claude Code transcript JSONL plus a guarded, stdin-safe hook self-log, rendered to an HTML report with one command. **No Docker, no OTEL, no egress** — everything stays on disk. Lets you see what your agents actually do (tokens, tool calls, activity) without a telemetry backend. Strictly opt-in, off by default.
-- Memory backend (`--memory none|auto|obsidian-only|obsidian-graphify|obsidian-graphify-rag`; `obsidian` is accepted as an alias for `obsidian-only`) — a **superset ladder** (ADR-024): **none** (vault-free; the `core` preset), **auto** (flat agent-memory files in `.agents/memory/`, no vault — pure files, installs nothing), **Obsidian-only** (auto **plus** a human markdown vault), **Obsidian + Graphify** (obsidian **plus** a derived code knowledge graph; recommended for code-heavy projects), or **+ RAG** (`obsidian-graphify-rag`, tier 3 — a semantic recall *seam*: docs + a user-run `setup-rag.sh` stub + the `rag_endpoint` descriptor, **engine not bundled**; worth it only at multi-project/monorepo scale, parked in #495). Each rung adds a retrieval surface without relocating the anchors. The flag overrides the preset's default; the wizard explains each backend and its install cost before asking (#466, #497, ADR-024).
+- Deploy overlay (`--deploy none|cloud-run`; identity via `--deploy-app` (default: project slug), `--deploy-region` (default: us-central1), `--deploy-health-url` (default: none) — captured interactively in the delivery group, rendered into the descriptor deploy block the orchestrator dispatches on) — opt-in, **service only**. Cloud Run scaffolds a build-once-**by-digest** `deploy.yml` (GitHub Environments: staging auto-deploys, production is **gated**) + a declarative `example:deploy/environments.yaml`, plus `setup-environment-protection.sh` (server-side prod gate, tiered by profile) and `what-is-deployed.sh`. `none` (default) = your platform (Vercel/Render/Fly/…) owns deploy.
+- Memory backend (`--memory none|auto`) — **auto** (default): flat agent-memory files in `.agents/memory/`, nothing to install; **none** (the `core` preset): no memory files at all. The flag overrides the preset's default (#466).
 - GitHub lifecycle (`--lifecycle github|none`) — **github** (default) ships the issue → branch → PR → review → merge automation: DAG guard hooks, lifecycle scripts (`start-issue`/`finish-pr`/…), board/PR-validation workflows, issue/PR templates, the `create-issue`/`start-task`/`github-workflow` skills, and — in plugin mode — the `project-init-lifecycle` plugin. **none** declines it for a forge-agnostic or minimalist scaffold (the `core` preset's audience). The forge-portable quality hooks (commit-msg, gitleaks secret scan, lint/format gate, prod-safety) stay either way. The flag overrides the preset's default; the wizard explains it before asking (#476, ADR-021).
 - MCP servers — none are shipped or offered (decided 2026-11-26): unpinned/resident MCP servers fail the vendoring standard, and browser automation belongs to a pinned CLI rather than an MCP server. `--mcps` and `--browser` are removed and fail with a message naming this decision; a project that needs an MCP server adds its own, pinned. Existing projects: `upgrade` leaves any generated MCP config (e.g. `.mcp.json`) in place and reports it as no longer rendered.
 - Distribution profile (`--profile individual|standalone|org`) — how the project receives project-init updates (ADR-013): **individual** (default — plugin-first, updates tracked from upstream), **standalone** (everything copied into the repo, no plugin dependency, you apply updates), **org** (your organization's fork is the source of truth). Enforcement is **hard for every profile** ([ADR-031](https://github.com/VytCepas/project-init/blob/main/docs/decisions/0031-strict-posture-by-default.md)): `setup-github.sh` applies branch protection and an owner-binding ruleset (one approval, no admin bypass), so a one-human repo approves from a second identity. `--enforcement advisory` lowers it and is recorded in `.agents/config.yaml`.
@@ -219,7 +207,7 @@ The wizard's concerns (interactive: the identity questions up front, the rest gr
 - No-plugin fallback (`--no-plugin`) — copies the shared hooks/skills into `.agents/` and wires them in `settings.json` instead of relying on the `project-init-workflow` plugin (offline / no-trust environments)
 - Devcontainer (`--devcontainer`) — renders `example:.devcontainer/` for Codespaces, fresh clones, and remote agent containers (see below)
 - Where a private repo's checks run (`--ci-runner self-hosted|hosted`, #1226): **self-hosted** (default) uses your own runners and no paid minutes, so register one before the first pull request; **hosted** uses GitHub's machines. A public repo always uses GitHub's. An existing project keeps GitHub's machines until `project-init upgrade --apply --ci-runner self-hosted`.
-- Agents & surfaces (`--agents claude,codex,ollama,cursor,antigravity,vscode,amp,junie`) — which agents/editors the project supports; default `claude`. **Amp** and **JetBrains Junie** get a skills layer. Codex gets the shared skills at `.agents/skills/` plus the command guard wired via `.codex/hooks.json` (advisory — codex 0.138.0 may not fire project hooks without an enable step); **Antigravity** (`agy`, Google's CLI/IDE) gets the shared skills at `.agents/skills/`, and the command guard via `.agents/hooks.json` (experimental); Ollama-based agents get the portable `AGENTS.md` contract (plus git-level enforcement) as a standalone surface — Ollama is a model server with no universal client-side hook/skill config to wire. To run other models with the **full** hooks/skills harness, use `--multi-model` (CCR), which routes them **through the Claude Code harness** so your standards run below the model — whether local (Ollama-served, e.g. `qwen3-coder`) or cloud (DeepSeek, Kimi). Model tool-calling quality varies, so pick one suited to agentic use. (Gemini CLI was removed in PI-386 — Google sunset its free/Pro/Ultra tiers on 2026-06-18; Antigravity, which reads the same `.agents/` tree, is the Google target.) Other GUI surfaces get generated per-surface config from one canonical source (ADR-017): **Cursor** → `example:.cursor/hooks.json`; **VS Code** generates nothing extra (the Claude extension reads `.claude/`). Skills are read natively by all of these. Agent hooks (incl. the Codex CLI) are best-effort/fail-open (their exact blocking I/O wasn't live-verified — e.g. codex 0.138.0 may not fire project hooks without an enable step); git hooks + CI remain the only enforcement that binds every surface. Only the Claude path is functionally CI-tested — overlays are contract-tested on the rendered files
+- Agents & surfaces (`--agents claude,codex,ollama,vscode`) — which agents/editors the project supports; default `claude`. **Codex** gets the shared skills at `.agents/skills/` plus the command guard wired via `.codex/hooks.json` (advisory — codex 0.138.0 may not fire project hooks without an enable step). **Ollama**-based agents get the portable `AGENTS.md` contract plus git-level enforcement: Ollama is a model server with no client-side hook or skill config to wire. **VS Code** generates nothing extra (the Claude extension reads `.claude/`). Any other agent that reads `AGENTS.md` gets the instructions without a flag. Git hooks + CI remain the only enforcement that binds every surface. Only the Claude path is functionally CI-tested; the Codex files are contract-tested as rendered
 - Toolchain pinning (`--mise`) — renders `mise.toml` pinning runtime/tool versions. Ownership rule: mise owns versions only; uv/bun own dependencies, just owns commands, `.env` owns environment
 - Docs tooling (`--no-docs`) — by default a python project gets `mkdocs.yml` and a node project gets `typedoc.json` (local-preview configs — there is no publish workflow; ADR-022/PI-343). `--no-docs` declines them; the wizard asks per language (#477)
 - Renovate (`--no-renovate`) — `renovate.json` (the Renovate dependency-update bot config) ships by default; `--no-renovate` declines it if you use a different update mechanism (#477, ADR-022)
@@ -245,7 +233,7 @@ finished, and a `probed by:` line naming the check that proves it. Both start
 as TODOs for you to fill in; "is this finished?" is then answered by running the
 probe rather than by ticking a box.
 
-Your answers are recorded in `.agents/config.yaml`. On the **first** scaffold into a project that already has files, your existing files are never clobbered: when a generated file (e.g. a hand-written `CLAUDE.md`) would differ, the new render is written alongside as a `<file>.new` sibling for you to merge, and the run prints which files were preserved. On a **re-run** (config already present) it refreshes the files project-init manages and never overwrites your `example:memory/` or `example:vault/` notes — and a managed file you have **edited** since the last scaffold (detected via the recorded content hashes) is protected the same way: your file stays, the fresh render lands as a `<file>.new` sibling. With `--strict`, templates are rendered and validated in a temporary directory first, then the validated scaffold files are merged into the target; strict mode is not a whole-directory replacement.
+Your answers are recorded in `.agents/config.yaml`. On the **first** scaffold into a project that already has files, your existing files are never clobbered: when a generated file (e.g. a hand-written `CLAUDE.md`) would differ, the new render is written alongside as a `<file>.new` sibling for you to merge, and the run prints which files were preserved. On a **re-run** (config already present) it refreshes the files project-init manages and never overwrites your `example:memory/` notes — and a managed file you have **edited** since the last scaffold (detected via the recorded content hashes) is protected the same way: your file stays, the fresh render lands as a `<file>.new` sibling. With `--strict`, templates are rendered and validated in a temporary directory first, then the validated scaffold files are merged into the target; strict mode is not a whole-directory replacement.
 
 ### Remote and web agent sessions
 
@@ -265,12 +253,12 @@ Scaffolded projects bootstrap themselves in ephemeral environments
 
 ## Example command
 
-Scaffold an Obsidian-only Python project:
+Scaffold a Python project with agent memory:
 
 ```bash
 uvx --from ~/.local/share/project-init project-init /path/to/my-project \
   --non-interactive \
-  --preset obsidian-only --name example --description "example python project" \
+  --preset auto --name example --description "example python project" \
   --language python
 ```
 
@@ -391,7 +379,7 @@ with any **action required** step called out prominently — so you know *why* t
 files changed, not just *which*. The notes are packaged and read offline (no
 changelog fetch).
 
-`.agents/memory/` and `.agents/vault/` are never compared or touched, and
+`.agents/memory/` (and a `.agents/vault/` from an older scaffold) is never compared or touched, and
 `.agents/config.yaml` keeps your hand-edited fields (`project_key`, board
 number) — only its `project_init_version` and the scaffold record are
 refreshed.
@@ -455,24 +443,13 @@ re-run the wizard. They reuse the upgrade engine, so the shared wiring
 (`settings.json`, `config.yaml`, CI) is re-rendered with the concern flipped.
 
 ```bash
-project-init add governance --target /path/to/proj          # dry-run: report only
-project-init add governance --target /path/to/proj --apply  # land it
-project-init add memory obsidian-only --target /path --apply # memory takes a tier
+project-init add lifecycle --target /path/to/proj            # dry-run: report only
+project-init add lifecycle --target /path/to/proj --apply    # land it
+project-init add memory auto --target /path/to/proj --apply  # memory takes a value
 project-init remove lifecycle --target /path/to/proj --apply # drop a concern
 ```
 
-**Dormant by default.** These are shed until you ask for them; each is a flag at
-scaffold time and one command afterwards (no re-scaffold):
-
-| Shed | Default | Flag at scaffold | Restore later |
-|---|---|---|---|
-| Model routing (claude-code-router) | off | `--multi-model` | `project-init add multi-model --apply` |
-| RAG provisioning (tier 3) | off | `--memory obsidian-graphify-rag` | `project-init add memory obsidian-graphify-rag --apply` |
-| Observability reporting | off | `--observability` | `project-init add observability --apply` |
-
-Concerns: `lifecycle`, `governance`, `observability`, `multi-model`, `docs`,
-`renovate`, and `memory <stack>` (`auto` · `obsidian-only` · `obsidian-graphify` ·
-`obsidian-graphify-rag` · `none`).
+Concerns: `lifecycle`, `docs`, `renovate`, and `memory auto`.
 
 - **Dry-run by default** — without `--apply` it only reports what would change.
 - **`--apply` is git-guarded** — it refuses a dirty work tree (so the change lands
@@ -480,8 +457,8 @@ Concerns: `lifecycle`, `governance`, `observability`, `multi-model`, `docs`,
 - **`remove` never destroys your edits** — it deletes a concern's files only when
   they are byte-identical to what it scaffolded; a file you edited is kept and
   reported.
-- **Your notes are safe** — `remove memory` unwires the tier but **keeps**
-  `.agents/memory/` and `.agents/vault/` (your accumulated notes) by default. To
+- **Your notes are safe** — `remove memory` unwires memory but **keeps**
+  `.agents/memory/` (your accumulated notes) by default. To
   also handle that source data, opt in explicitly:
 
   ```bash
@@ -491,13 +468,7 @@ Concerns: `lifecycle`, `governance`, `observability`, `multi-model`, `docs`,
 
   `--purge` and `--export` are mutually exclusive; `--purge` prints what it will
   delete and (like all `--apply` runs) requires a clean tree, so the data is
-  recoverable from git. The same flags also clean **governance** user files.
-
-**Known limits.** `multi-model`'s CCR config lives in your global `~/.config`
-(outside the project), so `--purge` does not touch it. A memory tier *downgrade*
-done via `add memory <lower-tier>` keeps the now-unused higher-tier data in place;
-to drop it, `remove memory --purge` then `add memory <tier>` again, or delete the
-directory yourself.
+  recoverable from git.
 
 ## Uninstall
 
@@ -523,7 +494,7 @@ The hooks need `python3` on `PATH` (replaces the previous `jq` dependency). They
 Edit and commit from inside WSL (`wsl` then `cd ~/projects/...`). Editing WSL files from the Windows side mangles executable bits and line endings.
 
 **`Unknown preset 'foo'`**
-Run `project-init --list-presets` and pick from `core` (vault-free), `auto` (memory files, no vault), `obsidian-only`, `obsidian-graphify` (ADR-009), or `governed`. Custom presets go in `templates/presets/<name>.toml` — author one with `project-init preset new <name> --extends <base>` (#252).
+Run `project-init --list-presets` and pick from `core` (no memory) or `auto` (agent-memory files). Custom presets go in `templates/presets/<name>.toml` — author one with `project-init preset new <name> --extends <base>` (#252).
 
 ## Positioning in the ecosystem
 
@@ -538,9 +509,6 @@ four-category comparison and the moat, see
   GitHub lifecycle (issue → branch → PR → review → merge — steered in-session by
   a DAG guard, bound by git hooks + CI). No
   community plugin or scaffolder covers these.
-- **Knowledge-graph memory**: the community has consolidated around
-  [Graphify](https://github.com/safishamsi/graphify) for codebase knowledge
-  graphs. The `obsidian-graphify` preset wires it in (ADR-009).
 - **Distributing `.agents/` components**: the official
   [Claude Code plugin marketplace](https://code.agents.com/docs/en/discover-plugins)
   is the standard channel for hooks/skills/agents. This repo doubles as a
@@ -573,20 +541,14 @@ four-category comparison and the moat, see
 project-init/
 ├── pyproject.toml              # uv-managed, rich-only runtime dep, ruff-only dev
 ├── install.sh                  # bootstrap one-liner
-├── src/project_init/           # wizard CLI + scaffold engine (scaffold, concerns, surfaces, …)
+├── src/project_init/           # wizard CLI + scaffold engine (scaffold, concerns, upgrade, …)
 ├── templates/
 │   ├── base/                   # always copied
 │   ├── fallback/               # shared hooks/skills — rendered only with --no-plugin (ADR-010)
 │   ├── presets/                # toml preset definitions
-│   ├── obsidian/               # vault + agent-memory overlay
-│   ├── graphify/               # Graphify memory overlay (implies obsidian)
-│   ├── rag/                    # tier-3 RAG memory overlay
 │   ├── lifecycle/              # git lifecycle enforcement (+ lifecycle-fallback for --no-plugin)
-│   ├── multi_model/            # CCR model-switching overlay (--multi-model)
-│   ├── observability/          # transcript metrics overlay (--observability)
-│   ├── governance/             # AI governance overlay (--governance)
-│   ├── auto/                   # always-on emitted artifacts
-│   └── amp/ antigravity/ codex/ junie/  # per-surface wiring overlays (--agents)
+│   ├── auto/                   # agent-memory files (--memory auto)
+│   └── codex/                  # Codex hooks and skills (--agents codex)
 └── tests/                      # focused pytest modules by behavior area
 ```
 

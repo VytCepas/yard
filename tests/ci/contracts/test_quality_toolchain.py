@@ -485,19 +485,13 @@ class TestAdrToolchain:
             assert section in content
 
     def test_madr_template_links_diagrams_not_pastes_them(self):
-        """PI-683: ADRs must link the diagram-skill folder, not paste a render
-        (so the ADR can't drift on re-render), and the example hrefs must be
-        written relative to the ADR's own location (docs/decisions/) so a
-        reader following them doesn't 404. Assert every load-bearing part, so
-        dropping the anti-paste rule, a folder path, or a relative href fails.
+        """PI-683: ADRs must link the diagram folder, not paste a render (so the ADR
+        can't drift), and the example href must be relative to the ADR's own
+        location (docs/decisions/), or a reader following it gets a 404.
         """
         content = (self.target / "docs" / "decisions" / "template.md").read_text()
-        assert "link that folder" in content  # link, ...
-        assert "don't paste" in content  # ... don't paste a render
-        # The example hrefs are ADR-relative — a bare repo-root path would
-        # resolve under docs/decisions/ and 404.
-        assert " ../diagrams/<slug>/" in content  # non-vault folder
-        assert "../../.agents/vault/design/<slug>/" in content  # vault folder
+        assert "instead of pasting a render" in content
+        assert " ../diagrams/<slug>/ " in " ".join(content.split())
 
     def test_add_adr_skill_scaffolded_and_indexed(self):
         skill = self.target / ".agents" / "skills" / "add-decision-record" / "SKILL.md"
@@ -585,7 +579,6 @@ def _render_every_job(target: Path, language: str) -> Path:
         delivery="service",
         delivery_service="true",
         not_delivery_service="",
-        governance="true",
         **flags,
     )
     scaffold(target, fallback_preset(), variables)

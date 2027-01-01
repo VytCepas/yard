@@ -894,9 +894,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Scan the SAME image this job built (#577). The repo already uses Trivy
-      # for Terraform IaC misconfig (infrastructure/.pre-commit-config); this is the same
-      # tool aimed at container-image CVEs instead. Fail on CRITICAL/HIGH so a
+      # Scan the SAME image this job built (#577). Fail on CRITICAL/HIGH so a
       # vulnerable base image can't be promoted dev → staging → prod.
       # ignore-unfixed: don't block on advisories with no upstream fix yet.
       - name: Scan image for CRITICAL/HIGH vulnerabilities (Trivy)
@@ -1453,14 +1451,11 @@ jobs:
   # what left main permanently `blocked` before. `if: always()` so the gate runs
   # even when an upstream job fails, then fails itself unless every dependency
   # succeeded.
-  # The governance job (when the overlay is on) is in the gate's needs: its
-  # comment calls it "the enforcement boundary", which is only true if a
-  # failing gate actually blocks the merge.
   ci-gate:
     name: CI gate
     runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}  # must follow the variable: it is the REQUIRED check — pinned, it can't start during a billing lockout and blocks the merge
     timeout-minutes: 10  # slowest 1.8
-    needs: [lint-and-test, secret-scan, semgrep, license-scan, zizmor{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}{{#if governance}}, governance{{/if governance}}]
+    needs: [lint-and-test, secret-scan, semgrep, license-scan, zizmor{{#if python}}, integration-tests{{/if python}}{{#if delivery_service}}, build-image, dockerfile-lint{{/if delivery_service}}]
     if: always() && github.event_name != 'push'
     steps:
       - name: Require all upstream jobs to succeed
@@ -1475,28 +1470,6 @@ jobs:
             fi
           done
           echo "All required jobs passed."
-{{#if governance}}
-  # ADR-018 (#412): governance-as-code. Validates every real
-  # .agents/governance/**/SYSTEM_CARD.md and fails on missing/placeholder fields,
-  # out-of-range values, the prohibited+allowed:true illegal combo, an unfilled
-  # declarations file, or a stale last_reviewed. It never passes on silence: with
-  # no real card it passes only on a dated .agents/governance/NO_AI_SYSTEM.md
-  # declaring the repo ships no AI system (a card plus that file is a
-  # contradiction and fails). This CI job is the enforcement boundary (any local
-  # hook is best-effort); the gate is stdlib-only, so no language toolchain is
-  # needed.
-  governance:
-    name: AI governance gate
-    if: github.event_name != 'push'
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNS_ON || '{{ci_runner_label}}') || 'ubuntu-24.04' }}
-    timeout-minutes: 10  # slowest 0.8
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          persist-credentials: false
-      - name: Validate system cards
-        run: bash .agents/scripts/governance-gate.sh
-{{/if governance}}
 
 # Optimization #3: Conditional job execution
 # Example configurations for different scenarios (see full details in CLAUDE.md):

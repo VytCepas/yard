@@ -32,7 +32,7 @@ def _service(target: Path, language: str = "python", **overrides: str) -> str:
     flags = {lang: "true" if lang == language else "" for lang in ("python", "node", "go", "rust")}
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(
             delivery="service", delivery_service="true", language=language, **flags, **overrides
         ),
@@ -216,7 +216,7 @@ class TestRuntimeStagesAreMinimal:
 class TestScopedToPythonServices:
     def test_absent_for_non_service_delivery(self, tmp_path: Path):
         target = tmp_path / "proto"
-        scaffold(target, load_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, load_preset("auto"), make_variables(), strict=True)
         assert not (target / "Dockerfile").exists()
 
     @pytest.mark.parametrize("language", ["node", "go", "rust"])

@@ -944,12 +944,12 @@ class TestXdistWorkerCap:
         pytest.importorskip("xdist")
         target = tmp_path / "p"
         variables = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), variables, strict=True)
+        created = scaffold(target, memory_preset("auto"), variables, strict=True)
         conftest = target / "conftest.py"
         before_cap = conftest.read_text().split("\n\n\n# The cgroup v2 files")[0] + "\n"
         assert "pytest_xdist_auto_num_workers" not in before_cap
         conftest.write_text(before_cap)
-        write_scaffold_record(target, "obsidian-only", variables, created)
+        write_scaffold_record(target, "auto", variables, created)
         # An unmanaged pin parks the #847 python-pin proposal, as TestUpgradePath does.
         (target / ".python-version").write_text("3.11\n")
         assert _startup_workers(target, tmp_path / "before") == ["numprocesses=8"]
@@ -1020,9 +1020,9 @@ class TestUpgradePath:
         as its own addition group, and --accept-new test-contract brings it in."""
         target = tmp_path / "p"
         variables = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), variables, strict=True)
+        created = scaffold(target, memory_preset("auto"), variables, strict=True)
         write_scaffold_record(
-            target, "obsidian-only", variables, [c for c in created if c != Path("conftest.py")]
+            target, "auto", variables, [c for c in created if c != Path("conftest.py")]
         )
         (target / "conftest.py").unlink()
         # An unmanaged pin parks the #847 python-pin proposal, as test_consent does.

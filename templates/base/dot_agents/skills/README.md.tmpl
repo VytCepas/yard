@@ -8,12 +8,9 @@ Each skill is a directory `.agents/skills/<name>/SKILL.md`. See [`index.md`](ind
 |---|---|
 | `plan` | Plan a non-trivial change before implementing |
 | `verify-feature` | Before calling user-visible work done — run the proof its `feature-map.md` row names |
-{{#if obsidian}}| `session-summary` | End of session — summarize work and save to vault |
-{{/if obsidian}}{{#if lifecycle}}| `start-task` | Before any non-trivial task — create a GitHub Issue |
-{{/if lifecycle}}| `report-upstream-issue` | Report a bug — routes tooling/scaffolding bugs upstream to project-init, keeps project bugs local |
-| `token-efficiency` | Long coding/debugging session — token-frugal habits for tool output, reads, and responses |
+{{#if lifecycle}}| `start-task` | Before any non-trivial task — create a GitHub Issue |
+{{/if lifecycle}}| `token-efficiency` | Long coding/debugging session — token-frugal habits for tool output, reads, and responses |
 | `checkpoint` | Long session — write a gitignored handoff, /clear, resume cheap |
-| `diagram` | Draw architecture/code/idea diagrams as version-controlled Mermaid source |
 | `verify-test-strength` | After a load-bearing test — mutation-test it and strengthen until survivors are killed |
 | `local-ci` | Actions billing lockout — diagnose and move CI to a self-hosted runner |
 | `add-hook` | When you need a new deterministic hook (safety, lint, logging) |

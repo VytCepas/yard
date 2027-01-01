@@ -17,7 +17,7 @@ _PLACEHOLDER_RE = re.compile(r"(?<!\$)\{\{[^}]+\}\}")
 def _render(target: Path, **overrides: str) -> str:
     # The upgrade workflow moved to the lifecycle overlay (#476); memory_preset
     # appends the lifecycle layer for a full default scaffold.
-    scaffold(target, memory_preset("obsidian-only"), make_variables(**overrides))
+    scaffold(target, memory_preset("auto"), make_variables(**overrides))
     return (target / _WORKFLOW_REL).read_text()
 
 

@@ -58,12 +58,12 @@ def _full_build_vars() -> dict[str, str]:
         agents=["claude"],
         no_plugin=False,
         profile="individual",
-        memory="obsidian-only",
+        memory="auto",
         lifecycle="github",
     )
     # _build_variables always emits every key (off features render as ""), so the
     # key set is feature-independent — this captures the full contract.
-    return _build_variables(load_preset("obsidian-only"), inputs)
+    return _build_variables(load_preset("auto"), inputs)
 
 
 def test_base_keys_are_real_scaffold_vars():

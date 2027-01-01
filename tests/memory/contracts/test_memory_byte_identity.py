@@ -291,10 +291,8 @@ from tests.helpers import make_variables, naming_gate_paths
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "memory-baseline"
 
 COMBOS = [
-    ("obsidian-only", False),
-    ("obsidian-only", True),
-    ("obsidian-graphify", False),
-    ("obsidian-graphify", True),
+    ("auto", False),
+    ("auto", True),
 ]
 
 
@@ -379,12 +377,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/agents/README.md",
     # PI-845: the command guard gained the upstream issue-create exception.
     ".agents/hooks/dag_workflow.py",
-    # PI-846/PI-850: graphify installer tightening — new guard hook +
-    # post-install fixer; the rule + setup script gained content.
-    ".agents/hooks/admission-graphify.sh",
-    ".agents/hooks/graphify_post_install.py",
-    ".agents/rules/graphify.md",
-    ".agents/scripts/setup-graphify.sh",
     # PI-819: diagnoses a REQUIRED status check that no job reports — the state
     # that leaves every PR permanently BLOCKED with all checks green.
     ".agents/scripts/check-branch-protection.sh",
@@ -428,8 +420,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/skills/verify-test-strength/SKILL.md",
     # PI-671: local-ci skill (Actions billing-lockout escape hatch)
     ".agents/skills/local-ci/SKILL.md",
-    # #605: Guards log the governance signal (decision + command)
-    ".agents/hooks/usage-log.sh",
     # #1163: Stop / TaskCompleted gate (no-plugin copy)
     ".agents/hooks/stop-gate.sh",
     ".agents/hooks/prod_guard.py",
@@ -537,7 +527,7 @@ def _manifest(target: Path) -> dict[str, str]:
 @pytest.mark.parametrize("preset_name,no_plugin", COMBOS)
 def test_memory_move_byte_identical(preset_name: str, no_plugin: bool, tmp_path: Path):
     preset = load_preset(preset_name)
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     # lifecycle=True: the baseline was captured when the lifecycle files lived in
     # base, so a full (lifecycle-on) scaffold is what reproduces it (#476).
     extra = overlay_layers([], no_plugin=no_plugin, memory_stack=stack, lifecycle=True)

@@ -1,4 +1,4 @@
-{{#if deploy_container}}#!/usr/bin/env bash
+{{#if deploy_cloud_run}}#!/usr/bin/env bash
 # setup-environment-protection.sh — install SERVER-SIDE GitHub Environment protection on
 # the deploy environments (ADR-015, epic #316). The `production` environment is
 # the real boundary an agent cannot bypass; deploy.yml references it. Run once,
@@ -162,27 +162,7 @@ else
   echo "WARNING: could not protect 'production'. Required reviewers/wait timers need a" >&2
   echo "  PUBLIC repo on Free/Pro, or GitHub Team/Enterprise for a private repo." >&2
 fi
-{{#if iac_enabled}}
-# --- infra-apply: the environment tofu apply logs in from, gated like production ---
-# No reviewers to send (org): never overwrite an existing environment, only create it.
-if [ "$SKIP_PROD" = 1 ]; then
-  if gh api "repos/$OWNER/$NAME/environments/infra-apply" >/dev/null 2>&1; then
-    echo "WARNING: 'infra-apply' left UNCHANGED; limit it to '$BASE' in Settings, or re-run with --reviewer." >&2
-  else
-    branches_only
-    if gh api "repos/$OWNER/$NAME/environments/infra-apply" -X PUT --input "$BODY" >/dev/null 2>&1; then
-      restrict_to_base infra-apply
-    else
-      echo "WARNING: could not create the 'infra-apply' environment." >&2
-    fi
-  fi
-elif gh api "repos/$OWNER/$NAME/environments/infra-apply" -X PUT --input "$BODY" >/dev/null 2>&1; then
-  echo "Environment 'infra-apply' ensured: $GATE_DESC"
-  restrict_to_base infra-apply
-else
-  echo "WARNING: could not protect 'infra-apply'; anyone who can run the workflow can apply." >&2
-fi
-{{/if iac_enabled}}
+
 if [ "$PROFILE" != "org" ]; then
   echo ""
   echo "NOTE: this is a delayed/advisory gate, not a human gate — a solo account has no"
@@ -191,4 +171,4 @@ fi
 
 echo ""
 echo "Check live deploy state with: .agents/scripts/what-is-deployed.sh"
-{{/if deploy_container}}
+{{/if deploy_cloud_run}}

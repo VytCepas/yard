@@ -13,8 +13,7 @@ Canonical instructions for **all** coding agents.
 {{#if has_code_map}}- `.agents/docs/code-map.md` — what each module does; **read before grepping**{{#if has_just}} (`just code-map` refreshes it){{/if has_just}}
 {{/if has_code_map}}{{#if code_map_makeable}}- `just code-map` — generates a module map into `.agents/docs/`; read it before grepping
 {{/if code_map_makeable}}- [`.agents/CAPABILITIES.md`](.agents/CAPABILITIES.md) — generated inventory of the hooks and skills
-{{#if obsidian}}- [`.agents/vault/`](.agents/vault/) — human workspace (Obsidian vault)
-{{/if obsidian}}{{#if surface_dirs}}- Per-agent wiring is generated into {{surface_dirs}}; do not hand-edit it.
+{{#if surface_dirs}}- Per-agent wiring is generated into {{surface_dirs}}; do not hand-edit it.
 {{/if surface_dirs}}
 ## Skills (load on demand)
 
@@ -37,7 +36,7 @@ Before a GitHub action, check the available skills{{#if no_plugin}} (indexed in 
 - **Ownership boundaries** — each tool owns one concern: {{#if mise}}`mise` owns toolchain versions, {{/if mise}}uv/bun dependencies, {{#if has_just}}`just` commands, {{/if has_just}}`.env` environment variables; `gates/toolchain-check.sh` holds it.
 - **Docs** — Diátaxis layout in [`docs/`](docs/); record decisions with the `add-decision-record` skill.
 - **Never weaken a gate to get green.** Secret scanning (gitleaks){{#if lifecycle}} and lifecycle gating{{/if lifecycle}} run as git hooks (`.agents/scripts/install-hooks.sh`, installed at session start) plus CI, binding every agent; baselines only shrink (`gates/baseline-growth.sh`). Production credentials belong to review-gated CI jobs, never an agent shell (ADR-012); `prod_guard` and `package_guard` are guardrails, not guarantees. Per-agent detail: `.agents/docs/guides/enforcement.md`.
-{{#if other_agents}}- **Agent support tiers** — only the Claude Code path is functionally CI-tested; the git/CI checks are the boundary for every agent.{{#if codex}} Codex: `.codex/hooks.json` (advisory).{{/if codex}}{{#if antigravity}} Antigravity: `.agents/hooks.json` (fail-open).{{/if antigravity}}{{#if cursor}} Cursor: `.cursor/hooks.json` (fail-open).{{/if cursor}}{{#if amp}} Amp: skills under `.agents/skills/`, no hooks.{{/if amp}}{{#if junie}} Junie: skills under `.junie/skills/`, no hooks.{{/if junie}}{{#if ollama}} Ollama-based agents: instructions only.{{/if ollama}}
+{{#if other_agents}}- **Agent support tiers** — only the Claude Code path is functionally CI-tested; the git/CI checks are the boundary for every agent.{{#if codex}} Codex: `.codex/hooks.json` (advisory).{{/if codex}}{{#if ollama}} Ollama-based agents: instructions only.{{/if ollama}}
 {{/if other_agents}}
 ## Tests and CI
 

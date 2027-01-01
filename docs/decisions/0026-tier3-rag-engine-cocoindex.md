@@ -1,16 +1,16 @@
 ---
 kind: decision-record
 owner: @VytCepas
-status: accepted
+status: superseded
 alias: D-26
 date: 2026-06-26
 supersedes: -
-superseded_by: -
+superseded_by: D-35
 ---
 
 # ADR-026: Tier-3 RAG engine is cocoindex-code, wired alongside Graphify (option A)
 
-- Status: Accepted
+- Status: Superseded by [ADR-035](0035-remove-unused-options.md); was Accepted
 - Date: 2026-06-26
 - Implements: #495 (tier-3 RAG — pick the engine & decide scope), un-parking ADR-024 §4
 - Relates to: ADR-009 (Graphify preset / LightRAG removal — the constraints this honours),

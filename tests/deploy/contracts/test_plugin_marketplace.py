@@ -272,7 +272,7 @@ class TestScaffoldedSettingsWiring:
         target = tmp_path / "p"
         # memory_preset appends the lifecycle overlay (#476) so dag_workflow.py
         # (scaffolded in both modes) is present, as a real default scaffold is.
-        scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, memory_preset("auto"), make_variables(), strict=True)
         settings = json.loads((target / ".agents" / "settings.json").read_text(encoding="utf-8"))
         assert (
             settings["extraKnownMarketplaces"]["project-init"]["source"]["repo"]
@@ -334,9 +334,6 @@ class TestSyncTool:
         monkeypatch.setattr(sync_plugin, "LIFECYCLE_PLUGIN", fake_lifecycle_plugin)
         # Keep the derived overlay sources out of this test's blast radius.
         monkeypatch.setattr(sync_plugin, "CODEX_SKILLS", fake_root / "codex-skills")
-        monkeypatch.setattr(sync_plugin, "ANTIGRAVITY_SKILLS", fake_root / "antigravity-skills")
-        monkeypatch.setattr(sync_plugin, "AMP_SKILLS", fake_root / "amp-skills")
-        monkeypatch.setattr(sync_plugin, "JUNIE_SKILLS", fake_root / "junie-skills")
 
         # A core (fallback) hook deletion must vanish from the core plugin.
         (fake_fallback / "hooks" / "pre-commit-gate.sh").unlink()

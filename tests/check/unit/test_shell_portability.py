@@ -190,7 +190,7 @@ def test_scaffolded_pre_push_hook_is_portable(tmp_path: Path):
     target = tmp_path / "p"
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(plugin_mode="true", no_plugin=""),
         strict=True,
     )

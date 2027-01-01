@@ -33,7 +33,7 @@ def _scaffold(target: Path, language: str = "python") -> Path:
     flags = {lang: "true" if lang == language else "" for lang in ("python", "node", "go", "rust")}
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(language=language, **flags),
         strict=True,
     )

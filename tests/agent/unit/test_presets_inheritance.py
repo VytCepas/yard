@@ -30,9 +30,9 @@ class TestExtends:
             "base",
             'name = "base"\n'
             'description = "base"\n'
-            'layers = ["base", "obsidian"]\n'
+            'layers = ["base", "auto"]\n'
             "[vars]\n"
-            'memory_stack = "obsidian-only"\n'
+            'memory_stack = "auto"\n'
             'shared = "parent"\n'
             "[scaffolded_project_dependencies.python]\n"
             'dev = ["ruff"]\n',
@@ -51,8 +51,8 @@ class TestExtends:
             'dev = ["pytest"]\n',
         )
         p = sc.load_preset("child")
-        assert p["layers"] == ["base", "obsidian", "company"]
-        assert p["vars"]["memory_stack"] == "obsidian-only"  # inherited
+        assert p["layers"] == ["base", "auto", "company"]
+        assert p["vars"]["memory_stack"] == "auto"  # inherited
         assert p["vars"]["shared"] == "child"  # child wins
         assert p["vars"]["extra"] == "x"
         assert set(p["scaffolded_project_dependencies"]["python"]["dev"]) == {"ruff", "pytest"}

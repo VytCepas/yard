@@ -1,4 +1,4 @@
-"""PI-535: harden never-clobber + idempotence in the generated-file / surface
+"""PI-535: harden never-clobber + idempotence in the generated-file
 emission layer. Edge cases surfaced by an external review pass.
 """
 
@@ -9,67 +9,23 @@ from pathlib import Path
 
 import pytest
 
-from project_init import capabilities, governance, surfaces
+from project_init import capabilities
 from project_init.scaffold import load_preset, read_preserve_globs, scaffold
 from project_init.upgrade import _is_sibling, write_scaffold_record
 from tests.helpers import make_variables
-
-# --- surfaces.emit: byte comparison, not decoded text (A2/C2/A7) ---------------
-
-
-def test_surface_emit_non_utf8_existing_file_does_not_crash(tmp_path: Path):
-    """A pre-existing non-UTF-8 file at a surface path must not crash the scaffold
-    with UnicodeDecodeError — it differs from the render, so it is preserved and
-    the render lands as a .new sibling."""
-    target = tmp_path / "p"
-    dest = target / ".cursor" / "hooks.json"
-    dest.parent.mkdir(parents=True)
-    dest.write_bytes(b"\xff\xfe not utf-8 at all \x80")
-
-    conflicts: list[tuple[Path, Path]] = []
-    surfaces.emit(
-        target,
-        agents=["claude", "cursor"],
-        conflicts=conflicts,
-    )
-
-    assert dest.read_bytes() == b"\xff\xfe not utf-8 at all \x80"  # untouched
-    sibling = target / ".cursor" / "hooks.json.new"
-    assert sibling.is_file()
-    assert (Path(".cursor/hooks.json"), Path(".cursor/hooks.json.new")) in conflicts
-
-
-def test_surface_emit_crlf_existing_file_is_not_seen_as_identical(tmp_path: Path):
-    """A CRLF copy of the canonical render must register as *different* (byte
-    comparison) rather than read-normalize to "identical" and silently drift."""
-    target = tmp_path / "p"
-    canonical = surfaces.planned_files(["claude", "cursor"])[".cursor/hooks.json"]
-
-    dest = target / ".cursor" / "hooks.json"
-    dest.parent.mkdir(parents=True)
-    dest.write_bytes(canonical.replace("\n", "\r\n").encode("utf-8"))  # CRLF on disk
-
-    conflicts: list[tuple[Path, Path]] = []
-    surfaces.emit(target, agents=["claude", "cursor"], conflicts=conflicts)
-
-    # The CRLF file is preserved and the LF render is surfaced for review,
-    # instead of being left silently divergent from the manifest.
-    assert b"\r\n" in dest.read_bytes()
-    assert (target / ".cursor" / "hooks.json.new").is_file()
-
 
 # --- .new siblings excluded from the manifest (C5) -----------------------------
 
 
 def test_is_sibling_recognizes_new_suffixes():
-    assert _is_sibling(Path(".cursor/hooks.json.new"))
+    assert _is_sibling(Path(".codex/hooks.json.new"))
     assert _is_sibling(Path("a/b.json.new.3"))
-    assert not _is_sibling(Path(".cursor/hooks.json"))
+    assert not _is_sibling(Path(".codex/hooks.json"))
     assert not _is_sibling(Path("code-map.md"))
 
 
 def test_new_siblings_not_recorded_in_manifest(tmp_path: Path):
-    """A surface .new sibling is a user-merge artifact, not a managed file — it
+    """A .new sibling is a user-merge artifact, not a managed file — it
     must never enter the scaffold manifest (else upgrade reports spurious
     `removed` drift for it)."""
     target = tmp_path / "p"
@@ -78,8 +34,8 @@ def test_new_siblings_not_recorded_in_manifest(tmp_path: Path):
     cfg.write_text("project_init_version: 0.0.0\n")
 
     created = [
-        Path(".cursor/hooks.json"),
-        Path(".cursor/hooks.json.new"),  # sibling — must be filtered out
+        Path(".codex/hooks.json"),
+        Path(".codex/hooks.json.new"),  # sibling — must be filtered out
     ]
     for rel in created:
         f = target / rel
@@ -90,8 +46,8 @@ def test_new_siblings_not_recorded_in_manifest(tmp_path: Path):
     text = cfg.read_text()
     marker_idx = text.index("manifest:")
     manifest = json.loads(text[marker_idx:].split("manifest:", 1)[1].strip())
-    assert ".cursor/hooks.json" in manifest
-    assert ".cursor/hooks.json.new" not in manifest
+    assert ".codex/hooks.json" in manifest
+    assert ".codex/hooks.json.new" not in manifest
 
 
 # --- read_preserve_globs tolerates a non-UTF-8 config.yaml (C6) ----------------
@@ -155,24 +111,6 @@ def test_generated_file_protected_while_new_sibling_pending(tmp_path: Path):
     # Run 2: NOT first scaffold, but the .new is still unmerged — original kept.
     capabilities.emit(target, make_variables(), first_scaffold=False, conflicts=[])
     assert dest.read_text() == "# my own notes\n", "run-2 clobbered the user file"
-
-
-def test_governance_first_scaffold_preserves_pre_existing_file(tmp_path: Path):
-    target = tmp_path / "p"
-    dest = target / ".agents" / "governance" / "ai-bom.generated.md"
-    dest.parent.mkdir(parents=True)
-    dest.write_text("# hand-written\n")
-
-    conflicts: list[tuple[Path, Path]] = []
-    governance.emit(
-        target,
-        make_variables(governance="true"),
-        first_scaffold=True,
-        conflicts=conflicts,
-    )
-
-    assert dest.read_text() == "# hand-written\n"
-    assert (target / ".agents" / "governance" / "ai-bom.generated.md.new").is_file()
 
 
 def test_full_scaffold_into_dir_with_pre_existing_capabilities(tmp_path: Path):

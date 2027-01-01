@@ -21,7 +21,7 @@ def scaffolded(tmp_path_factory) -> Path:
     target = tmp_path_factory.mktemp("proj") / "p"
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(plugin_mode="true", no_plugin=""),
         strict=True,
     )
@@ -97,7 +97,7 @@ def test_gh_callers_have_presence_guard(scaffolded: Path):
 def test_audit_stat_guidance_is_portable():
     for mirror in (
         # audit moved to the lifecycle-fallback overlay (#476); agent-surface
-        # copies (codex/antigravity) still carry it via the sync, now gated as
+        # copies (codex) still carry it via the sync, now gated as
         # SKILL.md.tmpl ({{#if lifecycle}}, PI-537 #5) — the wrapped body keeps
         # the portable stat guidance.
         _REPO_ROOT
@@ -108,13 +108,6 @@ def test_audit_stat_guidance_is_portable():
         / "audit"
         / "SKILL.md",
         _REPO_ROOT / "templates" / "codex" / "dot_agents" / "skills" / "audit" / "SKILL.md.tmpl",
-        _REPO_ROOT
-        / "templates"
-        / "antigravity"
-        / "dot_agents"
-        / "skills"
-        / "audit"
-        / "SKILL.md.tmpl",
     ):
         text = mirror.read_text()
         assert "stat -f '%Lp'" in text, f"{mirror}: missing BSD/macOS stat fallback"

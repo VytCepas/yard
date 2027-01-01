@@ -11,7 +11,6 @@ test_wizard_explanations.py can partition every flag into concern-or-mechanical.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path, PureWindowsPath
 
@@ -40,6 +39,27 @@ def _reject_retired_mcp_flags(args: argparse.Namespace, parser: argparse.Argumen
     used = [f for f, v in (("--mcps", args.mcps is not None), ("--browser", args.browser)) if v]
     if used:
         parser.error(f"{' and '.join(used)} removed: {_MCP_RETIRED}")
+
+
+#: Options removed because no project used them (ADR-035). Parsed, hidden from
+#: --help, only so a stale caller is told why instead of a generic argparse error.
+_RETIRED_OPTIONS = (
+    "iac",
+    "multi_model",
+    "governance",
+    "observability",
+    "unevaluated_memory_tiers",
+)
+
+
+def _reject_retired_options(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Fail loudly on an option ADR-035 removed."""
+    used = ["--" + n.replace("_", "-") for n in _RETIRED_OPTIONS if getattr(args, n) is not None]
+    if used:
+        parser.error(
+            f"{' and '.join(used)} removed: no project used it (ADR-035). Drop the flag; "
+            "files an earlier version wrote stay in the project."
+        )
 
 
 def _reject_python_version_without_python(
@@ -208,8 +228,8 @@ def _build_parser() -> argparse.ArgumentParser:
         # Validated by resolve_deploy(); only meaningful for delivery=service.
         help=(
             "Deploy overlay for a service (ADR-015, opt-in): none (default — your "
-            "platform/PaaS owns deploy, or not yet), cloud-run, fly, k8s, registry "
-            "(publish image only), or custom. Requires --delivery service."
+            "platform/PaaS owns deploy, or not yet) or cloud-run. Requires "
+            "--delivery service."
         ),
     )
     p.add_argument(
@@ -237,81 +257,13 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--iac",
-        metavar="TOOL",
-        default=None,
-        # Validated by resolve_iac(); independent of delivery.
-        help=(
-            "Infrastructure-as-Code overlay (ADR-015, opt-in): none (default) or "
-            "opentofu (emits an HCL skeleton + plan-on-PR workflow; apply is "
-            "manual/gated). OpenTofu is the license-safe default vs BUSL Terraform."
-        ),
-    )
-    p.add_argument(
-        "--multi-model",
-        action="store_true",
-        help=(
-            "Scaffold the opt-in multi-model switching overlay (ADR-016): a "
-            "claude-code-router config + setup-models.sh installer to run other "
-            "models (DeepSeek/Kimi/Ollama) through the Claude Code harness with "
-            "live /model switching and background cost-routing. Clean by default."
-        ),
-    )
-    p.add_argument(
-        "--governance",
-        action="store_true",
-        help=(
-            "Scaffold the opt-in AI-governance overlay (ADR-018): governance-as-"
-            "code. Ships an AI usage policy, approved-tools / data-handling / "
-            "code-provenance docs, a NIST RMF crosswalk, a system-card template + "
-            "example, a generated AIBOM, and a CI gate (governance_gate.py, "
-            "wired into the merge gate) that never passes on silence: it stays "
-            "red until a real SYSTEM_CARD.md or a dated NO_AI_SYSTEM.md "
-            "declaration exists — adopting NIST AI RMF / EU AI Act conventions. "
-            "Off by default."
-        ),
-    )
-    p.add_argument(
-        "--observability",
-        action="store_true",
-        help=(
-            "Scaffold the opt-in observability overlay (ADR-019): a file-based "
-            "usage report. Parses Claude Code transcript JSONL plus a guarded "
-            "hook self-log into a stdlib HTML report — no Docker, no OTEL, no "
-            "egress. Off by default."
-        ),
-    )
-    p.add_argument(
         "--memory",
-        choices=[
-            "none",
-            "auto",
-            "obsidian",
-            "obsidian-only",
-            "obsidian-graphify",
-            "obsidian-graphify-rag",
-        ],
+        choices=["none", "auto"],
         default=None,
         help=(
-            "Memory backend (#466, #497, ADR-024) — a superset ladder: none (no memory — "
-            "the vault-free `core` preset), auto (flat agent-fact files in .agents/memory/, "
-            "no vault — pure files, installs nothing), obsidian (auto PLUS a human "
-            "Obsidian vault; alias for obsidian-only), obsidian-graphify (obsidian "
-            "PLUS a derived code knowledge graph for agents), or obsidian-graphify-rag "
-            "(tier 3 — graphify PLUS a keyless on-device semantic/vector recall surface; "
-            "run .agents/scripts/setup-rag.sh to install cocoindex-code — no API key, no "
-            "container; worth it only at multi-project / monorepo scale). Overrides the "
-            "preset's default."
-        ),
-    )
-    p.add_argument(
-        "--unevaluated-memory-tiers",
-        action="store_true",
-        default=bool(os.environ.get("PROJECT_INIT_UNEVALUATED_MEMORY_TIERS")),
-        help=(
-            "Unlock memory tiers above 0 (obsidian vault, Graphify graph, RAG) in the wizard and silence "
-            "the warning an explicit tier prints. No evaluation shows they improve agent recall yet "
-            "(ADR-033), so tier 0 (auto) is the default. Env equivalent: PROJECT_INIT_UNEVALUATED_MEMORY_TIERS=1."
+            "Memory backend (#466, #497, ADR-024): auto (flat agent-fact files in "
+            ".agents/memory/; installs nothing) or none (no memory, the `core` preset). "
+            "Overrides the preset's default."
         ),
     )
     p.add_argument(
@@ -346,6 +298,9 @@ def _build_parser() -> argparse.ArgumentParser:
     # "unrecognized arguments"; a silent accept would hide a stale caller.
     p.add_argument("--mcps", default=None, help=argparse.SUPPRESS)
     p.add_argument("--browser", action="store_true", help=argparse.SUPPRESS)
+    for name in _RETIRED_OPTIONS:
+        flag = "--" + name.replace("_", "-")
+        p.add_argument(flag, nargs="?", const="on", default=None, help=argparse.SUPPRESS)
     p.add_argument(
         "--license",
         choices=["mit", "apache-2.0", "proprietary", "none"],
@@ -370,16 +325,9 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Comma-separated agents/surfaces the project supports: claude "
-            "(always included), codex, ollama, cursor, antigravity, vscode, amp, "
-            "junie. Codex gets a native overlay; antigravity gets an .agents/ "
-            "skills layer + generated hooks; cursor gets generated hooks; "
-            "amp/junie get a skills layer; vscode generates nothing extra (the "
-            "Claude extension reads .claude/); ollama gets the portable AGENTS.md "
-            "contract as a standalone surface (to run models with the full "
-            "hooks/skills harness — "
-            "local ones via Ollama, or cloud ones like DeepSeek/Kimi — route them "
-            "through Claude Code with --multi-model) (PI-137, PI-366, PI-386, "
-            "PI-397; antigravity hooks experimental)"
+            "(always included), codex, ollama, vscode. Codex gets a native overlay; "
+            "vscode generates nothing extra (the Claude extension reads .claude/); "
+            "ollama gets the portable AGENTS.md contract (PI-137, PI-366)"
         ),
     )
     p.add_argument(
@@ -530,10 +478,6 @@ WIZARD_CONCERN_FLAGS: dict[str, str] = {
     "review_cycles": "review_cycles",
     "delivery": "delivery",
     "deploy": "deploy",
-    "iac": "iac",
-    "multi_model": "multi_model",
-    "governance": "governance",
-    "observability": "observability",
     "devcontainer": "devcontainer",
     "mise": "mise",
     "vscode": "vscode",
@@ -565,7 +509,7 @@ WIZARD_MECHANICAL_FLAGS: frozenset[str] = frozenset(
         "enforcement",
         "ci_runner",
         "non_interactive",
-        "unevaluated_memory_tiers",
+        *_RETIRED_OPTIONS,  # rejected by _reject_retired_options
         "strict",
         "list_presets",
         "json",

@@ -30,8 +30,8 @@ slices are weak in isolation and the value is the opinionated, wired-together,
 3. **Deterministic, tested, upgradeable rendering** — preset composition validated by
    scaffolding into temp dirs, plus a real `upgrade` with 3-way merge so scaffolds don't drift.
 
-Everything else (instruction files, component distribution, knowledge-graph memory via
-Graphify) we adopt the community standard for rather than reinvent — itself a selling point.
+Everything else (instruction files, component distribution, knowledge-graph memory) we leave
+to the community standards rather than reinvent — itself a selling point.
 
 ## Compose, don't compete
 

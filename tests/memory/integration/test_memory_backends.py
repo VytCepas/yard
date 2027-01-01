@@ -34,53 +34,21 @@ def _scaffold(target: Path, *extra: str) -> None:
     assert rc == 0
 
 
-def _has_vault(target: Path) -> bool:
-    return (target / ".agents" / "vault").exists()
-
-
 class TestMemoryPrecedence:
     """--memory flag > preset memory_stack var (#466)."""
 
-    def test_flag_none_overrides_obsidian_preset(self, tmp_path: Path):
+    def test_flag_none_overrides_the_auto_preset(self, tmp_path: Path):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only", "--memory", "none")
-        assert not _has_vault(target)
+        _scaffold(target, "--preset", "auto", "--memory", "none")
         assert not (target / ".agents" / "memory").exists()
         assert "memory:" not in (target / ".agents" / "config.yaml").read_text()
 
-    def test_flag_obsidian_overrides_core_preset(self, tmp_path: Path):
-        target = tmp_path / "p"
-        _scaffold(target, "--preset", "core", "--memory", "obsidian")
-        assert _has_vault(target)
-        assert (target / ".agents" / "memory").is_dir()
-
-    def test_core_preset_default_is_vault_free(self, tmp_path: Path):
-        target = tmp_path / "p"
-        _scaffold(target, "--preset", "core")
-        assert not _has_vault(target)
-
-    def test_graphify_flag_pulls_graphify_overlay(self, tmp_path: Path):
-        target = tmp_path / "p"
-        _scaffold(target, "--preset", "core", "--memory", "obsidian-graphify")
-        assert _has_vault(target)
-        assert (target / ".agents" / "scripts" / "setup-graphify.sh").is_file()
-
-    def test_governed_preset_with_memory_none(self, tmp_path: Path):
-        """Governance inheritance is independent of memory removal (#466)."""
-        target = tmp_path / "p"
-        _scaffold(target, "--preset", "governed", "--memory", "none")
-        assert (target / ".agents" / "governance").is_dir()  # governance preserved
-        assert not _has_vault(target)  # memory removed
-
-    def test_flag_auto_gives_memory_without_vault(self, tmp_path: Path):
-        """Tier-0 `auto` (#497): memory facts, no vault — a strict subset of obsidian."""
+    def test_flag_auto_overrides_the_core_preset(self, tmp_path: Path):
         target = tmp_path / "p"
         _scaffold(target, "--preset", "core", "--memory", "auto")
         assert (target / ".agents" / "memory").is_dir()
-        assert not _has_vault(target)
         config = (target / ".agents" / "config.yaml").read_text()
         assert "stack: auto" in config
-        assert "vault_path" not in config  # vault_path is obsidian-gated
         assert "memory_path: .agents/memory" in config
 
 
@@ -101,7 +69,6 @@ class TestAutoUpgradeRoundTrip:
         assert preset == "auto"
         assert variables["memory_stack"] == "auto"
         assert variables["memory"] == "true"
-        assert variables["obsidian"] == ""
 
 
 class TestCoreUpgradeRoundTrip:
@@ -125,11 +92,11 @@ class TestCoreUpgradeRoundTrip:
 
 class TestOldRecordUpgrade:
     """A pre-#466 record lacks the `memory` var; upgrade backfills it and the
-    obsidian project re-renders with zero drift (config record + body intact)."""
+    project re-renders with zero drift (config record + body intact)."""
 
     def test_record_without_memory_var_upgrades_clean(self, tmp_path: Path, capsys):
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only")
+        _scaffold(target, "--preset", "auto")
         config = target / _CONFIG_REL
         before_body = config.read_text().split(_RECORD_MARKER)[0]
 
@@ -152,27 +119,26 @@ class TestOldRecordUpgrade:
 
 
 class TestPreservedPathExclusion:
-    """memory/vault are preserved dirs: excluded from the manifest and never
+    """memory/ is a preserved dir: excluded from the manifest and never
     surface as upgrade additions/consent prompts (#466 corrects an earlier plan
     that wrongly routed them through _classify_addition), but for the one table that
     AGENTS.md names (harbor#1972, tests/deploy/integration/test_upgrade_edges.py)."""
 
-    def test_memory_vault_absent_from_manifest_and_drift(self, tmp_path: Path, capsys):
+    def test_memory_absent_from_manifest_and_drift(self, tmp_path: Path, capsys):
         from project_init.upgrade import read_scaffold_record
 
         target = tmp_path / "p"
-        _scaffold(target, "--preset", "obsidian-only")
+        _scaffold(target, "--preset", "auto")
         _preset, _vars, manifest, _migrated = read_scaffold_record(target)
         # READMEs are the one exception: template-owned (_ALWAYS_OVERWRITE),
         # so they are recorded/refreshed even inside preserved dirs.
         assert not any(
-            k.startswith((".agents/memory", ".agents/vault")) and not k.endswith("README.md")
-            for k in manifest
+            k.startswith(".agents/memory") and not k.endswith("README.md") for k in manifest
         )
-        assert ".agents/vault/README.md" in manifest
+        assert ".agents/memory/README.md" in manifest
 
-        # A user-authored vault note is never reported as drift or an addition.
-        note = target / ".agents" / "vault" / "knowledge" / "my-note.md"
+        # A user-authored note is never reported as drift or an addition.
+        note = target / ".agents" / "memory" / "my-note.md"
         note.write_text("mine\n", encoding="utf-8")
         capsys.readouterr()
         assert main(["upgrade", str(target)]) == 0

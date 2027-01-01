@@ -1221,7 +1221,7 @@ class TestWiring:
 
     def test_config_has_safety_allow_section(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, load_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, load_preset("auto"), make_variables(), strict=True)
         config = (target / ".agents" / "config.yaml").read_text()
         assert "safety:" in config
         assert "allow: []" in config
@@ -1237,7 +1237,7 @@ class TestWiring:
 
     def test_docs_state_guardrail_vs_boundary(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, load_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, load_preset("auto"), make_variables(), strict=True)
         secrets = (target / ".agents" / "docs" / "guides" / "secrets.md").read_text()
         assert "guardrail" in secrets
         assert "cannot delete what the session cannot reach" in secrets

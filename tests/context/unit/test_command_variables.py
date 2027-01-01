@@ -26,7 +26,7 @@ class TestCommandVariables:
 
     def _scaffold_with_lang(self, tmp_path: Path, **kwargs) -> Path:
         target = tmp_path / "p"
-        preset = load_preset("obsidian-only")
+        preset = load_preset("auto")
         variables = make_variables(**kwargs)
         scaffold(target, preset, variables)
         return target

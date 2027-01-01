@@ -27,28 +27,12 @@ from project_init.upgrade import (
 _MANIFEST_LINE_RE = re.compile(r"^(  manifest: )(.*)$", re.MULTILINE)
 
 
-def test_migrate_agents_maps_gemini_to_antigravity():
-    """PI-386: a recorded `gemini` agent upgrades to `antigravity` (dedup), and
-    the stale `gemini` flag is dropped, so existing scaffolds don't break."""
-    from project_init.upgrade import _migrate_agents
-
-    out = _migrate_agents({"agents": "claude,gemini,codex", "gemini": "true"})
-    assert out["agents"] == "claude,antigravity,codex"
-    assert "gemini" not in out
-    # gemini + an explicit antigravity dedup to one antigravity
-    assert _migrate_agents({"agents": "claude,gemini,antigravity"})["agents"] == (
-        "claude,antigravity"
-    )
-    # no gemini → unchanged
-    assert _migrate_agents({"agents": "claude,codex"})["agents"] == "claude,codex"
-
-
 def _scaffold(target: Path) -> None:
     rc = main(
         [
             str(target),
             "--preset",
-            "obsidian-only",
+            "auto",
             "--non-interactive",
             "--name",
             "upgrade-fixture",
@@ -314,7 +298,7 @@ class TestScaffoldRecord:
         target = tmp_path / "p"
         _scaffold(target)
         preset, variables, manifest, migrated = read_scaffold_record(target)
-        assert preset == "obsidian-only"
+        assert preset == "auto"
         assert variables["project_name"] == "upgrade-fixture"
         assert variables["language"] == "python"
         assert not migrated
@@ -323,8 +307,7 @@ class TestScaffoldRecord:
         # — _ALWAYS_OVERWRITE — so they ARE tracked even inside preserved dirs.)
         assert _CONFIG_REL.as_posix() not in manifest
         assert not any(
-            k.startswith((".agents/memory", ".agents/vault")) and not k.endswith("README.md")
-            for k in manifest
+            k.startswith(".agents/memory") and not k.endswith("README.md") for k in manifest
         )
 
     def test_missing_config_errors(self, tmp_path: Path, capsys):
@@ -365,7 +348,7 @@ class TestScaffoldRecord:
         decoy = "scaffold:\n  variables: not json at all\n"
         config.write_text(decoy + text)
         preset, _, _, migrated = read_scaffold_record(target)
-        assert preset == "obsidian-only"
+        assert preset == "auto"
         assert not migrated
 
 
@@ -424,24 +407,24 @@ class TestUpgradeApply:
         assert justfile.read_bytes() == rendered_now
         assert not (target / "justfile.new").exists()
 
-    def test_vault_readme_is_managed_and_refreshed(self, tmp_path: Path):
+    def test_memory_readme_is_managed_and_refreshed(self, tmp_path: Path):
         """READMEs are template-owned even inside preserved dirs (they are in
         _ALWAYS_OVERWRITE): they must be recorded in the manifest and refreshed
         like any managed file. Before, write_scaffold_record skipped everything
-        under memory/vault, so a re-run found no recorded hash, assumed the
+        under memory/, so a re-run found no recorded hash, assumed the
         user owned the README, and parked every template-side refresh as a
         `.new` sibling plus a spurious conflict — the refresh rule was dead."""
         target = tmp_path / "p"
         _scaffold(target)
-        rel = ".agents/vault/README.md"
+        rel = ".agents/memory/README.md"
         readme = target / rel
         assert readme.is_file()
         _, _, manifest, _ = read_scaffold_record(target)
-        assert rel in manifest, "vault README must be a managed (recorded) file"
+        assert rel in manifest, "memory README must be a managed (recorded) file"
 
         rendered_now = readme.read_bytes()
         # Simulate an old render: different content, hash recorded as such.
-        old_render = b"# old vault readme\n"
+        old_render = b"# old memory readme\n"
         readme.write_bytes(old_render)
         _patch_manifest(
             target,
@@ -507,7 +490,7 @@ class TestUpgradeApply:
         _scaffold(target)
         # A user-authored memory note — NOT README.md, which is template-owned
         # (_ALWAYS_OVERWRITE) and refreshed even inside preserved dirs (see
-        # test_vault_readme_is_managed_and_refreshed). Globbing memory/*.md and
+        # test_memory_readme_is_managed_and_refreshed). Globbing memory/*.md and
         # taking [0] was order-dependent and could land on the now-managed
         # README, so probe an explicit user file instead.
         probe = target / ".agents" / "memory" / "my-note.md"
@@ -675,7 +658,6 @@ class TestRecordBackfill:
             "mise",
             "vscode",
             "vscode_off",
-            "graphify",
         ):
             variables.pop(newer, None)
         config.write_text(
@@ -686,18 +668,16 @@ class TestRecordBackfill:
         assert rc == 0, "backfilled defaults must keep strict re-render working"
 
     def test_pre_316_record_backfills_env_deploy_fields(self):
-        """A record predating epic #316 (no delivery/deploy/iac keys, and a
+        """A record predating epic #316 (no delivery/deploy keys, and a
         branch-per-env base_branch) backfills to the off state and normalizes
         base_branch to single-trunk main (#329)."""
         from project_init.upgrade import _backfill_variables
 
         # An ex-promotion-chain record: has base_branch=dev, lacks the #316 keys.
-        old = {"language": "python", "base_branch": "dev", "memory_stack": "obsidian-only"}
+        old = {"language": "python", "base_branch": "dev", "memory_stack": "auto"}
         out = _backfill_variables(old)
         assert out["delivery"] == "prototype"
         assert out["deploy_target"] == "none"
-        assert out["iac"] == "none"
-        assert out["cloud_oidc"] == ""
         assert out["base_branch"] == "main", "ex-chain base_branch must normalize to main"
 
     def test_backfill_derives_repo_slug_from_recorded_url(self, tmp_path: Path):
@@ -739,7 +719,7 @@ class TestMigration:
         assert (target / "justfile").read_bytes() == b"# edited under old version\n"
         assert (target / "justfile.new").exists()
 
-    @pytest.mark.parametrize("preset", ["obsidian-only", "obsidian-graphify"])
+    @pytest.mark.parametrize("preset", ["auto", "core"])
     def test_migrated_inputs_re_render_faithfully(self, tmp_path: Path, preset: str):
         """Semantic fields alone must reconstruct a drift-free render."""
         target = tmp_path / preset
@@ -786,7 +766,7 @@ class TestPluginCutoverMigration:
         variables = fallback_variables()
         variables.pop("plugin_mode")
         variables.pop("no_plugin")
-        write_scaffold_record(target, "obsidian-only", variables, created)
+        write_scaffold_record(target, "auto", variables, created)
 
         preset, recovered, _, _ = read_scaffold_record(target)
         assert recovered["no_plugin"] == "true"
@@ -846,7 +826,7 @@ class TestInteractiveNoPlugin:
 
         monkeypatch.setattr(cli, "_gather_inputs_interactive", _fake_gather)
         target = tmp_path / "p"
-        assert cli.main([str(target), "--no-plugin", "--preset", "obsidian-only"]) == 0
+        assert cli.main([str(target), "--no-plugin", "--preset", "auto"]) == 0
         assert (target / ".agents" / "hooks" / "pre-commit-gate.sh").is_file()
         settings = (target / ".agents" / "settings.json").read_text()
         assert "project-init-workflow" not in settings

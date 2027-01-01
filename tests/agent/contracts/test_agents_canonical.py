@@ -20,9 +20,9 @@ from tests.helpers import make_variables, memory_preset
 @pytest.fixture()
 def target(tmp_path: Path) -> Path:
     t = tmp_path / "proj"
-    # memory_preset: the obsidian overlay is derived from memory_stack (#466),
-    # so the vault/memory paths AGENTS.md links actually exist in the scaffold.
-    scaffold(t, memory_preset("obsidian-only"), make_variables())
+    # memory_preset: the memory layer is derived from memory_stack (#466),
+    # so the memory paths AGENTS.md links actually exist in the scaffold.
+    scaffold(t, memory_preset("auto"), make_variables())
     return t
 
 
@@ -95,7 +95,7 @@ class TestPortableReferencesResolve:
         resolve."""
         # Plugin mode (default): no INDEX.md link, and no such file.
         plug = tmp_path / "plug"
-        scaffold(plug, load_preset("obsidian-only"), make_variables())
+        scaffold(plug, load_preset("auto"), make_variables())
         agents_plug = (plug / "AGENTS.md").read_text()
         assert "skills/index.md" not in agents_plug
         assert not (plug / ".agents" / "skills" / "index.md").exists()
@@ -103,7 +103,7 @@ class TestPortableReferencesResolve:
         # the real CLI does (plugin_mode and no_plugin are coupled: __main__.py
         # sets `plugin_mode = "" if no_plugin`) so this is not an impossible mix.
         np = tmp_path / "np"
-        preset = load_preset("obsidian-only")
+        preset = load_preset("auto")
         preset = {
             **preset,
             "layers": list(preset["layers"]) + overlay_layers("claude", no_plugin=True),
@@ -155,7 +155,7 @@ class TestPluginModeHookDocs:
 
     def test_plugin_mode_attributes_hooks_to_plugin(self, tmp_path: Path):
         plug = tmp_path / "plug"
-        scaffold(plug, load_preset("obsidian-only"), make_variables())  # default = plugin
+        scaffold(plug, load_preset("auto"), make_variables())  # default = plugin
         section = (plug / "AGENTS.md").read_text().partition("## Claude Code specifics")[2]
         assert "`project-init-workflow` plugin" in section
         assert "wired in `.agents/settings.json` fire automatically" not in section
@@ -164,7 +164,7 @@ class TestPluginModeHookDocs:
         np = tmp_path / "np"
         scaffold(
             np,
-            load_preset("obsidian-only"),
+            load_preset("auto"),
             make_variables(plugin_mode="", no_plugin="true"),
         )
         section = (np / "AGENTS.md").read_text().partition("## Claude Code specifics")[2]
@@ -222,13 +222,12 @@ class TestGithubWorkflowProductionBoundary:
     _REPO = Path(__file__).resolve().parents[3]
     # github-workflow moved to the lifecycle-fallback overlay + the
     # project-init-lifecycle plugin (#476); the agent-surface copies stay.
-    # The codex/antigravity copies ship gated as SKILL.md.tmpl ({{#if lifecycle}})
+    # The codex copy ships gated as SKILL.md.tmpl ({{#if lifecycle}})
     # so `--lifecycle none` drops them (PI-537 #5); the wrapped body still carries
     # the production-boundary text.
     _SKILLS = [
         _REPO / "templates/lifecycle-fallback/dot_agents/skills/github-workflow/SKILL.md",
         _REPO / "templates/codex/dot_agents/skills/github-workflow/SKILL.md.tmpl",
-        _REPO / "templates/antigravity/dot_agents/skills/github-workflow/SKILL.md.tmpl",
         _REPO / "plugins/project-init-lifecycle/skills/github-workflow/SKILL.md",
     ]
 

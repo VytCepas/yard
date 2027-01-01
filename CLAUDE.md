@@ -18,7 +18,6 @@ Before any GitHub issue, branch, push, PR, review, CI or merge work, read [.gith
 - **A payload edit under `plugins/` bumps its `plugin.json` version** (PI-881), or existing installs keep the stale cache.
 - **Verify the premise before planning against it.** An issue, an audit note or a tool's documented behaviour is a claim. Say what you checked and how.
 - **Prove a new guard can fail**: break what it guards, watch it go red, restore, and say so in the PR.
-- **Personal `~/.claude/skills/` copies of shared skills** (e.g. `diagram`) live outside this repo. Port an edit both ways in the same session; `just skill-drift` reports drift but never gates.
 - **This file is a word budget** (`tests/context/contracts/test_context_budget.py`). Before adding a line, check whether a test, hook or lint already holds it; if one does, point at it instead.
 
 ## Reference (on demand)

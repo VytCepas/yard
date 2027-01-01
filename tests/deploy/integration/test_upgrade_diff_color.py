@@ -78,7 +78,7 @@ def _scaffold(target: Path) -> None:
         [
             str(target),
             "--preset",
-            "obsidian-only",
+            "auto",
             "--non-interactive",
             "--name",
             "diff-color-fixture",

@@ -13,7 +13,6 @@
 /templates/**/rules/** @VytCepas
 /templates/base/AGENTS.md.tmpl @VytCepas
 /templates/base/CLAUDE.md.tmpl @VytCepas
-/templates/antigravity/dot_agents/AGENTS.md.tmpl @VytCepas
 /templates/base/dot_agents/project-init.md.tmpl @VytCepas
 /templates/base/dot_agents/agents/** @VytCepas
 /templates/base/dot_agents/settings.json.tmpl @VytCepas
@@ -40,10 +39,6 @@
 /tools/sync_agents_from_templates.py @VytCepas
 /tools/sync_claude_dir.py @VytCepas
 /tools/generate_codeowners.py @VytCepas
-/tools/pinned-third-party.toml @VytCepas
-/tools/check-third-party-updates.py @VytCepas
-/tools/propose-third-party-bumps.sh @VytCepas
-/tools/approve-pending-bump-runs.sh @VytCepas
 /.githooks/** @VytCepas
 /justfile @VytCepas
 /pyproject.toml @VytCepas

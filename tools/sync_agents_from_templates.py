@@ -10,7 +10,7 @@ derived-copy pattern as `tools/sync_plugin.py` (ADR-010) and
 
 Why this exists: an audit (epic #677 / PI-685) found the repo's own committed
 guard hooks had silently fallen BEHIND the template versions they dogfood
-(missing the `_py.sh` interpreter resolver from PI-361, the usage-log block,
+(missing the `_py.sh` interpreter resolver from PI-361,
 and the config-driven project key). Hand-maintained duplication drifts; a
 declared manifest with a `--check` mode in CI cannot.
 
@@ -89,7 +89,6 @@ SYNCED: dict[str, str | tuple[str, object]] = {
     "hooks/workflow_state_reminder.sh": "lifecycle-fallback/dot_agents/hooks/workflow-state-reminder.sh",
     # shared hook helpers the shims above depend on
     "hooks/_py.sh": "base/dot_agents/hooks/python-resolve.sh",
-    "hooks/_usage_log.sh": "fallback/dot_agents/hooks/usage-log.sh",
     # lifecycle wrapper scripts (thin shims over dag_workflow.py)
     "scripts/push_branch.sh": "lifecycle/dot_agents/scripts/push-branch.sh",
     "scripts/create_nojira_pr.sh": "lifecycle/dot_agents/scripts/create-pr-without-issue.sh",
@@ -136,10 +135,6 @@ DIVERGED: dict[str, tuple[str, str]] = {
     "skills/add_hook": (
         "fallback/dot_agents/skills/add-hook",
         "source-repo adaptation (hook/skill paths differ from scaffolded projects)",
-    ),
-    "skills/session_summary": (
-        "fallback/dot_agents/skills/session-summary",
-        "source-repo adaptation (vault layout differs from scaffolded projects)",
     ),
     "skills/github_workflow": (
         "lifecycle-fallback/dot_agents/skills/github-workflow",

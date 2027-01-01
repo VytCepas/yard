@@ -22,12 +22,9 @@ _EVERYTHING = [
     "--language",
     "python",
     "--memory",
-    "obsidian-graphify-rag",
-    "--governance",
-    "--multi-model",
-    "--observability",
+    "auto",
     "--agents",
-    "codex,antigravity,amp,junie",
+    "codex",
 ]
 
 
@@ -37,7 +34,7 @@ def scaffolds(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     targets = {}
     for name, extra in (("plugin", []), ("no-plugin", ["--no-plugin"])):
         target = tmp_path_factory.mktemp("lint") / name
-        argv = [str(target), "--non-interactive", "--preset", "governed"]
+        argv = [str(target), "--non-interactive", "--preset", "auto"]
         argv += ["--name", "lint-clean", "--description", "lint clean", *_EVERYTHING, *extra]
         assert main(argv) == 0
         targets[name] = target

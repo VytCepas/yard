@@ -25,7 +25,7 @@ def _section(agents_md: str) -> dict[str, str]:
 
 def _render(tmp_path: Path, **overrides: str) -> dict[str, str]:
     target = tmp_path / "p"
-    scaffold(target, memory_preset("obsidian-only"), make_variables(**overrides))
+    scaffold(target, memory_preset("auto"), make_variables(**overrides))
     return _section((target / "AGENTS.md").read_text())
 
 
@@ -73,7 +73,7 @@ class TestTestsAndCiSection:
 
     def test_section_stays_small(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, memory_preset("obsidian-only"), make_variables())
+        scaffold(target, memory_preset("auto"), make_variables())
         text = (target / "AGENTS.md").read_text()
         body = text.split("## Tests and CI\n", 1)[1].split("\n## ", 1)[0]
         assert len(body.strip().splitlines()) <= 15

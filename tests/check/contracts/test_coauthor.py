@@ -58,7 +58,7 @@ class TestVariableContract:
     def test_backfill_defaults_off_for_legacy_record(self):
         # A pre-#888 record has no coauthor field; backfill OFF so an upgrade
         # never starts emitting a trailer the project never had.
-        v = _backfill_variables({"memory_stack": "obsidian-only"})
+        v = _backfill_variables({"memory_stack": "auto"})
         assert (v["coauthor"], v["coauthor_off"]) == ("", "true")
 
     def test_backfill_preserves_recorded_optin(self):

@@ -27,17 +27,6 @@ from project_init.variables import (
 _MEMORY_NEXT_STEPS = {
     "none": "",
     "auto": "Memory: flat agent facts in .agents/memory/ — nothing to install.",
-    "obsidian-only": "Memory: .agents/memory/ + Obsidian vault — open .agents/vault/ in Obsidian (optional).",
-    "obsidian-graphify": (
-        "Memory: build the code graph — run "
-        "[bold]uv tool install graphifyy && .agents/scripts/setup-graphify.sh[/bold]"
-    ),
-    "obsidian-graphify-rag": (
-        "Memory: code graph + semantic RAG — run "
-        "[bold]uv tool install graphifyy && .agents/scripts/setup-graphify.sh[/bold], "
-        "then [bold].agents/scripts/setup-rag.sh[/bold] (installs cocoindex-code — "
-        "keyless, on-device; see .agents/docs/guides/using-rag.md)"
-    ),
 }
 
 
@@ -47,7 +36,7 @@ def _presets_payload(presets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Name, description, and the default memory stack each preset scaffolds — enough
     for a root layer to choose a preset before driving a non-interactive scaffold.
     Each preset is re-resolved through ``load_preset`` so ``extends`` inheritance
-    is applied (e.g. ``governed`` inherits ``obsidian-only``'s ``memory_stack``);
+    is applied (a child preset inherits its base's ``memory_stack``);
     reading the raw TOML would otherwise advertise the wrong stack (#511 review).
     """
     payload: list[dict[str, Any]] = []
@@ -74,8 +63,7 @@ def _scaffold_result_payload(
 
     Carries the resolved memory descriptor (the same fields a root layer reads
     from `.agents/config.yaml`, #498) so the caller can register the new project
-    without a second read. Path fields are present only at the tiers that ship
-    them; `rag_endpoint` is null until a tool is wired (tier 3).
+    without a second read.
     """
     memory: dict[str, object] = {}
     if variables.get("memory"):
@@ -84,12 +72,6 @@ def _scaffold_result_payload(
             "stack": variables.get("memory_stack", "none"),
             "memory_path": ".agents/memory",
         }
-        if variables.get("obsidian"):
-            memory["vault_path"] = ".agents/vault"
-        if variables.get("graphify"):
-            memory["graph_path"] = "graphify-out/graph.json"
-        if variables.get("rag"):
-            memory["rag_endpoint"] = None  # tier 3: present, unset until wired (#495)
     return {
         "target": str(target.resolve()),
         "preset": preset_name,

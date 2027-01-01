@@ -8,6 +8,11 @@ Each entry is generated from the GitHub release notes of its tag.
 
 ## [Unreleased]
 
+### Removed
+
+- *(PI-1230)* Options no project used (ADR-035): the Obsidian vault, Graphify, RAG and their presets; the Cursor, Antigravity, Amp and Junie surfaces; OpenTofu; the deploy targets `fly`, `k8s`, `registry` and `custom`; AI governance; observability and the hooks' self-log; model routing; the skills `diagram`, `session-summary`, `status` and `report-upstream-issue`. Their flags fail and name the decision
+- After `upgrade`: nothing is deleted. The report lists each file those options wrote as no longer rendered; delete the ones you do not want, and drop a `governance` job from your own `ci.yml` with them
+
 ### Added
 
 - *(PI-1226)* A new private project runs its checks on its own runners (`ci_runner` in `.agents/config.yaml`, `--ci-runner self-hosted|hosted`); a pull request leaves draft only when `CI gate` is green; after a merge the checks run again only for code no pull request tested

@@ -10,7 +10,7 @@ status: unreviewed
 > profile). Captures what we explored, what the evidence says, and the design
 > we landed on. Source for the eventual ADR-016 and the #315 child issues.
 >
-> Status: **design agreed, not yet implemented.** Date: 2026-06.
+> Status: **history.** Built as ADR-016, removed by [ADR-035](../decisions/0035-remove-unused-options.md). Date: 2026-06.
 >
 > **Update (PI-386/399, 2026-06-22):** this report predates the Gemini-CLI
 > retirement and is kept as a point-in-time record. Google sunset Gemini CLI's

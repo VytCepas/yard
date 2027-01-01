@@ -12,7 +12,6 @@ import pytest
 from project_init import scaffold as sc
 from project_init.upgrade import (
     _backfill_variables,
-    _carry_rag_endpoint,
     _memory_stack_from_flags,
 )
 
@@ -25,14 +24,13 @@ class TestMemoryStackBackfill:
     @pytest.mark.parametrize(
         ("flags", "expected"),
         [
-            ({"rag": "true", "graphify": "true", "obsidian": "true"}, "obsidian-graphify-rag"),
-            ({"graphify": "true", "obsidian": "true"}, "obsidian-graphify"),
-            ({"obsidian": "true"}, "obsidian-only"),
+            ({"graphify": "true", "obsidian": "true"}, "auto"),
+            ({"obsidian": "true"}, "auto"),
             ({"memory": "true"}, "auto"),
             # `memory` recorded-but-empty = explicit core (memory declined) —
-            # must stay "none", never resurrect a vault.
+            # must stay "none", never resurrect a memory folder.
             ({"memory": ""}, "none"),
-            ({}, "obsidian-only"),  # no memory signal at all → pre-#466 floor
+            ({}, "auto"),  # no memory signal at all → pre-#466 floor
         ],
     )
     def test_stack_from_flags(self, flags, expected):
@@ -41,15 +39,15 @@ class TestMemoryStackBackfill:
     def test_backfill_sets_memory_stack_for_graphify_record(self):
         # Pre-#466 obsidian-graphify record: graphify gate but no memory_stack.
         out = _backfill_variables({"language": "python", "graphify": "true", "obsidian": "true"})
-        assert out["memory_stack"] == "obsidian-graphify"
-        assert out["memory_tier"] == "2"
-        assert out["graphify"] == "true"
-        assert out["rag"] == ""
+        assert out["memory_stack"] == "auto"
+        assert out["memory_tier"] == "0"
+        assert "graphify" not in out
+        assert "obsidian" not in out
 
     def test_backfill_preserves_recorded_stack(self):
         out = _backfill_variables({"language": "go", "memory_stack": "auto", "memory": "true"})
         assert out["memory_stack"] == "auto"
-        assert out["obsidian"] == ""
+        assert out["memory_tier"] == "0"
 
     def test_backfill_strips_owner_at_prefix_from_license_holder(self):
         # PI-181 parity: the CODEOWNERS "@" must not leak into LICENSE copyright.
@@ -80,35 +78,21 @@ class TestPresetVarsReachRender:
     def test_bool_false_does_not_enable_a_gate(self):
         # str(False) == "False" is truthy and would ENABLE the gate — a TOML
         # false must coerce to "" (off), true to "true".
-        preset = {"layers": ["base"], "vars": {"observability": False, "multi_model": True}}
-        merged = sc._apply_preset_vars({"observability": "", "multi_model": ""}, preset)
-        assert merged["observability"] == ""
-        assert merged["multi_model"] == "true"
-
-    def test_observability_preset_var_never_enables_the_gate_alone(self):
-        # observability is flag-only but has a base-template gate. A preset var
-        # must NOT turn the {{#if observability}} descriptor ON, because the
-        # .agents/observability/ layer is wired from the CLI flag only — leaking
-        # the gate would advertise a retrieval surface that was never scaffolded.
-        preset = {"layers": ["base"], "vars": {"observability": True}}
-        merged = sc._apply_preset_vars({"observability": ""}, preset)
-        assert merged["observability"] == ""
+        preset = {"layers": ["base"], "vars": {"house_docs": False, "house_lint": True}}
+        merged = sc._apply_preset_vars({"house_docs": "", "house_lint": ""}, preset)
+        assert merged["house_docs"] == ""
+        assert merged["house_lint"] == "true"
 
     def test_control_keys_never_refill_the_render_context(self):
-        # memory_stack/lifecycle/governance configure the CLI/upgrade resolution
-        # and are folded into the variables upstream. Merging them here breaks
-        # convergence: a `governed` preset's `governance = true` would re-enable
-        # the gate an explicit `remove governance` set to "", and a preset's
+        # memory_stack/lifecycle configure the CLI/upgrade resolution and are folded
+        # into the variables upstream. Merging them here breaks convergence: a preset's
         # `lifecycle = "none"` (a tier name) is a TRUTHY string that would turn
         # every {{#if lifecycle}} block ON (2026-07 review).
         preset = {
             "layers": ["base"],
-            "vars": {"governance": True, "lifecycle": "none", "memory_stack": "obsidian-only"},
+            "vars": {"lifecycle": "none", "memory_stack": "auto"},
         }
-        merged = sc._apply_preset_vars(
-            {"governance": "", "lifecycle": "", "memory_stack": "none"}, preset
-        )
-        assert merged["governance"] == ""  # explicit OFF survives the preset
+        merged = sc._apply_preset_vars({"lifecycle": "", "memory_stack": "none"}, preset)
         assert merged["lifecycle"] == ""  # tier name never leaks into the gate
         assert merged["memory_stack"] == "none"
 
@@ -133,32 +117,6 @@ class TestPresetVarsReachRender:
         )
         assert merged["project_owner"] == "@mine"
         assert merged["license_holder"] == "mine"
-
-
-class TestCarryRagEndpoint:
-    """The memory-block splice on upgrade must not reset a hand-set
-    memory.rag_endpoint — the template always renders it empty and
-    setup-rag.sh explicitly instructs the user to set it (2026-07 review)."""
-
-    _OLD = 'memory:\n  tier: 3\n  rag_endpoint: "ccc mcp"  # user-set per setup-rag.sh\n\n'
-    _NEW = "memory:\n  tier: 3\n  rag_endpoint:        # tier 3: set after running setup-rag.sh\n\n"
-
-    def test_user_value_survives_the_splice(self):
-        out = _carry_rag_endpoint(self._OLD, self._NEW)
-        assert '  rag_endpoint: "ccc mcp"  # user-set per setup-rag.sh' in out
-        assert "tier: 3" in out
-
-    def test_untouched_endpoint_takes_fresh_render(self):
-        out = _carry_rag_endpoint(self._NEW, self._NEW)
-        assert out == self._NEW
-
-    def test_template_supplied_value_wins_over_old(self):
-        rendered = self._NEW.replace("rag_endpoint:  ", "rag_endpoint: new-value")
-        assert _carry_rag_endpoint(self._OLD, rendered) == rendered
-
-    def test_no_endpoint_line_is_a_no_op(self):
-        no_rag = "memory:\n  tier: 2\n\n"
-        assert _carry_rag_endpoint(self._OLD, no_rag) == no_rag
 
 
 class TestRunCommandModuleName:

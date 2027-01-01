@@ -8,12 +8,12 @@ from project_init.scaffold import scaffold
 from tests.helpers import fallback_preset, fallback_variables
 
 
-class TestScaffoldObsidianOnly:
+class TestScaffoldAuto:
     @pytest.fixture(autouse=True)
     def _scaffold(self, tmp_target: Path):
         self.target = tmp_target
         preset = fallback_preset()
-        variables = fallback_variables(memory_stack="obsidian-only")
+        variables = fallback_variables(memory_stack="auto")
         self.created = scaffold(tmp_target, preset, variables)
 
     def test_creates_claude_dir(self):
@@ -49,7 +49,6 @@ class TestScaffoldObsidianOnly:
 
     def test_skills_created(self):
         skills = self.target / ".agents" / "skills"
-        assert (skills / "status" / "SKILL.md").is_file()
         assert (skills / "review" / "SKILL.md").is_file()
         assert (skills / "save-memory" / "SKILL.md").is_file()
         assert (skills / "plan" / "SKILL.md").is_file()  # SKILL.md.tmpl rendered to SKILL.md
@@ -64,10 +63,10 @@ class TestScaffoldObsidianOnly:
         assert not (agents / "researcher.md").exists()
 
     def test_skill_created(self):
-        skill = self.target / ".agents" / "skills" / "session-summary" / "SKILL.md"
+        skill = self.target / ".agents" / "skills" / "add-hook" / "SKILL.md"
         assert skill.is_file()
         content = skill.read_text()
-        assert "session-summary" in content
+        assert "name: add-hook" in content
 
     def test_post_edit_lint_hook(self):
         hook = self.target / ".agents" / "hooks" / "post-edit-lint.sh"
@@ -333,13 +332,14 @@ class TestIdempotency:
 
         assert custom.read_text() == "user content"
 
-    def test_preserves_user_vault_files(self, tmp_target: Path):
+    def test_preserves_notes_in_a_retired_vault(self, tmp_target: Path):
         preset = fallback_preset()
         variables = fallback_variables()
 
         scaffold(tmp_target, preset, variables)
 
         custom = tmp_target / ".agents" / "vault" / "decisions" / "adr-001.md"
+        custom.parent.mkdir(parents=True)
         custom.write_text("my decision")
 
         scaffold(tmp_target, preset, variables)

@@ -37,7 +37,7 @@ def test_nothing_a_scaffold_ships_names_the_old_place() -> None:
 
 def _ship(root: Path) -> list[Path]:
     """Render every decision file the templates ship into *root*, the way a scaffold names them."""
-    variables = make_variables(want_docs="true", obsidian="true", project_owner="@octocat")
+    variables = make_variables(want_docs="true", project_owner="@octocat")
     variables |= _presence_flags(root, variables)
     out = []
     for src in sorted(_TEMPLATES.glob("*/docs/decisions/*")):

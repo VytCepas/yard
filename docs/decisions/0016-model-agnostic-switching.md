@@ -1,16 +1,16 @@
 ---
 kind: decision-record
 owner: @VytCepas
-status: accepted
+status: superseded
 alias: D-16
 date: 2026-06-21
 supersedes: -
-superseded_by: -
+superseded_by: D-35
 ---
 
 # ADR-016: Model/API-agnostic switching via claude-code-router (pinned, scaffolded)
 
-- Status: Accepted
+- Status: Superseded by [ADR-035](0035-remove-unused-options.md); was Accepted
 - Date: 2026-06-21
 - Implements: epic #315
 - Relates to: ADR-001 (deterministic scaffolder, no LLM calls), ADR-007

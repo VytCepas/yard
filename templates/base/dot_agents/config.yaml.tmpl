@@ -17,7 +17,7 @@
 #             loads — the two must not drift apart (#968).
 #   user    — opt out: let the global layer keep acting here
 # Deliberately NOT `governance:` — that name is already a project-init boolean
-# (the AI-governance overlay gate, ADR-018), and overloading it collides in both
+# in older records (ADR-018), and overloading it collides in both
 # the wizard and the schema.
 # The key is `scope:`. The older spelling, `context: repo|ambient`,
 # means the same (repo = project, ambient = user) and stays readable.
@@ -54,23 +54,18 @@ delivery: {{delivery}}            # library | service | prototype — how this s
   app: "{{deploy_app}}"
   region: {{deploy_region}}
   health_url: "{{deploy_health_url}}"
-{{/if delivery_service}}{{#if not_delivery_service}}deploy: {{deploy_target}}            # none | cloud-run | fly | k8s | registry | custom — service deploy overlay (ADR-015)
-{{/if not_delivery_service}}iac: {{iac}}            # none | opentofu — infrastructure-as-code overlay (ADR-015)
-
+{{/if delivery_service}}{{#if not_delivery_service}}deploy: {{deploy_target}}            # none | cloud-run — service deploy overlay (ADR-015)
+{{/if not_delivery_service}}
 {{#if memory}}memory:
   # Stable descriptor (#498): tier + resolved paths a root orchestrator reads to
-  # introspect this project. Anchors (memory_path, MEMORY.md) are invariant across
-  # tiers; higher tiers only ADD retrieval surfaces (vault, graph).
+  # introspect this project.
   # `stack` is the source of truth and `tier` is derived from it (#960): a tier
   # that disagrees with its stack is invalid. Change memory with
   # `project-init add memory <stack> --apply`, never by editing the tier alone.
-  tier: {{memory_tier}}             # 0 auto | 1 obsidian-only | 2 obsidian-graphify | 3 obsidian-graphify-rag
-  stack: {{memory_stack}}{{#if obsidian}}         # obsidian-only | obsidian-graphify | obsidian-graphify-rag{{/if obsidian}}
+  tier: {{memory_tier}}
+  stack: {{memory_stack}}
   memory_path: .agents/memory
-{{#if obsidian}}  vault_path: .agents/vault
-{{/if obsidian}}{{#if graphify}}  graph_path: graphify-out/graph.json
-{{/if graphify}}{{#if rag}}  rag_endpoint:        # tier 3 (ADR-024 §4, ADR-026): set after running .agents/scripts/setup-rag.sh (cocoindex-code, keyless/on-device); empty = not wired yet
-{{/if rag}}
+
 {{/if memory}}mcps:
   installed: {{installed_mcps_yaml}}
 
@@ -93,10 +88,7 @@ commit:
   # emits the trailer.
   coauthor: {{#if coauthor}}true{{/if coauthor}}{{#if coauthor_off}}false{{/if coauthor_off}}
 
-{{#if observability}}observability:
-  path: .agents/observability
-
-{{/if observability}}ci:
+ci:
   # Where a root orchestrator can read this project's build status when CI is
   # NOT the forge's own (Jenkins, Buildkite, Drone, a self-hosted runner).
   # Empty = the orchestrator falls back to `gh`/`glab`, which is what almost
@@ -110,10 +102,9 @@ commit:
 hooks:
   expected: [pre-commit, commit-msg, pre-push]
 
-
 # Extra files never overwritten or reported as drift on `upgrade` (and on
 # `project-init` re-runs) (#243): a single-line JSON array of globs.
-{{#if memory}}# memory/{{#if obsidian}} and vault/{{/if obsidian}} are always preserved.
+{{#if memory}}# memory/ is always preserved.
 {{/if memory}}# preserve: ["ci.yml", "justfile", "docs/*.md"]
 
 drift:

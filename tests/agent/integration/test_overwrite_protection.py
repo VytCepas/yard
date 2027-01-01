@@ -18,7 +18,7 @@ def _run(target: Path, *extra: str) -> int:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "owns",
             "--description",
@@ -69,7 +69,7 @@ class TestFirstScaffoldProtectsExistingFiles:
         conflicts: list = []
         scaffold(
             target,
-            load_preset("obsidian-only"),
+            load_preset("auto"),
             make_variables(),
             strict=True,
             conflicts=conflicts,
@@ -148,7 +148,7 @@ class TestFirstScaffoldProtectsExistingFiles:
 
     def test_multi_agent_scaffold_has_no_spurious_new_siblings(self, tmp_path: Path):
         """PI-179 (review): cross-layer path collisions (e.g. .agents/skills/*
-        in both codex and antigravity overlays) must NOT be mistaken for user
+        in both the codex and fallback overlays) must NOT be mistaken for user
         files — later layers legitimately overwrite earlier ones with no `.new`."""
         target = tmp_path / "proj"
         rc = main(
@@ -156,7 +156,7 @@ class TestFirstScaffoldProtectsExistingFiles:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-graphify",
+                "auto",
                 "--name",
                 "ma",
                 "--description",
@@ -164,7 +164,7 @@ class TestFirstScaffoldProtectsExistingFiles:
                 "--language",
                 "python",
                 "--agents",
-                "claude,codex,antigravity,ollama",
+                "claude,codex,ollama",
                 "--no-plugin",
             ]
         )
