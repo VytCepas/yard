@@ -123,12 +123,16 @@ def _note(title: str, message: str) -> dict[str, str]:
     return {"title": title, "message": message}
 
 
+def _gate(app: str = "github-actions", conclusion: str = "success") -> dict[str, object]:
+    """A check run whose record is readable, so only its app or its result can rule it out."""
+    return {"id": 5, "app": {"slug": app}, "conclusion": conclusion}
+
+
 def _answers(**over: object) -> dict[str, object]:
     pull = {"merged_at": "2026-01-01", "merge_commit_sha": SHA, "head": {"sha": HEAD}}
-    gate = {"id": 5, "app": {"slug": "github-actions"}, "conclusion": "success"}
     base: dict[str, object] = {
         f"commits/{SHA}/pulls": [pull],
-        f"commits/{HEAD}/check-runs": {"check_runs": [gate]},
+        f"commits/{HEAD}/check-runs": {"check_runs": [_gate()]},
         f"git/commits/{SHA}": {"tree": {"sha": "tree"}},
         f"git/commits/{HEAD}": {"tree": {"sha": "head-tree"}},
         "check-runs/5/annotations": [_note("other", "older"), _note("Tested code", "tree")],
@@ -147,15 +151,8 @@ def _answers(**over: object) -> dict[str, object]:
         ({"pulls": []}, True),
         ({"pulls": [{"merged_at": None, "merge_commit_sha": SHA, "head": {"sha": HEAD}}]}, True),
         ({"gate": {"check_runs": []}}, True),
-        (
-            {
-                "gate": {
-                    "check_runs": [{"app": {"slug": "github-actions"}, "conclusion": "failure"}]
-                }
-            },
-            True,
-        ),
-        ({"gate": {"check_runs": [{"app": {"slug": "other"}, "conclusion": "success"}]}}, True),
+        ({"gate": {"check_runs": [_gate(conclusion="failure")]}}, True),
+        ({"gate": {"check_runs": [_gate(app="other")]}}, True),
         ({"notes": [_note("Tested code", "older")]}, True),
         # #1228: CI tested the head merged into its base, so the head's own tree proves nothing.
         ({"notes": [_note("Tested code", "older")], "head_tree": {"tree": {"sha": "tree"}}}, True),
@@ -180,7 +177,9 @@ def _answers(**over: object) -> dict[str, object]:
 def test_ci_starts_after_a_merge_only_for_untested_code(
     project: Path, tmp_path: Path, over: dict, starts: bool
 ):
-    script = steps(job(load_workflow(project), "merged-check"))[0]["run"]
+    check = job(load_workflow(project), "merged-check")
+    assert check["permissions"].get("checks") == "read", "else every merge runs CI again"
+    script = steps(check)[0]["run"]
     done = _run(script, tmp_path, _answers(**over), BEFORE=BEFORE, BRANCH="main")
     assert done.returncode == 0, done.stderr
     started = f"workflow run ci.yml --ref main -f base={BEFORE}" in (tmp_path / "log").read_text()
@@ -193,8 +192,9 @@ def _run(script: str, tmp_path: Path, answers: dict, **extra: str):
     stub.chmod(0o755)
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GH_LOG": str(tmp_path / "log")}
     env |= {"GH_ANSWERS": json.dumps(answers), "GH_REPO": "o/r", "SHA": SHA, **extra}
+    # -e, as Actions runs a step: a failed command must not end it unless that is meant.
     return subprocess.run(
-        ["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60
+        ["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=60
     )
 
 
