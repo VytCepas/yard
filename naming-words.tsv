@@ -4,7 +4,6 @@ clippy	tool: the Rust linter, configured by clippy.toml
 decomposition	English
 deduplication	English
 forget	technical: the --forget-manifest flag of upgrade; the CLI flag, its function and its test carry the verb
-framework	English
 golangci	tool: golangci-lint, the Go linter, configured by .golangci.yml
 graphify	the retired knowledge-graph tool; named by docs/decisions/0009
 interoperability	English
@@ -12,5 +11,4 @@ mcps	technical: the --mcps CLI flag, the MCP servers a scaffold installs; the mo
 rerecorded	English: recorded again
 rustfmt	tool: the Rust formatter, configured by rustfmt.toml
 typecheck	technical: the just typecheck recipe every scaffold ships
-upgrading	English
 validity	technical: whether a merged file still parses (TOML, justfile); an invalid merge becomes a conflict, never a written file (yard#1154)
