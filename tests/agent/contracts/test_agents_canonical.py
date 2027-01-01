@@ -182,8 +182,7 @@ class TestAdrPathCanonical:
         "CLAUDE.md",
         ".agents/project-init.md",
         ".agents/docs/README.md",
-        ".agents/docs/guides/using-memory.md",
-        "docs/decisions/memory-stack.md",
+        "docs/decisions/mcp-choices.md",
     )
 
     def test_canonical_adr_dir_exists(self, target: Path):

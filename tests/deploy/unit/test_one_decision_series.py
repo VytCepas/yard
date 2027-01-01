@@ -53,7 +53,6 @@ def test_every_shipped_record_passes_the_doc_gate(tmp_path: Path) -> None:
     assert shipped == {
         "0001-record-decisions.md",
         "mcp-choices.md",
-        "memory-stack.md",
         "template.md",
     }
     judge = _TEMPLATES / "base/vendor/naming"

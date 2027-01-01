@@ -237,7 +237,6 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
             no_docs=True,
             no_renovate=True,
         )
@@ -250,7 +249,6 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
         )
         assert result.want_docs is True
         assert result.renovate is True

@@ -240,11 +240,9 @@ class TestScaffoldAuto:
         """PI-27: .agents/docs/ scaffold with ADRs and guides."""
         docs = self.target / ".agents" / "docs"
         assert (docs / "README.md").is_file()
-        assert (self.target / "docs/decisions/memory-stack.md").is_file()
         assert (self.target / "docs/decisions/mcp-choices.md").is_file()
         assert (docs / "development" / "conventions.md").is_file()
         assert (docs / "development" / "testing.md").is_file()
-        assert (docs / "guides" / "using-memory.md").is_file()
         # PI-317 (epic #316): the env/deploy decision guide ships with every scaffold
         # and states the single-trunk + deploy-time-environments model.
         env_guide = docs / "guides" / "environments.md"

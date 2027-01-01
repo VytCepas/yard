@@ -101,7 +101,7 @@ class TestAgentSelection:
 
         # "3.11" answers the target-Python prompt a python scaffold now asks (#628).
         prompt_answers = iter(["proj", "desc", "python", "3.11", "@owner", "none"])
-        ask_answers = iter(["4,10", "4"])
+        ask_answers = iter(["2,10", "2"])
         monkeypatch.setattr(_wiz, "_prompt", lambda *a, **k: next(prompt_answers))
         # ADR-029: open the integrations group so the surface chooser runs and
         # the Prompt.ask iterator feeds it (not the gateway).

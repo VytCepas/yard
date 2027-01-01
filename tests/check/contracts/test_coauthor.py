@@ -238,7 +238,6 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
             no_coauthor=True,
         )
         assert result.coauthor is False
@@ -249,6 +248,5 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
         )
         assert result.coauthor is True
