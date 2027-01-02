@@ -259,33 +259,43 @@ class TestNobodyIsKeptWaiting:
         assert verdict["permissionDecisionReason"] == _reason(guard, command, tmp_path)
 
 
-#: 100 KB of every shape that the checks of this file read.
+#: Every shape that the checks of this file read: 100 KB of it at n = 1000.
 LONG = {
-    "slashes": f"rm -rf $TMPDIR{'/' * 100000}x",
-    "dots": f"rm -rf /tmp{'/.' * 50000}x",
-    "rm words": "rm " * 33000,
-    "rm targets": "rm -rf " + "/tmp/a " * 14000,
-    "rm options": f"rm -{'r' * 100000}!",
-    "block words": "do " * 33000,
-    "cd words": "cd /tmp;" * 12500,
-    "open variables": "rm -rf " + "${TMPDIR:-" * 10000,
-    "mktemp words": "TMPDIR=$(mktemp -d" + " a" * 50000,
-    "openssl": "openssl x509 " + "-in a.pem " * 10000,
-    "certificates": "cat " + "/etc/ssl/cert.pem " * 5500,
-    "exclusions": "tar -c " + "a --exclude .env " * 6000,
-    "exclusions, one word": "tar -c " + "--exclude=.env " * 6600,
-    "jq options": "jq " + "-r " * 33000,
+    "slashes": lambda n: f"rm -rf $TMPDIR{'/' * 100 * n}x",
+    "dots": lambda n: f"rm -rf /tmp{'/.' * 50 * n}x",
+    "rm words": lambda n: "rm " * 33 * n,
+    "rm targets": lambda n: "rm -rf " + "/tmp/a " * 14 * n,
+    "rm options": lambda n: f"rm -{'r' * 100 * n}!",
+    "block words": lambda n: "do " * 33 * n,
+    "cd words": lambda n: "cd /tmp;" * 12 * n,
+    "open variables": lambda n: "rm -rf " + "${TMPDIR:-" * 10 * n,
+    "mktemp words": lambda n: "TMPDIR=$(mktemp -d" + " a" * 50 * n,
+    "openssl": lambda n: "openssl x509 " + "-in a.pem " * 10 * n,
+    "certificates": lambda n: "cat " + "/etc/ssl/cert.pem " * 5 * n,
+    "exclusions": lambda n: "tar -c " + "a --exclude .env " * 6 * n,
+    "exclusions, one word": lambda n: "tar -c " + "--exclude=.env " * 6 * n,
+    "jq options": lambda n: "jq " + "-r " * 33 * n,
 }
 
 
 class TestLongCommands:
     @pytest.mark.parametrize("command", LONG.values(), ids=LONG)
-    def test_a_long_command_takes_no_time(self, guard, tmp_path, monkeypatch, command: str):
+    def test_the_time_grows_no_faster_than_the_command(self, guard, tmp_path, monkeypatch, command):
         """The hook has 10 seconds, and no answer in time is no question at all."""
         monkeypatch.setattr(guard, "DENY_RULES", [])  # their time is not what this measures
         monkeypatch.setattr(guard, "_search_runs_program", lambda *_: None)
         monkeypatch.setattr(guard, "_exposes_secret", lambda *_: None)
-        started = time.process_time()
-        guard.evaluate(command, "default", [], None, tmp_path)
-        guard._statement_exposes(command.split())
-        assert time.process_time() - started < 0.5
+
+        def seconds(text: str) -> float:
+            started = time.process_time()
+            guard.evaluate(text, "default", [], None, tmp_path)
+            guard._statement_exposes(text.split())
+            return time.process_time() - started
+
+        # Two lengths on one machine, because a limit in seconds measures the machine (#1232):
+        # 8 times the text takes 8 times as long, and 64 times where the time is quadratic.
+        rounds = [(seconds(command(125)), seconds(command(1000))) for _ in range(3)]
+        short, long = (min(times) for times in zip(*rounds, strict=True))
+        assert long < 24 * short
+        assert short < 1  # a cost that every command pays, which the comparison cannot see
+        assert long < 10
