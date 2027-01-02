@@ -1,11 +1,9 @@
-"""#973: what an invoked-only skill becomes on each harness the generator emits to.
+"""#973: what an invoked-only skill becomes on Codex.
 
 `disable-model-invocation: true` is Claude Code's field and not part of the Agent
-Skills spec. The skill sync used to copy it verbatim into the Codex, Amp,
-Antigravity and Junie trees, where each harness ignores it and lists the skill
-to the model like any other — a regression nothing in the diff showed. These
-tests pin the decision the generator now makes: emit Codex's equivalent, and
-record the demotion beside the skill for the harnesses that have none.
+Skills spec. The skill sync used to copy it verbatim into the Codex tree, where it
+is ignored and the skill is listed to the model like any other. These tests pin
+that the generator emits Codex's equivalent.
 
 The falsifier from the ticket is ``TestCodexLoader``: emit an invoked-only skill,
 ask the real Codex what the model sees, and require it to be absent — and
@@ -27,7 +25,6 @@ from project_init.scaffold import _rendered_bytes
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _FALLBACK_SKILLS = _REPO_ROOT / "templates" / "fallback" / "dot_agents" / "skills"
 CODEX_POLICY_LINE = "allow_implicit_invocation: false"
-_DEMOTED = [h for h, outcome, _ in sync_plugin.HARNESS_INVOCATION if outcome != "honoured"]
 
 
 def _skill(root: Path, name: str, *, invoked_only: bool, marker: str = "") -> Path:
@@ -108,10 +105,6 @@ class TestAddCommandTeachesTheOtherHarnesses:
         assert "agents/openai.yaml" in self._TEXT
         assert CODEX_POLICY_LINE in self._TEXT
 
-    def test_names_the_harnesses_that_still_list_it(self):
-        for harness in ("Amp", "Antigravity", "Junie"):
-            assert harness in self._TEXT
-
 
 class TestEmission:
     """One emitted skill, and what lands beside it."""
@@ -123,15 +116,6 @@ class TestEmission:
         policy = (dest / sync_plugin.CODEX_POLICY_REL).read_text(encoding="utf-8")
         assert policy == sync_plugin.CODEX_POLICY
 
-    def test_an_invoked_only_skill_gets_a_record_naming_every_demoted_harness(self, tmp_path: Path):
-        source = _skill(tmp_path / "src", "deploy", invoked_only=True)
-        dest = tmp_path / "out" / "deploy"
-        sync_plugin.emit_skill(source, dest)
-        record = (dest / sync_plugin.INVOCATION_RECORD).read_text(encoding="utf-8")
-        rows = [line for line in record.splitlines() if line.startswith("| ")]
-        demoted = [row.split("|")[1].strip() for row in rows if "demoted" in row]
-        assert "`deploy`" in record and demoted == _DEMOTED
-
     def test_the_skill_itself_is_emitted_byte_for_byte(self, tmp_path: Path):
         """Claude Code reads its own field from the same SKILL.md, so the
         generator adds files beside it and never rewrites it."""
@@ -140,7 +124,7 @@ class TestEmission:
         sync_plugin.emit_skill(source, dest)
         assert (dest / "SKILL.md").read_bytes() == (source / "SKILL.md").read_bytes()
 
-    def test_a_plain_skill_gets_neither_file(self, tmp_path: Path):
+    def test_a_plain_skill_gets_no_policy(self, tmp_path: Path):
         source = _skill(tmp_path / "src", "review", invoked_only=False)
         dest = tmp_path / "out" / "review"
         sync_plugin.emit_skill(source, dest)
@@ -208,26 +192,20 @@ class TestAuthoredPolicyReading:
 
 
 class TestGatedEmission:
-    """A lifecycle skill is gated (PI-537 #5); its policy and record go with it."""
+    """A lifecycle skill is gated (PI-537 #5); its policy goes with it."""
 
-    @pytest.mark.parametrize(
-        "generated", [sync_plugin.CODEX_POLICY_REL, Path(sync_plugin.INVOCATION_RECORD)]
-    )
-    def test_the_generated_files_vanish_with_the_concern_off(self, tmp_path: Path, generated: Path):
+    def test_the_policy_vanishes_with_the_concern_off(self, tmp_path: Path):
         source = _skill(tmp_path / "src", "ship", invoked_only=True)
         dest = tmp_path / "out" / "ship"
         sync_plugin.emit_skill(source, dest, gate="lifecycle")
-        template = dest / generated.with_name(generated.name + ".tmpl")
+        template = dest / "agents" / "openai.yaml.tmpl"
         assert _rendered_bytes(template, {"lifecycle": ""}, is_template=True) is None
 
-    @pytest.mark.parametrize(
-        "generated", [sync_plugin.CODEX_POLICY_REL, Path(sync_plugin.INVOCATION_RECORD)]
-    )
-    def test_the_generated_files_render_with_the_concern_on(self, tmp_path: Path, generated: Path):
+    def test_the_policy_renders_with_the_concern_on(self, tmp_path: Path):
         source = _skill(tmp_path / "src", "ship", invoked_only=True)
         dest = tmp_path / "out" / "ship"
         sync_plugin.emit_skill(source, dest, gate="lifecycle")
-        template = dest / generated.with_name(generated.name + ".tmpl")
+        template = dest / "agents" / "openai.yaml.tmpl"
         rendered = _rendered_bytes(template, {"lifecycle": "true"}, is_template=True)
         assert rendered is not None and b"{{" not in rendered
 
@@ -282,21 +260,7 @@ class TestOneCommandEveryTree:
         trees = _trees(tmp_path / "out")
         sync_plugin._sync_agent_skills(trees)
         assert all(
-            (tree / "deploy" / sync_plugin.CODEX_POLICY_REL).is_file()
-            and (tree / "deploy" / sync_plugin.INVOCATION_RECORD).is_file()
-            for tree in trees.values()
-        )
-
-    def test_the_sync_output_names_the_demotion(self, tmp_path: Path, monkeypatch):
-        """Visible when the command runs, not only in the tree."""
-        core = _fake_sources(tmp_path, monkeypatch)
-        _skill(core, "deploy", invoked_only=True)
-        lines = sync_plugin._sync_agent_skills(_trees(tmp_path / "out"))
-        notices = [
-            line for line in lines if line.endswith(f"(see {sync_plugin.INVOCATION_RECORD})")
-        ]
-        assert len(notices) == len(sync_plugin.agent_skill_trees()) and all(
-            "deploy is invoked-only" in n and ", ".join(_DEMOTED) in n for n in notices
+            (tree / "deploy" / sync_plugin.CODEX_POLICY_REL).is_file() for tree in trees.values()
         )
 
     def test_an_invoked_only_plan_is_marked_too(self, tmp_path: Path, monkeypatch):
@@ -317,7 +281,7 @@ class TestOneCommandEveryTree:
         trees = _trees(tmp_path / "out")
         sync_plugin._sync_agent_skills(trees)
         assert all(
-            (tree / "plan" / sync_plugin.INVOCATION_RECORD).is_file() for tree in trees.values()
+            (tree / "plan" / sync_plugin.CODEX_POLICY_REL).is_file() for tree in trees.values()
         )
 
     def test_the_lifecycle_gate_survives_generation(self, tmp_path: Path, monkeypatch):
@@ -343,7 +307,7 @@ class TestCommittedTreesAreGenerated:
     @pytest.mark.parametrize("label", sorted(sync_plugin.agent_skill_trees()))
     def test_committed_tree_equals_a_fresh_generation(self, tmp_path: Path, label: str):
         """`test_agent_overlays` compares SKILL.md bodies; this compares every
-        file, so a hand-added or hand-edited policy or record fails too."""
+        file, so a hand-added or hand-edited policy fails too."""
         fresh = tmp_path / label
         sync_plugin._sync_agent_skills({label: fresh})
         assert sync_plugin._dirs_equal(fresh, sync_plugin.agent_skill_trees()[label]), (

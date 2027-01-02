@@ -168,22 +168,6 @@ print(ti.get('file_path') or ti.get('filePath') or '')
   FILES=("$FILE")
 fi
 
-# Self-log this firing (dormant unless the observability overlay is installed;
-# reads no stdin, so the payload below is untouched).
-# shellcheck source=/dev/null
-# Optional include. The shape is load-bearing and non-obvious — a failed `.`
-# exits a `set -e` shell despite `|| true`, because it is a special builtin.
-# Full measurement and the four file states it covers: usage-log.sh's header
-# (PI-946).
-_pi_errexit=0
-case $- in *e*) _pi_errexit=1 ;; esac
-set +e
-[ -r "$(dirname "$0")/usage-log.sh" ] && . "$(dirname "$0")/usage-log.sh"
-if [ "$_pi_errexit" = 1 ]; then set -e; else set +e; fi
-if command -v usage_log >/dev/null 2>&1; then
-  usage_log post_edit_lint PostToolUse "$ROOT" </dev/null || true
-fi
-
 # A shell edit is auto-fixed like a file-tool edit: one behaviour, no second mode.
 lint_file() {
   local FILE="$1" IN_SRC

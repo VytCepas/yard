@@ -13,12 +13,11 @@ Scaffolded with [project-init]({{project_init_url}}) on {{created_date}}.
 ## Workflow
 
 1. **Start of session** — {{#if memory}}read [`memory/MEMORY.md`](../.agents/memory/MEMORY.md), then {{/if memory}}check [`docs/decisions/`](../docs/decisions/) for relevant decisions.
-2. **During work** — permanent decisions → [`docs/decisions/`](../docs/decisions/){{#if obsidian}}; exploratory notes → [`vault/`](../.agents/vault/){{/if obsidian}}{{#if memory}}; what the user said that outlasts the request → a row in [`memory/user-rules.md`](../.agents/memory/user-rules.md), before the work; other reusable facts → [`memory/`](../.agents/memory/){{/if memory}}.
-{{#if obsidian}}3. **End of session** — run `/session-summary` to write a session log to [`vault/sessions/`](../.agents/vault/sessions/).
-{{/if obsidian}}
+2. **During work** — permanent decisions → [`docs/decisions/`](../docs/decisions/){{#if memory}}; what the user said that outlasts the request → a row in [`memory/user-rules.md`](../.agents/memory/user-rules.md), before the work; other reusable facts → [`memory/`](../.agents/memory/){{/if memory}}.
+
 ## Tools
 
-Slash commands: `/status` (git state, recent commits, open TODOs), `/review` (staged changes or a file), `/plan <task>` (acceptance tests first, then the plan){{#if lifecycle}}, `/request-review` (mark the PR ready){{/if lifecycle}}. Skills: `report-upstream-issue`, `token-efficiency`, `checkpoint`, `diagram`, `verify-test-strength`, `verify-feature`, `local-ci`, `add-hook`, `add-command`{{#if obsidian}}, `session-summary`{{/if obsidian}}{{#if lifecycle}}, `audit`{{/if lifecycle}}. Every skill, agent, script and hook is listed in `CAPABILITIES.md`, generated from what this project ships.
+Slash commands: `/review` (staged changes or a file), `/plan <task>` (acceptance tests first, then the plan){{#if lifecycle}}, `/request-review` (mark the PR ready){{/if lifecycle}}. Skills: `token-efficiency`, `checkpoint`, `verify-test-strength`, `verify-feature`, `local-ci`, `add-hook`, `add-command`{{#if lifecycle}}, `audit`{{/if lifecycle}}. Every skill, agent, script and hook is listed in `CAPABILITIES.md`, generated from what this project ships.
 
 Hooks run automatically ({{#if no_plugin}}wired in `.agents/settings.json`, through its `.claude/settings.json` projection{{/if no_plugin}}{{#if plugin_mode}}from the `project-init-workflow` plugin{{/if plugin_mode}}; the list is in `CAPABILITIES.md`). Secret scanning and lifecycle gating are git hooks (`.agents/scripts/install-hooks.sh`) mirrored in CI.
 

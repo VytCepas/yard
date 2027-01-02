@@ -21,10 +21,10 @@ from project_init.__main__ import main
 
 # The axes that genuinely interact (layer order, the plugin split, language
 # gates). docs/renovate/overlay toggles are exercised at the extremes below.
-_MEMORY = ["none", "obsidian", "obsidian-graphify"]
+_MEMORY = ["none", "auto"]
 _LIFECYCLE = ["github", "none"]
 _NO_PLUGIN = [False, True]
-_LANGUAGE = ["python", "node", "go", "none"]
+_LANGUAGE = ["python", "node", "go", "rust", "none"]
 
 _MATRIX = list(itertools.product(_MEMORY, _LIFECYCLE, _NO_PLUGIN, _LANGUAGE))
 
@@ -73,8 +73,8 @@ def test_combination_renders_strict_clean(
     settings = _assert_well_formed(target)
 
     # The gating actually took effect for this combination — not just "renders".
-    has_vault = (target / ".agents" / "vault").exists()
-    assert has_vault == (memory != "none"), "memory gating wrong for this combo"
+    has_memory = (target / ".agents" / "memory").exists()
+    assert has_memory == (memory != "none"), "memory gating wrong for this combo"
 
     has_lifecycle = (target / ".agents" / "scripts" / "start-issue.sh").exists()
     assert has_lifecycle == (lifecycle == "github"), "lifecycle gating wrong for this combo"
@@ -111,7 +111,7 @@ def test_minimal_extreme_renders_strict_clean(tmp_path: Path):
     )
     assert rc == 0
     _assert_well_formed(target)
-    assert not (target / ".agents" / "vault").exists()
+    assert not (target / ".agents" / "memory").exists()
     assert not (target / ".agents" / "scripts" / "start-issue.sh").exists()
     assert not (target / "renovate.json").exists()
 
@@ -124,21 +124,19 @@ def test_maximal_extreme_renders_strict_clean(tmp_path: Path):
         "--language",
         "python",
         "--memory",
-        "obsidian-graphify",
+        "auto",
         "--lifecycle",
         "github",
-        "--multi-model",
-        "--governance",
-        "--observability",
         "--devcontainer",
         "--mise",
         "--vscode",
         "--agents",
-        "claude,codex,antigravity",
+        "claude,codex,ollama,vscode",
     )
     assert rc == 0
     _assert_well_formed(target)
-    assert (target / ".agents" / "vault").is_dir()
+    assert (target / ".agents" / "memory").is_dir()
+    assert (target / ".codex" / "hooks.json").is_file()
     assert (target / ".agents" / "scripts" / "start-issue.sh").is_file()
     assert (target / "mkdocs.yml").is_file()
     assert (target / "renovate.json").is_file()

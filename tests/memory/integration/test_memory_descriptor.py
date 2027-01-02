@@ -2,8 +2,7 @@
 
 Every scaffold records a stable `tier` + resolved paths (config.yaml authoritative,
 CAPABILITIES.md human surface) so a root orchestrator (#479) can introspect any
-child identically. Anchors are invariant across tiers; higher tiers only add
-retrieval surfaces.
+child identically.
 """
 
 from __future__ import annotations
@@ -44,71 +43,50 @@ def _memory_block(target: Path) -> str:
 class TestMemoryTierDerivation:
     def test_tier_numbers(self):
         assert memory_tier("auto") == "0"
-        assert memory_tier("obsidian-only") == "1"
-        assert memory_tier("obsidian-graphify") == "2"
-        assert memory_tier("obsidian-graphify-rag") == "3"
         assert memory_tier("none") == ""  # no descriptor
 
-    def test_the_permanent_legacy_alias_resolves_to_its_tier(self):
-        """#958 — `obsidian` is an alias the descriptor contract guarantees.
-
-        It returned "" before this, so the producer rendered a blank `tier:`
-        beside a PRESENT `vault_path` — a record both schemas reject and the
-        runtime reader then read as tier 0. A tier-2 project lost its retrieval
-        surfaces while `doctor` printed [ok] and `drift` printed none: nothing
-        on the read path objected.
-        """
-        assert memory_tier("obsidian") == memory_tier("obsidian-only") == "1"
+    @pytest.mark.parametrize(
+        "stack", ["obsidian", "obsidian-only", "obsidian-graphify", "obsidian-graphify-rag"]
+    )
+    def test_a_retired_stack_resolves_to_the_tier_that_ships(self, stack):
+        """#958: the descriptor contract guarantees these names forever. A name that
+        resolved to nothing rendered a blank `tier:`, which both schemas reject and a
+        reader then took for tier 0 with no signal."""
+        assert memory_tier(stack) == "0"
 
     def test_an_unknown_stack_still_has_no_tier(self):
         """Control — this resolves documented aliases, it does not invent tiers.
 
-        Without it, "normalise everything to obsidian-only" would pass the test
-        above while giving a garbage stack a real-looking rung.
+        Without it, "normalise everything to auto" would pass the test above while
+        giving a garbage stack a real-looking tier.
         """
         assert memory_tier("not-a-stack") == ""
         assert memory_tier("") == ""
 
 
 class TestConfigDescriptor:
-    @pytest.mark.parametrize(
-        "preset,tier,has_vault,has_graph",
-        [
-            ("auto", "0", False, False),
-            ("obsidian-only", "1", True, False),
-            ("obsidian-graphify", "2", True, True),
-        ],
-    )
-    def test_tier_and_paths_recorded(self, tmp_path, preset, tier, has_vault, has_graph):
+    def test_tier_and_path_recorded(self, tmp_path):
         target = tmp_path / "p"
-        _scaffold(target, preset)
+        _scaffold(target, "auto")
         block = _memory_block(target)
-        assert f"tier: {tier}" in block
-        assert "memory_path: .agents/memory" in block  # anchor always present
-        assert ("vault_path: .agents/vault" in block) is has_vault
-        assert ("graph_path: graphify-out/graph.json" in block) is has_graph
+        assert "tier: 0" in block
+        assert "stack: auto" in block
+        assert "memory_path: .agents/memory" in block
 
     def test_none_has_no_descriptor(self, tmp_path):
         target = tmp_path / "p"
         _scaffold(target, "core")
         assert "\nmemory:" not in (target / ".agents" / "config.yaml").read_text()
 
-    def test_anchor_path_invariant_across_tiers(self, tmp_path):
-        """memory_path is the same on every tier that has memory (ADR-024 anchor)."""
-        for preset in ("auto", "obsidian-only", "obsidian-graphify"):
-            target = tmp_path / preset
-            _scaffold(target, preset)
-            assert "memory_path: .agents/memory" in _memory_block(target)
-
 
 class TestCapabilitiesSurface:
     def test_capabilities_memory_section(self, tmp_path):
         target = tmp_path / "p"
-        _scaffold(target, "obsidian-graphify")
+        _scaffold(target, "auto")
         caps = (target / ".agents" / "CAPABILITIES.md").read_text()
         section = caps.partition("## Memory")[2].partition("## Skills")[0]
-        assert "| Tier | 2 |" in section
-        assert "| graph_path | graphify-out/graph.json |" in section
+        assert "| Tier | 0 |" in section
+        assert "| memory_path | .agents/memory |" in section
 
     def test_capabilities_none_reports_no_backend(self, tmp_path):
         target = tmp_path / "p"
@@ -129,20 +107,13 @@ class TestLegacyAliasOnTheUpgradePath:
         preset, variables, _ = _migrate_semantic_config(
             ["language: python", "memory:", "  stack: obsidian"]
         )
-        assert variables["memory_tier"] == "1", "blank tier beside a present vault"
-        assert variables["memory_stack"] == "obsidian-only", "alias re-recorded uncanonicalised"
+        assert variables["memory_tier"] == "0", "blank tier"
+        assert variables["memory_stack"] == "auto", "alias re-recorded uncanonicalised"
         # #964 rung 1: the stack->preset map passes unknown names through, so an
         # un-normalised alias picked a preset that does not exist and
         # load_preset raised ValueError mid-upgrade.
-        assert preset == "obsidian-only"
+        assert preset == "auto"
         load_preset(preset)
-
-    def test_canonical_spellings_are_unchanged(self):
-        """Control — normalisation must not rewrite stacks that were already right."""
-        preset, variables, _ = _migrate_semantic_config(
-            ["language: python", "memory:", "  stack: obsidian-graphify"]
-        )
-        assert (preset, variables["memory_tier"]) == ("obsidian-graphify", "2")
 
     def test_absent_memory_block_still_means_core(self):
         """Control — the #466 rule that an absent stack uniquely identifies core."""
@@ -157,26 +128,26 @@ class TestLegacyAliasOnTheUpgradePath:
 class TestUpgradeRoundTrip:
     def test_descriptor_survives_upgrade(self, tmp_path, capsys):
         target = tmp_path / "p"
-        _scaffold(target, "obsidian-graphify")
+        _scaffold(target, "auto")
         capsys.readouterr()
         assert main(["upgrade", str(target)]) == 0
         assert "No drift" in capsys.readouterr().out
-        assert "tier: 2" in _memory_block(target)
+        assert "tier: 0" in _memory_block(target)
 
     def test_record_carries_memory_tier(self, tmp_path):
         from project_init.upgrade import read_scaffold_record
 
         target = tmp_path / "p"
-        _scaffold(target, "obsidian-only")
+        _scaffold(target, "auto")
         _preset, variables, _manifest, _migrated = read_scaffold_record(target)
-        assert variables["memory_tier"] == "1"
+        assert variables["memory_tier"] == "0"
 
 
 class TestContractVersion:
     """Descriptor contract version (#498, ADR-025): a stable schema version a root
     orchestrator reads, at key path `project.project_init_contract_version` — in
     the always-present `project:` block, deliberately NOT nested in `memory:`, so
-    it survives the vault-free `none` case; absent ⇒ v0 (reader)."""
+    it survives the memory-free `none` case; absent ⇒ v0 (reader)."""
 
     def test_present_even_for_none_project(self, tmp_path):
         # `core` has no memory backend, but the contract version is top-level —
@@ -189,7 +160,7 @@ class TestContractVersion:
 
     def test_present_for_memory_project(self, tmp_path):
         target = tmp_path / "p"
-        _scaffold(target, "obsidian-graphify")
+        _scaffold(target, "auto")
         assert (
             "project_init_contract_version: 2" in (target / ".agents" / "config.yaml").read_text()
         )
@@ -199,11 +170,11 @@ class TestContractVersion:
         re-render works); an explicit recorded value is preserved (setdefault)."""
         from project_init.upgrade import _backfill_variables
 
-        absent = _backfill_variables({"memory_stack": "obsidian-only", "language": "python"})
+        absent = _backfill_variables({"memory_stack": "auto", "language": "python"})
         assert absent["project_init_contract_version"] == "2"
         present = _backfill_variables(
             {
-                "memory_stack": "obsidian-only",
+                "memory_stack": "auto",
                 "language": "python",
                 "project_init_contract_version": "0",
             }
@@ -233,7 +204,7 @@ class TestContractVersion:
         injection an orchestrator would read the upgraded child as v0 (Codex #508
         P1)."""
         target = tmp_path / "p"
-        _scaffold(target, "obsidian-only")
+        _scaffold(target, "auto")
         config = target / ".agents" / "config.yaml"
         # Simulate a pre-field project: drop the visible line from the project:
         # block ONLY (above the record marker) — leave the hidden record's

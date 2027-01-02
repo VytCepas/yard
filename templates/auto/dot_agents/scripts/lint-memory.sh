@@ -74,7 +74,7 @@ done
 
 # --- Size check (PI-641 WS12) ---
 # One fact per file: a memory file that outgrows the cap is either several
-# facts fused together (split it) or a document (move it to the vault and keep
+# facts fused together (split it) or a document (move it to docs/ and keep
 # a pointer fact). Recalled memories are paid in context tokens on every
 # recall, so size drift is a recurring tax, not a cosmetic issue.
 
@@ -86,7 +86,7 @@ for file in "$MEMORY_DIR"/*.md; do
   is_skipped "$name" && continue
   file_lines="$(wc -l <"$file" | tr -d '[:space:]')"
   if [ "$file_lines" -gt "$MAX_LINES" ]; then
-    error "$name: $file_lines lines (cap: $MAX_LINES) — split into one-fact files or move detail to the vault"
+    error "$name: $file_lines lines (cap: $MAX_LINES) — split into one-fact files or move detail to docs/"
   fi
 done
 
@@ -165,28 +165,6 @@ if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
       warn "$name: not updated in over $STALE_DAYS days (review for staleness)"
     fi
   done
-fi
-
-# --- Report orphaned vault notes (warnings only) ---
-
-VAULT_DIR="$ROOT/.agents/vault"
-if [ -d "$VAULT_DIR" ]; then
-  # Collect all wikilink targets from vault notes, normalized to the target
-  # note's bare name: strip |alias and #heading suffixes and any path prefix.
-  all_links="$(grep -roh '\[\[[^]]*\]\]' "$VAULT_DIR" 2>/dev/null | sed 's/\[\[//;s/\]\]//;s/[|#].*$//;s#.*/##' | sort -u || true)"
-
-  while IFS= read -r -d '' file; do
-    name="$(basename "$file" .md)"
-    # Check if any other note links to this one. -Fx: the note name must match
-    # a link target exactly as a fixed string — an unanchored regex match lets
-    # metacharacters in note names ("plan(v2)") misfire and lets any note whose
-    # name is a substring of another's ("foo" vs "[[foobar]]") pass as linked.
-    if [ -n "$all_links" ]; then
-      if ! grep -Fxq "$name" <<<"$all_links"; then
-        warn "$(basename "$file"): no inbound wikilinks (orphan note)"
-      fi
-    fi
-  done < <(find "$VAULT_DIR" -name '*.md' -not -path '*/.obsidian/*' -not -path '*/templates/*' -not -name 'README.md' -not -name 'log.md' -print0)
 fi
 
 # --- Summary ---

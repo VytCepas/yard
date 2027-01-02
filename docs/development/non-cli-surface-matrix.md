@@ -8,6 +8,8 @@ status: unreviewed
 
 **Status:** spike findings, validated 2026-06-21 against current vendor docs.
 **Feeds:** ADR #364 (canonical hook/MCP spec → per-surface generator).
+**Since 2027-01** project-init emits files for Claude Code and Codex only
+([ADR-035](../decisions/0035-remove-unused-options.md)). The Cursor, Antigravity, Amp and Junie rows stay as research.
 **Scope:** how each non-CLI / GUI agent surface reads project-level config, so
 project-init can decide what to emit beyond `.agents/` (epic #359, workstream B).
 
@@ -132,29 +134,12 @@ and `AGENTS.md`/`CLAUDE.md`.
 
 `disable-model-invocation: true` keeps a skill out of the model's listing so
 it runs only when a person asks for it. It is a Claude Code field and not part
-of the Agent Skills spec, and `tools/sync_plugin.py` used to copy it verbatim
-into the Codex, Amp, Antigravity and Junie skill trees. Each of those harnesses
-ignores it, so the skill was listed to the model like any other and nothing in
-the diff showed that.
-
-The generator now decides per harness: it emits the nearest equivalent where
-one exists, and records the demotion beside the skill where none does. The
-option of refusing to emit is ruled out by the layout: the Codex, Amp and
-Antigravity layers all land on one `.agents/skills` directory, so leaving a
-file out of one layer cannot hide it from another.
-
-| Harness | Outcome | Mechanism | Confidence |
-|---|---|---|---|
-| Claude Code | honoured | reads its own `disable-model-invocation` from `.claude/skills` | the source format |
-| Codex | honoured | a generated `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; explicit `$skill` still works | **run**: with codex-cli 0.144.3, `codex debug prompt-input` lists a skill that has only Claude's key and drops it once the file is added (`TestCodexLoader`, skipped where `codex` is not installed) |
-| Amp | demoted: always listed | none documented (frontmatter `name`, `description`, `mcpServers`) | docs only, not run |
-| Antigravity | demoted: always listed | none documented (`name`, `description`) | docs only, not run |
-| Junie | demoted: always listed | none per skill (`/skills` turns skills on or off globally) | docs only, not run |
-
-Each invoked-only skill gets an `INVOCATION.md` beside it with this table, and
-`just sync-plugin` prints a line per tree naming the demoted harnesses. The
-table lives once, in `HARNESS_INVOCATION`. When a harness gains a control, its
-row changes and the record becomes accurate without anything else being revisited.
+of the Agent Skills spec, and Codex ignores it. `tools/sync_plugin.py` therefore
+writes Codex's equivalent beside the skill: `agents/openai.yaml` with
+`policy.allow_implicit_invocation: false`; explicit `$skill` still works. Run with
+codex-cli 0.144.3: `codex debug prompt-input` lists a skill that has only Claude's
+key and drops it once the file is added (`TestCodexLoader`, skipped where `codex`
+is not installed).
 
 No shipped skill is invoked-only today. `add-command` shows the key only
 inside an example in its body, and the generator reads frontmatter alone.

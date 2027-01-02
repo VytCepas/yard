@@ -36,7 +36,7 @@ def _setup_script(tmp_path: Path) -> Path:
     target = tmp_path / "proj"
     # The default (individual-profile, hard-enforcement) scaffold: since ADR-031
     # the ruleset is applied for every profile unless advisory is recorded.
-    scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
+    scaffold(target, memory_preset("auto"), make_variables(), strict=True)
     return target / ".agents" / "scripts" / "setup-github.sh"
 
 

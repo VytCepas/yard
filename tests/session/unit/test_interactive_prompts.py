@@ -40,8 +40,8 @@ def test_gather_inputs_interactive_enter_defaults_uses_description_default(monke
         default_name="demo",
         no_plugin=False,
         profile="individual",
-        cli_overlays=("prototype", "none", "none", False, False, False),
-        memory_flag="obsidian-only",
+        cli_overlays=("prototype", "none"),
+        memory_flag="auto",
         lifecycle_flag="github",
         no_docs=True,
         no_renovate=True,
@@ -70,8 +70,8 @@ def test_gather_inputs_interactive_honors_explicit_agents_claude(monkeypatch):
         default_name="demo",
         no_plugin=False,
         profile="individual",
-        cli_overlays=("prototype", "none", "none", False, False, False),
-        memory_flag="obsidian-only",
+        cli_overlays=("prototype", "none"),
+        memory_flag="auto",
         lifecycle_flag="github",
         no_docs=True,
         no_renovate=True,
@@ -100,8 +100,8 @@ def test_gather_inputs_interactive_absent_agents_opens_chooser(monkeypatch):
         default_name="demo",
         no_plugin=False,
         profile="individual",
-        cli_overlays=("prototype", "none", "none", False, False, False),
-        memory_flag="obsidian-only",
+        cli_overlays=("prototype", "none"),
+        memory_flag="auto",
         lifecycle_flag="github",
         no_docs=True,
         no_renovate=True,
@@ -115,19 +115,13 @@ def test_gather_inputs_interactive_absent_agents_opens_chooser(monkeypatch):
 
 def test_prompt_menu_index_reprompts_until_in_range(monkeypatch, capsys):
     """2026-07 QA: the shared numbered-menu helper (preset/profile/delivery/
-    deploy/iac/memory/lifecycle) re-asks on out-of-range answers."""
+    deploy/memory/lifecycle) re-asks on out-of-range answers."""
     answers = iter([0, 99, 3])
     monkeypatch.setattr("rich.prompt.IntPrompt.ask", lambda *a, **k: next(answers))
     assert __main__._prompt_menu_index("Pick", 5, default=1) == 3
     out = capsys.readouterr().out
     assert out.count("Invalid choice") == 2
     assert "between 1 and 5" in out
-
-
-@pytest.mark.parametrize("answer", [True, False])
-def test_choose_multi_model_interactive_returns_confirm(monkeypatch, answer):
-    monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: answer)
-    assert __main__._choose_multi_model_interactive() is answer
 
 
 @pytest.mark.parametrize("answer", [True, False])
@@ -141,33 +135,3 @@ def test_choose_coauthor_interactive_shows_trailer(monkeypatch, capsys):
     monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
     __main__._choose_coauthor_interactive()
     assert "Co-Authored-By: Claude" in capsys.readouterr().out
-
-
-def test_choose_multi_model_interactive_shows_messaging(monkeypatch, capsys):
-    """#352: the wizard must explain what it does + the native alternatives before
-    asking, so the choice is informed."""
-    monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
-    __main__._choose_multi_model_interactive()
-    out = capsys.readouterr().out
-    # Single-token substrings survive 80-col panel wrapping.
-    assert "/model" in out
-    assert "deepseek,deepseek-v4-flash" in out
-    assert "Alternatives" in out
-    assert "codex" in out  # the native-harness alternative is surfaced
-
-
-@pytest.mark.parametrize("answer", [True, False])
-def test_choose_observability_interactive_returns_confirm(monkeypatch, answer):
-    monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: answer)
-    assert __main__._choose_observability_interactive() is answer
-
-
-def test_choose_observability_interactive_shows_messaging(monkeypatch, capsys):
-    """#404: the wizard must explain what it ships (file-based, no backend) before
-    asking, so the choice is informed."""
-    monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
-    __main__._choose_observability_interactive()
-    out = capsys.readouterr().out
-    # Single-token substrings survive 80-col panel wrapping.
-    assert "usage_report.py" in out
-    assert "egress" in out.lower()

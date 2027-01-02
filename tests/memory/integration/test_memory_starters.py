@@ -14,8 +14,8 @@ class TestMemoryStarterFiles:
     @pytest.fixture(autouse=True)
     def _scaffold(self, tmp_target: Path):
         self.target = tmp_target
-        preset = memory_preset("obsidian-only")
-        variables = make_variables(memory_stack="obsidian-only")
+        preset = memory_preset("auto")
+        variables = make_variables(memory_stack="auto")
         scaffold(tmp_target, preset, variables)
 
     def test_project_context_exists(self):
@@ -81,114 +81,12 @@ class TestMemoryStarterFiles:
         assert "schema.md" in content
 
 
-class TestVaultStarterContent:
-    @pytest.fixture(autouse=True)
-    def _scaffold(self, tmp_target: Path):
-        self.target = tmp_target
-        preset = memory_preset("obsidian-only")
-        variables = make_variables(memory_stack="obsidian-only")
-        scaffold(tmp_target, preset, variables)
-
-    def test_log_md_exists(self):
-        assert (self.target / ".agents" / "vault" / "log.md").is_file()
-
-    def test_log_md_has_header(self):
-        content = (self.target / ".agents" / "vault" / "log.md").read_text()
-        assert "Operational Log" in content
-
-    def test_adr_000_exists(self):
-        adr = self.target / ".agents" / "vault" / "decisions" / "project-setup.md"
-        assert adr.is_file()
-
-    def test_adr_000_renders_variables(self):
-        content = (self.target / ".agents" / "vault" / "decisions" / "project-setup.md").read_text()
-        assert "{{created_date}}" not in content
-        assert "{{memory_stack}}" not in content
-        assert "obsidian-only" in content
-
-    def test_templater_templates_exist(self):
-        templates = self.target / ".agents" / "vault" / "templates"
-        for name in ("decision.md", "session-note.md", "knowledge-note.md", "design-note.md"):
-            assert (templates / name).is_file(), f"missing template: {name}"
-
-    def test_design_readme_states_folder_per_diagram_convention(self):
-        """PI-683: the vault design/ README must not contradict the diagram
-        skill. Assert every load-bearing part of the convention so the README
-        can't silently drop the folder-per-diagram rule, the .mmd/.svg pair,
-        the re-render rule, or the commit-both rule (PR #753 review).
-        """
-        raw = (self.target / ".agents" / "vault" / "design" / "README.md").read_text()
-        readme = " ".join(raw.split())  # collapse line wraps so phrases match
-        assert "folder each" in readme  # one folder per diagram
-        assert "`.mmd` source" in readme  # source of record
-        assert "`.svg`" in readme  # the rendered picture, named as the skill does
-        assert "re-rendered on every source change" in readme  # never stale
-        assert "both are committed" in readme  # source AND render ship
-
-    def test_templater_templates_use_tp_syntax(self):
-        templates = self.target / ".agents" / "vault" / "templates"
-        for name in ("decision.md", "session-note.md", "knowledge-note.md", "design-note.md"):
-            content = (templates / name).read_text()
-            assert "tp." in content, f"{name}: should use Templater tp. syntax"
-
-    def test_templater_templates_no_scaffold_placeholders(self):
-        placeholder_re = re.compile(r"(?<!\$)\{\{[^}]+\}\}")
-        templates = self.target / ".agents" / "vault" / "templates"
-        for name in ("decision.md", "session-note.md", "knowledge-note.md", "design-note.md"):
-            content = (templates / name).read_text()
-            matches = placeholder_re.findall(content)
-            assert not matches, f"{name}: scaffold placeholders found: {matches}"
-
-
-class TestObsidianConfig:
-    @pytest.fixture(autouse=True)
-    def _scaffold(self, tmp_target: Path):
-        self.target = tmp_target
-        preset = memory_preset("obsidian-only")
-        variables = make_variables(memory_stack="obsidian-only")
-        scaffold(tmp_target, preset, variables)
-
-    def test_obsidian_dir_exists(self):
-        assert (self.target / ".agents" / "vault" / ".obsidian").is_dir()
-
-    def test_app_json_exists(self):
-        f = self.target / ".agents" / "vault" / ".obsidian" / "app.json"
-        assert f.is_file()
-        import json
-
-        data = json.loads(f.read_text())
-        assert data["useMarkdownLinks"] is False
-
-    def test_core_plugins_json_exists(self):
-        f = self.target / ".agents" / "vault" / ".obsidian" / "core-plugins.json"
-        assert f.is_file()
-        import json
-
-        plugins = json.loads(f.read_text())
-        assert "backlink" in plugins
-        assert "graph" in plugins
-
-    def test_community_plugins_json_exists(self):
-        f = self.target / ".agents" / "vault" / ".obsidian" / "community-plugins.json"
-        assert f.is_file()
-        import json
-
-        plugins = json.loads(f.read_text())
-        assert "templater-obsidian" in plugins
-
-    def test_obsidian_readme_exists(self):
-        assert (self.target / ".agents" / "vault" / ".obsidian" / "README.md").is_file()
-
-    def test_dot_rename_applied_to_obsidian(self):
-        assert not (self.target / ".agents" / "vault" / "dot_obsidian").exists()
-
-
 class TestLintMemoryScript:
     @pytest.fixture(autouse=True)
     def _scaffold(self, tmp_target: Path):
         self.target = tmp_target
-        preset = memory_preset("obsidian-only")
-        variables = make_variables(memory_stack="obsidian-only")
+        preset = memory_preset("auto")
+        variables = make_variables(memory_stack="auto")
         scaffold(tmp_target, preset, variables)
 
     def test_lint_script_exists(self):
@@ -251,36 +149,6 @@ class TestLintMemoryScript:
         )
         assert result.returncode == 1
         assert "project-context.md" in result.stderr
-
-    def test_orphan_check_matches_wikilinks_exactly(self):
-        """The orphan-note report must match note names to wikilink targets as
-        exact fixed strings, not unanchored regexes: a metacharacter name must
-        not misfire, and a name that is a substring of another's link must not
-        count as linked."""
-        subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
-        vault = self.target / ".agents" / "vault"
-        # Metachar name, linked by another note — a regex match would error or
-        # mismatch and wrongly flag it as an orphan.
-        (vault / "plan(v2).md").write_text("# plan v2\n")
-        (vault / "roadmap.md").write_text("See [[plan(v2)]].\n")
-        # Substring trap: nothing links to `foo`, but `[[foobar]]` exists — a
-        # substring match would wrongly treat `foo` as linked.
-        (vault / "foo.md").write_text("# foo\n")
-        (vault / "bar.md").write_text("Link to [[foobar]].\n")
-        (vault / "foobar.md").write_text("# foobar\n")
-
-        script = self.target / ".agents" / "scripts" / "lint-memory.sh"
-        result = subprocess.run(
-            ["bash", str(script)], cwd=str(self.target), capture_output=True, text=True
-        )
-        # Orphan reporting is warn-only — it never fails the lint.
-        assert result.returncode == 0, result.stderr
-        assert "plan(v2).md: no inbound wikilinks" not in result.stderr, (
-            "a metacharacter note name linked by another note is not an orphan"
-        )
-        assert "foo.md: no inbound wikilinks" in result.stderr, (
-            "`foo` is an orphan — being a substring of [[foobar]] must not count as a link"
-        )
 
     def test_lint_warns_on_dangling_path_reference(self):
         """A fact naming a `path/like.ext` that doesn't exist warns but does NOT
@@ -352,32 +220,3 @@ class TestLintMemoryScript:
         )
         assert result.returncode == 0
         assert "review for staleness" in result.stderr
-
-
-class TestAutoTierStarters:
-    """Tier-0 `auto` (#497): flat agent-memory files, NO Obsidian vault."""
-
-    @pytest.fixture(autouse=True)
-    def _scaffold(self, tmp_target: Path):
-        self.target = tmp_target
-        preset = memory_preset("auto")
-        variables = make_variables(memory_stack="auto")
-        scaffold(tmp_target, preset, variables)
-
-    def test_memory_dir_present(self):
-        assert (self.target / ".agents" / "memory" / "schema.md").is_file()
-        assert (self.target / ".agents" / "memory" / "MEMORY.md").is_file()
-
-    def test_no_vault(self):
-        assert not (self.target / ".agents" / "vault").exists()
-
-    def test_lint_script_present(self):
-        assert (self.target / ".agents" / "scripts" / "lint-memory.sh").is_file()
-
-    def test_lint_passes_clean(self):
-        subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
-        script = self.target / ".agents" / "scripts" / "lint-memory.sh"
-        result = subprocess.run(
-            ["bash", str(script)], cwd=str(self.target), capture_output=True, text=True
-        )
-        assert result.returncode == 0, f"lint failed: {result.stderr}"

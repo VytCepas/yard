@@ -93,7 +93,7 @@ def test_surfaces_not_enabled_are_not_named(render) -> None:
 
 
 def test_an_enabled_surface_is_named_and_the_rest_are_not(render) -> None:
-    text = render(agents="claude,cursor", other_agents="true", cursor="true")
-    assert ".cursor/" in text
-    for surface in (".amp/", ".junie/", ".codex/", ".vscode/"):
+    text = render(agents="claude,codex", other_agents="true", multi_agent="true", codex="true")
+    assert ".codex/" in text
+    for surface in (".amp/", ".cursor/", ".junie/", ".vscode/"):
         assert surface not in text

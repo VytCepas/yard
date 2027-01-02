@@ -45,7 +45,7 @@ def test_the_precedence_rule_names_the_older_config_key() -> None:
     assert "`context: repo`" in line
 
 
-@pytest.mark.parametrize("flags", [{"memory": "true", "obsidian": "true", "lifecycle": "true"}])
+@pytest.mark.parametrize("flags", [{"memory": "true", "lifecycle": "true"}])
 def test_project_init_links_resolve_from_both_trees(flags: dict[str, str]) -> None:
     text = _render((_BASE / "dot_agents/project-init.md.tmpl").read_text(), make_variables(**flags))
     links = [link for link in re.findall(r"\]\(([^)]+)\)", text) if "://" not in link]
@@ -56,9 +56,9 @@ def test_project_init_links_resolve_from_both_trees(flags: dict[str, str]) -> No
 
 
 def test_project_init_link_targets_exist_in_a_scaffold(tmp_path: Path) -> None:
-    preset = load_preset("obsidian-only")
-    layers = overlay_layers([], no_plugin=False, memory_stack="obsidian-only", lifecycle=True)
-    variables = make_variables(memory="true", obsidian="true", lifecycle="true")
+    preset = load_preset("auto")
+    layers = overlay_layers([], no_plugin=False, memory_stack="auto", lifecycle=True)
+    variables = make_variables(memory="true", lifecycle="true")
     scaffold(tmp_path, {**preset, "layers": [*preset["layers"], *layers]}, variables)
     text = (tmp_path / ".agents/project-init.md").read_text()
     links = [link for link in re.findall(r"\]\(([^)]+)\)", text) if "://" not in link]

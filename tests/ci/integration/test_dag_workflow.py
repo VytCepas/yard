@@ -74,7 +74,7 @@ def _run_guard_hook(
     """Run a specific dag_workflow.py copy's guard via subprocess.
 
     By default CLAUDE_PROJECT_DIR is stripped so the guard falls back to its
-    __file__-relative scripts dir (the codex/cursor/antigravity adapter path);
+    __file__-relative scripts dir (the codex adapter path);
     pass ``env`` to exercise the $CLAUDE_PROJECT_DIR plugin-mode branch."""
     if env is None:
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
@@ -916,7 +916,7 @@ class TestCiGreenStatusContext:
 
 
 class TestUpstreamIssueCreate:
-    """PI-845: the issue-create rule must not dead-end report-upstream-issue.
+    """PI-845: the issue-create rule must not dead-end a report to the scaffolder's own repository.
 
     create-issue.sh only files issues in THIS project; the direct-create route
     targets ANOTHER repo via -R/--repo, which has no wrapper equivalent — the

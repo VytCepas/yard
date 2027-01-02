@@ -21,13 +21,9 @@ _BANNED = ("context7", "@playwright/mcp", "@upstash")
 _MCP_CONFIG_FILES = (
     ".mcp.json",
     ".vscode/mcp.json",
-    ".cursor/mcp.json",
     ".codex/config.toml",
-    ".agents/mcp_config.json",
-    ".amp/settings.json",
-    ".junie/mcp/mcp.json",
 )
-_ALL_AGENTS = "claude,codex,ollama,cursor,antigravity,vscode,amp,junie"
+_ALL_AGENTS = "claude,codex,ollama,vscode"
 
 
 def _args(target: Path, *extra: str, language: str = "python") -> list[str]:
@@ -35,7 +31,7 @@ def _args(target: Path, *extra: str, language: str = "python") -> list[str]:
         str(target),
         "--non-interactive",
         "--preset",
-        "obsidian-only",
+        "auto",
         "--name",
         "mcp-test",
         "--description",
@@ -61,14 +57,13 @@ def _offenders(root: Path) -> list[str]:
 
 @pytest.mark.parametrize("language", ["python", "node", "go", "rust", "none"])
 def test_scaffold_renders_no_banned_mcp_server(tmp_path: Path, language: str):
-    """Every toolchain, every agent surface, governance on: nothing banned renders."""
+    """Every toolchain, every agent surface: nothing banned renders."""
     target = tmp_path / "p"
     rc = main(
         _args(
             target,
             "--agents",
             _ALL_AGENTS,
-            "--governance",
             "--no-plugin",
             language=language,
         )

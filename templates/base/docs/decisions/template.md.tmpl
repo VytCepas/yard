@@ -14,14 +14,9 @@ superseded_by: -
      NNNN-<slug>.md, NNNN the next free record number — the
      add-decision-record skill does this for you. Delete comments before committing.
 
-     Diagrams: don't paste a render into the ADR. Draw it with the diagram
-     skill (source + picture live at the repo-root paths docs/diagrams/<slug>/,
-     or .agents/vault/design/<slug>/ in a vault) and link that folder. Write
-     the href relative to THIS file's home (docs/decisions/), so the
-     repo-root path docs/diagrams/<slug>/ is linked as
-     ../diagrams/<slug>/ (vault: ../../.agents/vault/design/<slug>/).
-     Linking, not pasting, keeps the ADR from drifting when the diagram is
-     re-rendered (map-not-territory). -->
+     Diagrams: keep the source under docs/diagrams/<slug>/ and link it as
+     ../diagrams/<slug>/ instead of pasting a render, so the ADR does not
+     drift when the diagram changes. -->
 
 ## Context and Problem Statement
 

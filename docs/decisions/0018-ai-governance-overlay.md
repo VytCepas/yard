@@ -1,16 +1,16 @@
 ---
 kind: decision-record
 owner: @VytCepas
-status: accepted
+status: superseded
 alias: D-18
 date: 2026-06-23
 supersedes: -
-superseded_by: -
+superseded_by: D-35
 ---
 
 # ADR-018: AI-governance overlay — governance-as-code, system card + AIBOM + CI gate
 
-- Status: Accepted (amended 2026-10-23: the gate no longer passes on silence — see Amendment)
+- Status: Superseded by [ADR-035](0035-remove-unused-options.md); was Accepted (amended 2026-10-23: the gate no longer passes on silence — see Amendment)
 - Date: 2026-06-23
 - Implements: epic #276 (AI governance & secure-usage standards layer), Bucket 1
   — subs #410 (foundation), #411 (usage-track docs), #412 (product track)

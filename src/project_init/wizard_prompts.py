@@ -21,15 +21,13 @@ from project_init.console import (
 )
 from project_init.host_profile import BoxProfile
 from project_init.naming import check_name
-from project_init.scaffold import load_preset, memory_tier
+from project_init.scaffold import load_preset
 from project_init.variables import (
     _AGENT_SURFACES,
     _DELIVERY,
     _DELIVERY_SUMMARY,
     _DEPLOY_SUMMARY,
     _DEPLOY_TARGETS,
-    _IAC_OPTIONS,
-    _IAC_SUMMARY,
     _LIFECYCLE_TIERS,
     _MEMORY_STACKS,
     _PROFILE_SUMMARY,
@@ -43,7 +41,6 @@ from project_init.variables import (
     resolve_agents,
     resolve_delivery,
     resolve_deploy,
-    resolve_iac,
 )
 
 
@@ -103,20 +100,9 @@ def _prompt_validated(label: str, *, default: str, flag: str, allow_empty: bool 
 
 
 def _default_preset_index(presets: list[dict[str, Any]]) -> int:
-    """1-based index of the preset to default to at the interactive prompt.
-
-    Presets are listed sorted by filename, so an opt-in overlay preset like
-    `governed` (which sorts before `obsidian-*`) must NOT become the Enter
-    default — that would silently enable a strictly-opt-in, off-by-default
-    overlay for a user who just presses Enter (Codex review #415 P2). Prefer the
-    documented default `obsidian-only`; otherwise the first preset that does not
-    enable an opt-in overlay; otherwise position 1.
-    """
+    """1-based index of the preset to default to: `auto`, else the first one."""
     for i, p in enumerate(presets, 1):
-        if p.get("name") == "obsidian-only":
-            return i
-    for i, p in enumerate(presets, 1):
-        if not p.get("vars", {}).get("governance"):
+        if p.get("name") == "auto":
             return i
     return 1
 
@@ -134,15 +120,14 @@ def _choose_preset_interactive(presets: list[dict[str, Any]]) -> dict[str, Any]:
             "[cyan]Helps:[/cyan] pick the closest fit; nothing here is locked in "
             "— each overlay gets its own prompt, so you can still decline or add "
             "individual pieces.\n"
-            '[dim]Default: the recommended obsidian-only preset. "core" is the '
-            "leanest.[/dim]",
+            '[dim]Default: auto, with agent memory. "core" leaves memory out.[/dim]',
             title="Preset",
             border_style="cyan",
         )
     )
     default_idx = _default_preset_index(presets)
     # Resolve each preset's memory stack through extends inheritance so the
-    # table's Memory column is accurate for inheriting presets like `governed`
+    # table's Memory column is accurate for inheriting presets
     # (raw vars would show "—"; PI-645 review, mirrors #511).
     memory_by_name = {row["name"]: row["memory_stack"] for row in _presets_payload(presets)}
     render_presets(presets, default_idx, memory_by_name)
@@ -175,165 +160,8 @@ def _choose_profile_interactive(default: str | None = None) -> str:
     return _PROFILES[choice - 1]
 
 
-def _choose_multi_model_interactive() -> bool:
-    """Explain multi-model switching + the alternatives, then ask (ADR-016, #352).
-
-    States plainly what the overlay does, how it helps, and the honest
-    alternatives (OpenAI/Codex is better in its native --agents harness;
-    Ollama runs locally), so the user makes an informed choice or declines —
-    declining leaves a clean project. Passing --multi-model (in either mode)
-    pre-accepts via the flag and skips this; only an interactive run without the
-    flag reaches here.
-    """
-    from rich.panel import Panel
-    from rich.prompt import Confirm
-
-    body = (
-        "Run other models [bold]through the Claude Code harness[/bold] via "
-        "claude-code-router (CCR) — one terminal, live switching, and automatic "
-        "[bold]cost-routing[/bold] (background work goes to a cheap model). Your "
-        "hooks, CI gates, and standards stay identical — they run below the "
-        "model.\n\n"
-        "  [dim]claude[/dim]                            [dim]# opens as usual[/dim]\n"
-        "  [dim]/model deepseek,deepseek-v4-flash[/dim] [dim]# switch mid-session, context kept[/dim]\n"
-        "  [dim]/model ollama,qwen3-coder:30b[/dim]     [dim]# local model[/dim]\n\n"
-        "[cyan]Helps:[/cyan] control cost / test models without leaving the terminal.\n"
-        "[cyan]Alternatives:[/cyan] [bold]skip this if you only use Claude.[/bold]\n"
-        "  • [bold]OpenAI/Codex[/bold] has a native harness "
-        "([dim]--agents codex[/dim]) — better quality there; route it through CCR "
-        "only for one-terminal convenience.\n"
-        "  • [bold]Ollama[/bold] models also run natively/locally.\n"
-        "  • Say yes and the scaffolded [dim]setup-models.sh[/dim] installs CCR "
-        "(pinned), seeds the config, and can pull local models for you.\n"
-        "[dim]Default: off — decline and nothing is added.[/dim]"
-    )
-    console.print(
-        Panel(body, title="Multi-model switching (claude-code-router)", border_style="cyan")
-    )
-    return Confirm.ask("Set up multi-model switching via claude-code-router?", default=False)
-
-
-def _choose_governance_interactive() -> bool:
-    """Explain the AI-governance overlay, then ask (ADR-018, #410).
-
-    States what the overlay ships — governance-as-code (AUP + approved-tools/
-    data-handling docs, a system card + AIBOM, a CI gate that never passes on
-    silence and adopts NIST AI RMF / EU AI Act conventions) — so the user makes
-    an informed choice or declines; declining leaves a clean project. Passing
-    --governance pre-accepts via the flag and skips this. Most projects are not
-    AI products, so it is strictly opt-in and off by default.
-    """
-    from rich.panel import Panel
-    from rich.prompt import Confirm
-
-    body = (
-        "Ship [bold]governance-as-code[/bold] — versioned, reviewed policy that "
-        "travels with the repo — for projects that build or operate an AI "
-        "system.\n\n"
-        "[bold]Scaffolds today:[/bold]\n"
-        "  [dim]ai-usage-policy.md[/dim]      [dim]# 1-page acceptable-use policy "
-        "(NIST-aligned)[/dim]\n"
-        "  [dim]approved-tools.md[/dim]       [dim]# allow/deny models, endpoints, data[/dim]\n"
-        "  [dim]data-handling.md[/dim]        [dim]# what data may reach AI tools[/dim]\n"
-        "  [dim]ai-code-provenance.md[/dim]   [dim]# attribution + licence checks[/dim]\n"
-        "  [dim]nist-risk-management-framework-crosswalk.md[/dim]   [dim]# maps to Govern/Map/Measure/Manage[/dim]\n"
-        "  [dim]examples/SYSTEM_CARD[/dim]    [dim]# system-card template + filled example[/dim]\n"
-        "  [dim]examples/NO_AI_SYSTEM[/dim]   [dim]# template: this repo ships no AI system[/dim]\n"
-        "  [dim]ai-bom.generated.md[/dim]     [dim]# AI bill of materials (AIBOM), "
-        "regenerated each run[/dim]\n"
-        "  [dim]governance_gate.py[/dim]      [dim]# CI gate, red until declared (in the merge gate)[/dim]\n\n"
-        '[cyan]Helps:[/cyan] answer "what AI runs here, on what data, under whose '
-        'sign-off" for reviewers, customers, and regulators.\n'
-        "[cyan]Adopts:[/cyan] NIST AI RMF, ISO/IEC 42001, EU AI Act, OWASP LLM/Agentic "
-        "Top 10 — referenced, not re-authored.\n"
-        "[cyan]Gate:[/cyan] CI stays red until you write a valid SYSTEM_CARD.md or a "
-        "dated NO_AI_SYSTEM.md declaring the repo ships no AI system.\n"
-        "[cyan]Note:[/cyan] most projects are not AI products — keep this off unless "
-        "yours calls an LLM API over data.\n"
-        "[dim]Default: off — decline and nothing is added.[/dim]"
-    )
-    console.print(Panel(body, title="AI governance (governance-as-code)", border_style="cyan"))
-    return Confirm.ask("Set up the AI-governance overlay?", default=False)
-
-
-def _choose_observability_interactive() -> bool:
-    """Explain the observability overlay, then ask (ADR-019, #404).
-
-    States what the overlay ships — a file-based usage report built from the
-    Claude Code transcript JSONL and a guarded hook self-log, rendered to a
-    stdlib HTML report (no Docker, no OTEL, no egress) — so the user makes an
-    informed choice or declines; declining leaves a clean project. Passing
-    --observability pre-accepts via the flag and skips this. Off by default.
-    """
-    from rich.panel import Panel
-    from rich.prompt import Confirm
-
-    body = (
-        "Get a [bold]file-based usage report[/bold] for your agent sessions — "
-        "tokens, tool calls, and activity — with [bold]no Docker, no OTEL, and "
-        "no egress[/bold]. Everything stays on disk.\n\n"
-        "[bold]Scaffolds:[/bold]\n"
-        "  [dim]usage_report.py[/dim]    [dim]# stdlib parser over transcript JSONL[/dim]\n"
-        "  [dim]observability.sh[/dim]   [dim]# one command → an HTML report[/dim]\n"
-        "  [dim]hook self-log[/dim]      [dim]# guarded, stdin-safe activity log[/dim]\n\n"
-        "[cyan]Helps:[/cyan] see what your agents actually do without a backend.\n"
-        "[dim]Default: off — decline and nothing is added.[/dim]"
-    )
-    console.print(Panel(body, title="Observability (file-based usage report)", border_style="cyan"))
-    return Confirm.ask("Set up the observability overlay?", default=False)
-
-
-def _choose_memory_interactive(default: str = "auto", allow_higher: bool = True) -> str:
-    """Explain the memory backends, then ask which to scaffold (#466).
-
-    States what each backend ships and what it brings, so the user makes an
-    informed choice or declines memory entirely (``none`` → the vault-free
-    project). Passing --memory pre-selects and skips this. The default follows
-    the chosen preset's memory stack.
-    """
-    from rich.panel import Panel
-
-    if not allow_higher:
-        return _choose_memory_tier0_interactive(default)
-    default_idx = _MEMORY_STACKS.index(default) + 1 if default in _MEMORY_STACKS else 3
-    body = (
-        "[dim]Confirm or change the memory backend your preset set up front — "
-        "the default below is that preset's stack, not a fresh choice.[/dim]\n\n"
-        "A [bold]memory backend[/bold] gives your agents a place to persist "
-        "decisions, conventions, and session notes [bold]across conversations[/bold] "
-        "— so context survives beyond a single chat. Everything stays on disk. "
-        "Each rung is a [bold]superset[/bold] of the one above.\n\n"
-        "[bold]1. none[/bold]      [dim]no memory — leanest; bring your own docs[/dim]\n"
-        "            [dim]Installs now: nothing · You run later: nothing[/dim]\n"
-        "[bold]2. auto[/bold]      [dim].agents/memory (flat agent facts) — no vault[/dim]\n"
-        "            [dim]Installs now: files only · You run later: nothing[/dim]\n"
-        "[bold]3. obsidian[/bold]  [dim]auto PLUS .agents/vault (markdown notes,[/dim]\n"
-        "            [dim]browsable in Obsidian)[/dim]\n"
-        "            [dim]Installs now: files only · You run later: nothing[/dim]\n"
-        "[bold]4. obsidian-graphify[/bold]  [dim]obsidian PLUS a derived knowledge[/dim]\n"
-        "            [dim]graph agents can query (Graphify)[/dim]\n"
-        "            [dim]Installs now: files only · You run later:[/dim]\n"
-        "            [dim]uv tool install graphifyy && .agents/scripts/setup-graphify.sh[/dim]\n"
-        "            [dim](the package name really has two y's)[/dim]\n"
-        "[bold]5. obsidian-graphify-rag[/bold]  [dim]graphify PLUS search-by-meaning[/dim]\n"
-        "            [dim]over all notes+code, not just exact words (RAG)[/dim]\n"
-        "            [dim]Installs now: files only · You run later:[/dim]\n"
-        "            [dim].agents/scripts/setup-rag.sh (cocoindex-code —[/dim]\n"
-        "            [dim]keyless, on-device; no container, no API key)[/dim]\n\n"
-        "[cyan]Helps:[/cyan] agents recall why a decision was made weeks later;\n"
-        "the RAG rung (option 5) is worth it only at [bold]multi-project /\n"
-        "monorepo[/bold] scale — for one small/medium repo, vault + the graph +\n"
-        "grep already win, so [bold]skip it[/bold].\n"
-        f"[dim]Default: option {default_idx} ({default}) — your preset's stack. "
-        "Choose 1 (none) and no memory is added at all.[/dim]"
-    )
-    console.print(Panel(body, title="Memory backend", border_style="cyan"))
-    choice = _prompt_menu_index("Choose a memory backend", len(_MEMORY_STACKS), default=default_idx)
-    return _MEMORY_STACKS[choice - 1]
-
-
-def _choose_memory_tier0_interactive(default: str = "auto") -> str:
-    """Memory prompt without the unevaluated tiers: none or auto (tier 0), default auto (I10)."""
+def _choose_memory_interactive(default: str = "auto") -> str:
+    """Explain the memory backend, then ask: none or auto (#466). --memory skips this."""
     from rich.panel import Panel
 
     body = (
@@ -341,9 +169,8 @@ def _choose_memory_tier0_interactive(default: str = "auto") -> str:
         "conventions [bold]across conversations[/bold]. Everything stays on disk.\n\n"
         "[bold]1. none[/bold]  [dim]no memory — leanest[/dim]\n"
         "[bold]2. auto[/bold]  [dim].agents/memory — flat agent facts, nothing to install[/dim]\n\n"
-        "[dim]Higher tiers (Obsidian vault, Graphify graph, RAG) are off: no evaluation "
-        "shows they improve agent recall yet. Re-run with --unevaluated-memory-tiers "
-        "to choose one. Default: 2 (auto).[/dim]"
+        "[cyan]Helps:[/cyan] agents recall why a decision was made weeks later.\n"
+        "[dim]Default: your preset's choice. Choose 1 and no memory is added at all.[/dim]"
     )
     console.print(Panel(body, title="Memory backend", border_style="cyan"))
     choice = _prompt_menu_index("Choose a memory backend", 2, default=1 if default == "none" else 2)
@@ -538,25 +365,14 @@ def _select_preset(
         parser.error(str(e))
 
 
-def _resolve_iac_interactive(iac: str | None) -> str:
-    """Resolve the IaC overlay for the interactive path: validate a flag, else prompt."""
-    if iac:
-        try:
-            return resolve_iac(iac)
-        except ValueError as e:
-            console.print(f"[red]{e}[/red]")
-    return _choose_iac_interactive()
-
-
 def _resolve_overlays_interactive(
-    language: str, delivery: str | None, deploy: str | None, iac: str | None
-) -> tuple[str, str, str]:
-    """Resolve (delivery, deploy, iac) for the interactive path.
+    language: str, delivery: str | None, deploy: str | None
+) -> tuple[str, str]:
+    """Resolve (delivery, deploy) for the interactive path.
 
     A passed flag is validated; on a conflict (e.g. service + language none) or
     no flag, we prompt — never crash (the non-interactive path turns the same
-    error into a parser.error). Deploy applies only to services; IaC is
-    independent of delivery.
+    error into a parser.error). Deploy applies only to services.
     """
     resolved_delivery = None
     if delivery:
@@ -567,15 +383,13 @@ def _resolve_overlays_interactive(
     if resolved_delivery is None:
         resolved_delivery = _choose_delivery_interactive(language)
 
-    resolved_iac = _resolve_iac_interactive(iac)
-
     if resolved_delivery != "service":
         if deploy and deploy.strip().lower() not in ("", "none"):
             console.print(
                 f"[yellow]--deploy {deploy} ignored: deploy targets apply only to "
                 f"delivery=service (this is {resolved_delivery}).[/yellow]"
             )
-        return resolved_delivery, "none", resolved_iac
+        return resolved_delivery, "none"
     resolved_deploy = None
     if deploy:
         try:
@@ -584,7 +398,7 @@ def _resolve_overlays_interactive(
             console.print(f"[red]{e}[/red]")
     if resolved_deploy is None:
         resolved_deploy = _choose_deploy_interactive()
-    return resolved_delivery, resolved_deploy, resolved_iac
+    return resolved_delivery, resolved_deploy
 
 
 def _print_wizard_guidance() -> None:
@@ -612,7 +426,7 @@ _GATEWAY_GROUPS: tuple[tuple[str, str, str], ...] = (
     (
         "delivery",
         "Delivery & deploy",
-        "library/service/prototype, deploy target, IaC — defaults: prototype, none, none",
+        "library/service/prototype, deploy target — defaults: prototype, none",
     ),
     (
         "integrations",
@@ -631,17 +445,14 @@ _GATEWAY_GROUPS: tuple[tuple[str, str, str], ...] = (
         "docs tooling, Renovate — defaults: both on",
     ),
     (
-        "overlays",
-        "Profile & overlays",
-        "distribution profile, multi-model, governance, observability — "
-        "defaults: individual, off, off, off",
+        "profile",
+        "Distribution profile",
+        "how the project receives updates — default: individual",
     ),
     (
         "memory",
         "Memory & lifecycle",
-        "memory tier ladder (auto/obsidian/graphify/rag), GitHub lifecycle, "
-        "review cycles — defaults from the preset; rag pays off only at "
-        "multi-project scale",
+        "agent memory (auto/none), GitHub lifecycle, review cycles — defaults from the preset",
     ),
     (
         "details",
@@ -662,13 +473,8 @@ class _CliSeeds:
     language: str
     delivery: str | None
     deploy: str | None
-    iac: str | None
-    multi_model: bool
-    governance: bool
-    observability: bool
     memory: str | None
     preset_memory: str
-    allow_unevaluated_memory: bool
     lifecycle: str | None
     preset_lifecycle: str
     no_docs: bool
@@ -701,7 +507,6 @@ class _GatewayState:
     profile: str
     delivery: str
     deploy: str
-    iac: str
     agents: list[str]
     agents_pinned: bool
     owner: str
@@ -711,14 +516,10 @@ class _GatewayState:
     vscode: bool
     want_docs: bool
     renovate: bool
-    multi_model: bool
-    governance: bool
-    observability: bool
     memory: str
     lifecycle: str
     review_cycles: int
     coauthor: bool
-    memory_from_preset: bool
     # Empty = the render derives the floor (a declared one, else the supported
     # floor); only the opened extras group may fill it interactively.
     python_version: str = ""
@@ -750,21 +551,20 @@ def _resolve_review_cycles(flag: int | None, lifecycle: str, *, ask: bool) -> in
     return _choose_review_cycles_interactive() if ask else 2
 
 
-def _validated_overlay_flags(seeds: _CliSeeds) -> tuple[str, str, str, bool]:
-    """Validate --delivery/--deploy/--iac without prompting (ADR-029 default path).
+def _validated_overlay_flags(seeds: _CliSeeds) -> tuple[str, str, bool]:
+    """Validate --delivery/--deploy without prompting (ADR-029 default path).
 
-    Returns (delivery, deploy, iac, needs_prompt): an invalid flag warns and
+    Returns (delivery, deploy, needs_prompt): an invalid flag warns and
     flips ``needs_prompt`` so the delivery group re-opens interactively — the
     same never-crash, never-silently-drop fall-through the pre-collapse flow
     had. A --deploy on a non-service delivery is dropped loudly, as before.
     """
-    if not (seeds.delivery or seeds.deploy or seeds.iac):
-        return "prototype", "none", "none", False
+    if not (seeds.delivery or seeds.deploy):
+        return "prototype", "none", False
     try:
         delivery = (
             resolve_delivery(seeds.delivery, seeds.language) if seeds.delivery else "prototype"
         )
-        iac = resolve_iac(seeds.iac) if seeds.iac else "none"
         deploy = "none"
         if delivery == "service":
             deploy = resolve_deploy(seeds.deploy, delivery) if seeds.deploy else "none"
@@ -775,8 +575,8 @@ def _validated_overlay_flags(seeds: _CliSeeds) -> tuple[str, str, str, bool]:
             )
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
-        return "prototype", "none", "none", True
-    return delivery, deploy, iac, False
+        return "prototype", "none", True
+    return delivery, deploy, False
 
 
 def _default_gateway_state(seeds: _CliSeeds) -> tuple[_GatewayState, set[str]]:
@@ -786,7 +586,7 @@ def _default_gateway_state(seeds: _CliSeeds) -> tuple[_GatewayState, set[str]]:
     fell through to its chooser, pre-collapse behavior).
     """
     force_open: set[str] = set()
-    delivery, deploy, iac, overlays_need_prompt = _validated_overlay_flags(seeds)
+    delivery, deploy, overlays_need_prompt = _validated_overlay_flags(seeds)
     if overlays_need_prompt:
         force_open.add("delivery")
 
@@ -809,7 +609,6 @@ def _default_gateway_state(seeds: _CliSeeds) -> tuple[_GatewayState, set[str]]:
         profile=seeds.profile or "individual",
         delivery=delivery,
         deploy=deploy,
-        iac=iac,
         agents=agents,
         agents_pinned=agents_pinned,
         owner=seeds.owner or "",
@@ -819,17 +618,13 @@ def _default_gateway_state(seeds: _CliSeeds) -> tuple[_GatewayState, set[str]]:
         vscode=seeds.vscode,
         want_docs=not seeds.no_docs,
         renovate=not seeds.no_renovate,
-        multi_model=seeds.multi_model,
-        governance=seeds.governance,
-        observability=seeds.observability,
         deploy_app=seeds.deploy_app,
         deploy_region=seeds.deploy_region,
         deploy_health_url=seeds.deploy_health_url,
-        memory=seeds.memory or _preset_memory_allowed(seeds),
+        memory=seeds.memory or seeds.preset_memory,
         lifecycle=lifecycle,
         review_cycles=_resolve_review_cycles(seeds.review_cycles, lifecycle, ask=False),
         coauthor=not seeds.no_coauthor,
-        memory_from_preset=seeds.memory is None,
         python_version=seeds.python_version,
     )
     return state, force_open
@@ -879,7 +674,6 @@ def _pinned_gateway_flags(seeds: _CliSeeds) -> dict[str, list[str]]:
         "delivery": (
             ("--delivery", seeds.delivery),
             ("--deploy", seeds.deploy),
-            ("--iac", seeds.iac),
             ("--deploy-app", seeds.deploy_app),
             ("--deploy-region", seeds.deploy_region),
             ("--deploy-health-url", seeds.deploy_health_url),
@@ -892,12 +686,7 @@ def _pinned_gateway_flags(seeds: _CliSeeds) -> dict[str, list[str]]:
             ("--python-version", seeds.python_version),
         ),
         "quality": (("--no-docs", seeds.no_docs), ("--no-renovate", seeds.no_renovate)),
-        "overlays": (
-            ("--profile", seeds.profile),
-            ("--multi-model", seeds.multi_model),
-            ("governance (flag/preset)", seeds.governance),
-            ("--observability", seeds.observability),
-        ),
+        "profile": (("--profile", seeds.profile),),
         "memory": (
             ("--memory", seeds.memory),
             ("--lifecycle", seeds.lifecycle),
@@ -947,8 +736,8 @@ def _capture_deploy_identity_interactive(state: _GatewayState, seeds: _CliSeeds)
 
 
 def _apply_delivery_group(state: _GatewayState, seeds: _CliSeeds) -> None:
-    state.delivery, state.deploy, state.iac = _resolve_overlays_interactive(
-        seeds.language, seeds.delivery, seeds.deploy, seeds.iac
+    state.delivery, state.deploy = _resolve_overlays_interactive(
+        seeds.language, seeds.delivery, seeds.deploy
     )
     if state.deploy != "none":
         _capture_deploy_identity_interactive(state, seeds)
@@ -1011,18 +800,8 @@ def _apply_quality_group(state: _GatewayState, seeds: _CliSeeds) -> None:
         state.renovate = _choose_renovate_interactive()
 
 
-def _preset_memory_allowed(seeds: _CliSeeds) -> str:
-    """The preset's memory stack, held to tier 0 unless the opt-in flag is set (I10)."""
-    if seeds.allow_unevaluated_memory or memory_tier(seeds.preset_memory) in ("", "0"):
-        return seeds.preset_memory
-    return "auto"
-
-
 def _apply_memory_group(state: _GatewayState, seeds: _CliSeeds) -> None:
-    state.memory = seeds.memory or _choose_memory_interactive(
-        default=seeds.preset_memory, allow_higher=seeds.allow_unevaluated_memory
-    )
-    state.memory_from_preset = seeds.memory is None and state.memory == seeds.preset_memory
+    state.memory = seeds.memory or _choose_memory_interactive(default=seeds.preset_memory)
     state.lifecycle = seeds.lifecycle or _choose_lifecycle_interactive(
         default=seeds.preset_lifecycle
     )
@@ -1041,7 +820,7 @@ def _apply_profile_choice(state: _GatewayState, seeds: _CliSeeds) -> None:
 
 def _apply_opened_groups(state: _GatewayState, opened: set[str], seeds: _CliSeeds) -> None:
     """Run the pre-collapse choosers for each opened group, in pre-collapse order."""
-    if "overlays" in opened:
+    if "profile" in opened:
         _apply_profile_choice(state, seeds)
     if "delivery" in opened:
         _apply_delivery_group(state, seeds)
@@ -1053,18 +832,8 @@ def _apply_opened_groups(state: _GatewayState, opened: set[str], seeds: _CliSeed
         _apply_extras_group(state, seeds)
     if "quality" in opened:
         _apply_quality_group(state, seeds)
-    if "overlays" in opened:
-        # Profile already resolved above (it led the pre-collapse sequence);
-        # the overlay toggles kept their pre-collapse position after quality.
-        _apply_overlays_toggles(state, seeds)
     if "memory" in opened:
         _apply_memory_group(state, seeds)
-
-
-def _apply_overlays_toggles(state: _GatewayState, seeds: _CliSeeds) -> None:
-    state.multi_model = seeds.multi_model or _choose_multi_model_interactive()
-    state.governance = seeds.governance or _choose_governance_interactive()
-    state.observability = seeds.observability or _choose_observability_interactive()
 
 
 def _choose_gateway_interactive(pinned: dict[str, list[str]]) -> set[str]:
@@ -1137,8 +906,6 @@ def _python_floor_echo(inputs: ScaffoldInputs, target: Path | None) -> str:
 def _print_resolution_summary(
     inputs: ScaffoldInputs,
     *,
-    preset_name: str,
-    memory_from_preset: bool,
     title: str,
     target: Path | None = None,
 ) -> None:
@@ -1148,12 +915,11 @@ def _print_resolution_summary(
     an informed decision, not a silent shortcut — the ADR-023 guarantee on the
     collapsed path) and re-rendered before bootstrap when an opened group
     changed anything. Leads with the real security surface: enforcement,
-    egress, lifecycle gate, agent capabilities, governance. The per-row
+    egress, lifecycle gate, agent capabilities. The per-row
     notes are compressed digests of the choosers' own ADR-023 panels.
     """
     from rich.table import Table
 
-    tier = memory_tier(inputs.memory)
     floor = _python_floor_echo(inputs, target)
     language = f"{inputs.language} (floor {floor})" if floor else inputs.language
     egress = "marketplace egress off" if inputs.no_egress else "marketplace egress on"
@@ -1178,23 +944,16 @@ def _print_resolution_summary(
             ", ".join(inputs.agents),
             "each surface gets scaffolded config = a trust surface",
         ),
-        (
-            "governance / observability / multi-model",
-            f"{'on' if inputs.governance else 'off'} / "
-            f"{'on' if inputs.observability else 'off'} / "
-            f"{'on' if inputs.multi_model else 'off'}",
-            "AUP+SYSTEM_CARD gate · transcript metrics · CCR routing",
-        ),
         ("language", language, "sets toolchain, lint/test commands, the Python floor"),
         (
-            "delivery / deploy / iac",
-            f"{inputs.delivery} / {inputs.deploy} / {inputs.iac}",
+            "delivery / deploy",
+            f"{inputs.delivery} / {inputs.deploy}",
             "shapes CI, deploy workflow, devcontainer",
         ),
         (
             "memory",
-            f"{inputs.memory} (tier {tier or '-'})",
-            "graph/RAG are opt-in rungs; pay off at multi-project scale",
+            inputs.memory,
+            "facts agents keep between sessions · plain files",
         ),
         (
             "devcontainer / mise / vscode",
@@ -1226,15 +985,6 @@ def _print_resolution_summary(
         "[dim]safety.allow starts [] (deny-by-default) — hand-edit "
         ".agents/config.yaml to extend; preserved on re-run.[/dim]"
     )
-    if memory_from_preset:
-        # ADR-024: the wizard guidance must position the rag tier even when the
-        # preset pinned the stack and the ladder chooser never ran.
-        console.print(
-            f"[dim]Memory came from preset '{preset_name or 'the chosen preset'}' — "
-            "the full ladder (auto / obsidian / graphify / rag) is under "
-            "Customize; the rag tier pays off only at multi-project / monorepo "
-            "scale.[/dim]"
-        )
 
 
 def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map to prompts
@@ -1244,17 +994,9 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
     profile: str | None,
     no_egress: bool = False,
     cli_enforcement: str | None = None,
-    cli_overlays: tuple[str | None, str | None, str | None, bool, bool, bool] = (
-        None,
-        None,
-        None,
-        False,
-        False,
-        False,
-    ),
+    cli_overlays: tuple[str | None, str | None] = (None, None),
     memory_flag: str | None = None,
     preset_memory: str = "auto",
-    allow_unevaluated_memory: bool = False,
     lifecycle_flag: str | None = None,
     preset_lifecycle: str = "github",
     no_docs: bool = False,
@@ -1277,15 +1019,11 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
     cli_deploy_region: str = "",
     cli_deploy_health_url: str = "",
     target: Path | None = None,
-    preset_name: str = "",
     box_profile: BoxProfile | None = None,
 ) -> ScaffoldInputs:
-    """Prompt for the profile, project basics, governance, and overlays.
+    """Prompt for the profile, project basics, and overlays.
 
-    ``cli_overlays`` pre-seeds the overlay flags (delivery, deploy, iac,
-    multi_model, governance, observability) from the CLI; the string slots may
-    be None to prompt, and multi_model/governance/observability=True skip their
-    prompts (ADR-016/ADR-018/ADR-019).
+    ``cli_overlays`` pre-seeds (delivery, deploy) from the CLI; None prompts.
 
     The ``cli_*`` params pre-seed the basic-field prompts from the CLI so a mixed
     invocation like ``project-init --name x --devcontainer`` (without
@@ -1329,25 +1067,13 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
             f"a python project (this is {language}).[/yellow]"
         )
         python_version = ""
-    (
-        delivery_flag,
-        deploy_flag,
-        iac_flag,
-        multi_model_flag,
-        governance_flag,
-        observability_flag,
-    ) = cli_overlays
+    delivery_flag, deploy_flag = cli_overlays
     seeds = _CliSeeds(
         language=language,
         delivery=delivery_flag,
         deploy=deploy_flag,
-        iac=iac_flag,
-        multi_model=multi_model_flag,
-        governance=governance_flag,
-        observability=observability_flag,
         memory=memory_flag,
         preset_memory=preset_memory,
-        allow_unevaluated_memory=allow_unevaluated_memory,
         lifecycle=lifecycle_flag,
         preset_lifecycle=preset_lifecycle,
         no_docs=no_docs,
@@ -1397,10 +1123,6 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
             deploy_app=state.deploy_app,
             deploy_region=state.deploy_region,
             deploy_health_url=state.deploy_health_url,
-            iac=state.iac,
-            multi_model=state.multi_model,
-            governance=state.governance,
-            observability=state.observability,
             memory=state.memory,
             lifecycle=state.lifecycle,
             want_docs=state.want_docs,
@@ -1414,8 +1136,6 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
     # setup is a decision made looking at it, not a silent shortcut.
     _print_resolution_summary(
         _build_inputs(bootstrap=False),
-        preset_name=preset_name,
-        memory_from_preset=state.memory_from_preset,
         title="Standard setup (accept, or customize any group)",
         target=target,
     )
@@ -1426,8 +1146,6 @@ def _gather_inputs_interactive(  # noqa: PLR0913 — wizard gatherer; args map t
         # question so what scaffolds is never stale relative to what was shown.
         _print_resolution_summary(
             _build_inputs(bootstrap=False),
-            preset_name=preset_name,
-            memory_from_preset=state.memory_from_preset,
             title="Resolved configuration",
             target=target,
         )
@@ -1461,15 +1179,6 @@ def _choose_deploy_interactive() -> str:
         console.print(option_line(i, name, _DEPLOY_SUMMARY[name]))
     choice = _prompt_menu_index("Choose a deploy target", len(_DEPLOY_TARGETS), default=1)
     return _DEPLOY_TARGETS[choice - 1]
-
-
-def _choose_iac_interactive() -> str:
-    """Present the IaC options (ADR-015); default none."""
-    console.print("\n[bold]Infrastructure-as-Code overlay?[/bold]")
-    for i, name in enumerate(_IAC_OPTIONS, 1):
-        console.print(option_line(i, name, _IAC_SUMMARY[name]))
-    choice = _prompt_menu_index("Choose an IaC overlay", len(_IAC_OPTIONS), default=1)
-    return _IAC_OPTIONS[choice - 1]
 
 
 def _choose_agents_interactive(default: tuple[str, ...] | None = None) -> list[str]:

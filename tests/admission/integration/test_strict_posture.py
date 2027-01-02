@@ -273,8 +273,8 @@ class TestUpgradeEndToEnd:
 
         target = tmp_path / "p"
         variables = make_variables(enforcement="advisory", is_enforcement_lowered="")
-        created = scaffold(target, load_preset("obsidian-only"), variables, strict=True)
-        write_scaffold_record(target, "obsidian-only", variables, created)
+        created = scaffold(target, load_preset("auto"), variables, strict=True)
+        write_scaffold_record(target, "auto", variables, created)
         assert _project_field(target, "enforcement") == "advisory"
         return target
 

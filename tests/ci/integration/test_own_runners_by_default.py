@@ -89,7 +89,7 @@ def test_the_docker_jobs_stay_on_githubs_machines_by_default(tmp_path: Path):
 _NOT_ON_PUSH = "github.event_name != 'push'"
 
 
-@pytest.mark.parametrize("extra", [(), ("--governance",), ("--delivery", "service")])
+@pytest.mark.parametrize("extra", [(), ("--delivery", "service")])
 def test_a_merge_runs_only_the_check_for_tested_code(tmp_path: Path, extra: tuple[str, ...]):
     """Every other job is off on a push, itself or through a job it needs."""
     jobs = load_workflow(_scaffold(tmp_path / "p", *extra))["jobs"]

@@ -13,7 +13,7 @@ from tests.helpers import make_variables
 
 
 def _scaffold(target: Path, **overrides: str) -> Path:
-    scaffold(target, load_preset("obsidian-only"), make_variables(**overrides), strict=True)
+    scaffold(target, load_preset("auto"), make_variables(**overrides), strict=True)
     return target
 
 
@@ -54,13 +54,10 @@ class TestMiseOverlay:
 
 
 class TestEnvPattern:
-    @pytest.mark.parametrize("preset", ["obsidian-only", "obsidian-graphify"])
+    @pytest.mark.parametrize("preset", ["auto", "core"])
     def test_env_example_rendered_for_every_preset(self, tmp_path: Path, preset: str):
         target = tmp_path / preset
-        flags = {
-            "memory_stack": preset,
-            "graphify": "true" if "graphify" in preset else "",
-        }
+        flags = {"memory_stack": "none" if preset == "core" else preset}
         scaffold(target, load_preset(preset), make_variables(**flags), strict=True)
         example = (target / ".env.example").read_text()
         assert "Loading order" in example

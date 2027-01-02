@@ -10,7 +10,7 @@ superseded_by: -
 
 # ADR-017: Canonical hook/MCP spec → per-surface generator for non-CLI surfaces
 
-- Status: Accepted
+- Status: Accepted, narrowed by [ADR-035](0035-remove-unused-options.md): Codex only
 - Date: 2026-06-21
 - Implements: epic #359 (workstream B — non-CLI / GUI agent surfaces)
 - Relates to: ADR-001 (deterministic scaffolder, no LLM calls), ADR-007

@@ -43,7 +43,7 @@ class TestListPresets:
         data = json.loads(capsys.readouterr().out)
         assert isinstance(data, list) and data
         by_name = {p["name"]: p for p in data}
-        assert "core" in by_name and "obsidian-graphify" in by_name
+        assert "core" in by_name and "auto" in by_name
         assert by_name["core"]["memory_stack"] == "none"
         assert {"name", "description", "memory_stack"} <= set(by_name["core"])
 
@@ -52,13 +52,6 @@ class TestListPresets:
         assert main(["--list-presets"]) == 0
         out = capsys.readouterr().out
         assert "core" in out and "memory:" in out
-
-    def test_inherited_memory_stack_resolved(self, capsys):
-        # `governed` extends `obsidian-only` and omits memory_stack; the payload
-        # must report the INHERITED stack, not the raw-TOML "none" (#511 review).
-        assert main(["--list-presets", "--json"]) == 0
-        by_name = {p["name"]: p for p in json.loads(capsys.readouterr().out)}
-        assert by_name["governed"]["memory_stack"] == "obsidian-only"
 
 
 class TestJsonRequiresNonInteractive:
@@ -74,22 +67,13 @@ class TestJsonRequiresNonInteractive:
 
 class TestScaffoldResult:
     def test_clean_json_only_stdout(self, tmp_path, capsys):
-        data = _scaffold_json(tmp_path / "p", "obsidian-only", capsys)
+        data = _scaffold_json(tmp_path / "p", "auto", capsys)
         assert data["preset"] == "core"
         assert data["target"] == str((tmp_path / "p").resolve())
         assert data["contract_version"] == "2"
         assert data["files_created"] > 0
-        assert data["memory"]["tier"] == "1"
-        assert data["memory"]["vault_path"] == ".agents/vault"
-        assert "graph_path" not in data["memory"]
-
-    def test_tier3_exposes_rag_endpoint(self, tmp_path, capsys):
-        data = _scaffold_json(tmp_path / "p", "obsidian-graphify-rag", capsys)
-        assert data["memory"]["tier"] == "3"
-        assert data["memory"]["graph_path"] == "graphify-out/graph.json"
-        # present (tier 3) but unset until a tool is wired (#495)
-        assert "rag_endpoint" in data["memory"]
-        assert data["memory"]["rag_endpoint"] is None
+        assert data["memory"]["tier"] == "0"
+        assert data["memory"]["memory_path"] == ".agents/memory"
 
     def test_none_has_empty_memory(self, tmp_path, capsys):
         rc = main(

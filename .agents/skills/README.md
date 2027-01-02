@@ -4,7 +4,6 @@ Project-local Claude Code skills. Each skill is a directory `.claude/skills/<nam
 
 | Skill | When to use |
 |---|---|
-| `session_summary` | End of session — summarize work and save to vault |
 | `start_task` | Before any non-trivial task — create a GitHub Issue |
 | `github_workflow` | Any push, PR, review-response, or merge action |
 | `wiki` | Publish or update GitHub Wiki pages |

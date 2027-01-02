@@ -36,7 +36,7 @@ def test_scaffold_emits_no_bytecode(tmp_path: Path):
     """End-to-end guard: a real scaffold contains no __pycache__/.pyc even when
     the (dev) template tree does."""
     target = tmp_path / "p"
-    scaffold(target, memory_preset("obsidian-only"), make_variables())
+    scaffold(target, memory_preset("auto"), make_variables())
     leaked = [
         p.relative_to(target).as_posix()
         for p in target.rglob("*")

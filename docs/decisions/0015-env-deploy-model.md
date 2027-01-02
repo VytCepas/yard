@@ -10,7 +10,7 @@ superseded_by: -
 
 # ADR-015: Agnostic local↔cloud environment & deploy model (single-trunk; deploy/IaC opt-in)
 
-- Status: Accepted
+- Status: Accepted, narrowed by [ADR-035](0035-remove-unused-options.md): Cloud Run only, no IaC
 - Date: 2026-06-19
 - Implements: epic #316
 - Supersedes: ADR-014 (branch-per-env promotion chains)

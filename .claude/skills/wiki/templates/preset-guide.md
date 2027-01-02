@@ -10,13 +10,9 @@ Presets are TOML configurations that customize the scaffolder behavior for diffe
 
 Bare-bones Claude Code setup with basic `.claude/` infrastructure.
 
-### Obsidian
+### Auto
 
-Includes Obsidian vault configuration and note-taking setup.
-
-### Obsidian + Graphify
-
-Adds a Graphify code knowledge graph for agent context (ADR-009).
+Adds flat agent-memory files in `.agents/memory/`.
 
 ## Preset Structure
 
@@ -27,8 +23,7 @@ description = "What this preset does"
 
 [preset.template-layers]
 base = true
-obsidian = true  # optional
-graphify = true  # optional
+auto = true  # optional
 
 [preset.customizations]
 # Custom variables and substitutions

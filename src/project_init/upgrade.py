@@ -80,7 +80,6 @@ from project_init.renames import (
 )
 from project_init.scaffold import (
     _ALWAYS_OVERWRITE,
-    _GOVERNANCE_USER_FILES,
     _PRESERVE_DIRS,
     _RECORD_MARKER,
     CONTRACT_VERSION,
@@ -818,7 +817,7 @@ _LANGUAGE_FLAGS = ("python", "node", "go", "rust")
 
 
 def _overlay_off_defaults() -> dict[str, str]:
-    """Opt-in overlay + governance variables in their "off" state (PI-190).
+    """Opt-in overlay variables in their "off" state (PI-190).
 
     Records predating these features (PI-137/PI-145/PI-146, ADR-010 cutover)
     re-render faithfully with them off. One source so migration and backfill
@@ -832,10 +831,6 @@ def _overlay_off_defaults() -> dict[str, str]:
         "vscode": "",
         "agents": "claude",
         "codex": "",
-        "antigravity": "",
-        "cursor": "",
-        "amp": "",
-        "junie": "",
         "ollama": "",
         "multi_agent": "",
         "other_agents": "",
@@ -865,22 +860,7 @@ def _overlay_off_defaults() -> dict[str, str]:
         "deploy_region": "us-central1",
         "deploy_health_url": "",
         "deploy_target": "none",
-        "deploy_enabled": "",
-        "deploy_container": "",
-        "deploy_registry": "",
         "deploy_cloud_run": "",
-        "deploy_fly": "",
-        "deploy_k8s": "",
-        # IaC overlay (ADR-015): off for records predating the iac question.
-        "iac": "none",
-        "iac_enabled": "",
-        "cloud_oidc": "",
-        # Multi-model overlay (ADR-016): off for records predating the question.
-        "multi_model": "",
-        # AI-governance overlay (ADR-018): off for records predating the question.
-        "governance": "",
-        # Observability overlay (ADR-019): off for records predating the question.
-        "observability": "",
         "want_devcontainer": "",
         "project_owner": "",
         "license": "none",
@@ -1307,6 +1287,11 @@ def _gitignore_matches(pattern: str, path: str, *, is_dir: bool = False) -> bool
     return False
 
 
+def _ignores(line: str, path: str) -> bool:
+    """True when the .gitignore *line* is a pattern that ignores *path*."""
+    return bool(line.strip()) and line.lstrip()[0] not in "#!" and _gitignore_matches(line, path)
+
+
 def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     """Restore a ``!path`` the render dropped while *path* still exists (yard#1162 #6).
 
@@ -1318,17 +1303,14 @@ def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     lines = merged.splitlines()
     have = set(lines)
     restored = False
-    for line in ours.splitlines():
+    own = ours.splitlines()
+    for n, line in enumerate(own):
         path = line.strip()[1:].strip("/") if line.strip().startswith("!") else ""
         if not path or line in have or not (target / path).exists():
             continue
-        hits = [
-            i
-            for i, ln in enumerate(lines)
-            if ln.strip()
-            and not ln.lstrip().startswith(("#", "!"))
-            and _gitignore_matches(ln, path)
-        ]
+        if any(_ignores(later, path) for later in own[n + 1 :]):
+            continue  # the project ignores the path again further down
+        hits = [i for i, ln in enumerate(lines) if _ignores(ln, path)]
         lines.insert(hits[-1] + 1 if hits else len(lines), line)
         have.add(line)
         restored = True
@@ -1336,14 +1318,38 @@ def _keep_live_negations(merged: str, ours: str, target: Path) -> str:
     return "\n".join(lines) + "\n" if restored else merged
 
 
+#: Ignore rules of the options ADR-035 removed; the upgrade leaves those files on disk.
+_RETIRED_IGNORES = (
+    "graphify-out/*",
+    ".cocoindex_code/",
+    ".agents/vault/.obsidian/workspace*",
+    ".agents/vault/.obsidian/cache",
+    ".agents/vault/.trash/",
+)
+
+
+def _keep_live_rules(merged: str, ours: str, target: Path) -> str:
+    """*merged* with the project's rules the render dropped that still cover a file."""
+    had, lines = ours.splitlines(), merged.splitlines()
+    for rule in _RETIRED_IGNORES:
+        if rule not in had or rule in lines or not any(target.glob(rule.rstrip("/"))):
+            continue
+        # The last match wins, so the rule goes back above the exceptions that followed it.
+        later = {ln for ln in had[had.index(rule) :] if ln.lstrip().startswith("!")}
+        at = next((i for i, ln in enumerate(lines) if ln in later), len(lines))
+        lines.insert(at, rule)
+        merged = "\n".join(lines) + "\n"
+    return _keep_live_negations(merged, ours, target)
+
+
 def _kept_negations(rel: Path, current: bytes, new_bytes: bytes, target: Path) -> str | None:
-    """The render of an unedited .gitignore with its live ``!path`` lines kept, or None."""
+    """The render of an unedited .gitignore with its live rules kept, or None."""
     if rel.name != ".gitignore":
         return None
     ours, theirs = _decode(current), _decode(new_bytes)
     if ours is None or theirs is None:
         return None
-    kept = _keep_live_negations(theirs, ours, target)
+    kept = _keep_live_rules(theirs, ours, target)
     return None if kept == theirs else kept
 
 
@@ -1358,19 +1364,17 @@ def _repair_merge(rel: Path, merged: str, ours: str, target: Path) -> str:
         if _merge_problem(rel, merged):
             return _drop_duplicate_recipes(merged, ours)
     elif rel.name == ".gitignore":
-        return _keep_live_negations(merged, ours, target)
+        return _keep_live_rules(merged, ours, target)
     return merged
 
 
 def _is_preserved(rel: Path, preserve_globs: list[str] | None = None) -> bool:
     # KEEP IN SYNC with scaffold._should_preserve: this is the manifest-time
-    # (path-only) view of the same governance/glob/README/preserve-dir policy
+    # (path-only) view of the same glob/README/preserve-dir policy
     # that _should_preserve applies at render-time (plus its disk-state and
     # config-record checks). If the two disagree about what is "managed", the
     # scaffold that refreshes a file and the upgrade that records it drift apart
     # — the exact README-parked-as-.new bug this classification fixes.
-    if rel.as_posix() in _GOVERNANCE_USER_FILES:
-        return True
     if _matches_preserve_glob(rel, preserve_globs or []):
         return True
     # Mirror scaffold._should_preserve: READMEs are template-owned and always
@@ -1567,25 +1571,13 @@ def _migrate_semantic_config(lines: list[str]) -> tuple[str, dict[str, str], dic
             key = raw.split(":", 1)[0].strip()
             fields[f"{section}.{key}"] = _scalar(raw)
 
-    # No `memory:` section → a vault-free `core` project (#466): a pre-#466
-    # config ALWAYS wrote a memory block, so an absent stack uniquely identifies
-    # core. Defaulting to obsidian-only here would wrongly re-enable memory for a
-    # core project whose JSON record was deleted (Copilot review, PR #473).
-    # Canonicalised at the point of READ (#958). The recorded stack is exactly
-    # where a legacy alias lives, and three separate things downstream derive
-    # from it — the tier, the preset name, and the re-recorded `memory_stack`.
-    # Un-normalised, `obsidian` gave a blank tier beside a present vault_path,
-    # AND a preset name (`obsidian`) that `load_preset` rejects with ValueError,
-    # since the stack→preset map below passes unknown names straight through.
+    # No `memory:` section → a `core` project (#466): a pre-#466 config ALWAYS wrote
+    # a memory block, so an absent stack uniquely identifies core.
+    # Canonicalised at the point of READ (#958): the recorded stack is where a retired
+    # stack name lives, and the tier, the preset and the re-recorded value all derive
+    # from it.
     stack = normalize_memory_stack(fields.get("memory.stack", "none"))
-    # Memory stacks map 1:1 onto preset names EXCEPT two that have no preset of
-    # their own: the vault-free `none` stack (preset is `core` — load_preset("none")
-    # would fail), and tier-3 `obsidian-graphify-rag`, which is --memory-only (#505)
-    # and falls back to its tier-2 base preset. In both cases the full stack is
-    # still recorded as `memory_stack` below, so overlay derivation (and the `rag`
-    # gate) re-render the right layers regardless of the preset name.
-    _stack_preset = {"none": "core", "obsidian-graphify-rag": "obsidian-graphify"}
-    preset_name = _stack_preset.get(stack, stack)
+    preset_name = "core" if stack == "none" else "auto"
     language = fields.get("language", "none")
 
     try:
@@ -1613,14 +1605,6 @@ def _migrate_semantic_config(lines: list[str]) -> tuple[str, dict[str, str], dic
         "lint_command": fields.get("tooling.lint_command", ""),
         "format_command": fields.get("tooling.format_command", ""),
         "test_command": fields.get("tooling.test_command", ""),
-        "graphify": "true" if "graphify" in stack else "",
-        "obsidian": "true" if "obsidian" in stack else "",
-        "rag": "true" if "rag" in stack else "",
-        # #849: pre-record/legacy paths carry no target to probe — emit the
-        # conservative unwired gate; read_scaffold_record recomputes from the
-        # live rag_endpoint right after.
-        "rag_wired": "",
-        "rag_unwired": "true" if "rag" in stack else "",
         "memory": "" if stack == "none" else "true",
         "memory_tier": memory_tier(stack),
         # Lifecycle (#476): a pre-record config ALWAYS shipped the GitHub
@@ -1634,7 +1618,7 @@ def _migrate_semantic_config(lines: list[str]) -> tuple[str, dict[str, str], dic
         "want_docs": "true",
         "renovate": "true",
         "justfile": "true" if language != "none" else "",
-        # Opt-in overlays + governance postdate pre-record configs — faithful as
+        # Opt-in overlays postdate pre-record configs — faithful as
         # off; shared with backfill (PI-190). A pre-record config also predates
         # vscode, so vscode_off is simply on.
         **_overlay_off_defaults(),
@@ -1663,25 +1647,88 @@ def _memory_stack_from_flags(v: dict[str, str]) -> str:
     """Reconstruct the memory stack from recorded gate flags.
 
     A record written before the ``memory_stack`` variable existed (pre-#466)
-    carries the individual gate flags but no stack name. The ladder is a strict
-    superset order (none < auto < obsidian-only < obsidian-graphify <
-    obsidian-graphify-rag), so the highest recorded gate names the stack.
+    carries the gate flags but no stack name. A recorded-but-falsy ``memory`` flag
+    is an explicit memory-declined (core) project; every other such record shipped
+    agent memory.
     """
-    if v.get("rag"):
-        return "obsidian-graphify-rag"
-    if v.get("graphify"):
-        return "obsidian-graphify"
-    if v.get("obsidian"):
-        return "obsidian-only"
-    if v.get("memory"):
-        return "auto"
-    # A recorded-but-falsy `memory` flag is an explicit memory-declined (core)
-    # project — honor it as "none" rather than resurrecting a vault. Only a
-    # record with NO memory signal at all predates the decomposition (#466),
-    # when every project shipped the obsidian-only vault — that is the floor.
-    if "memory" in v:
-        return "none"
-    return "obsidian-only"
+    return "none" if "memory" in v and not v["memory"] else "auto"
+
+
+#: Template variables of the options ADR-035 removed. Dropped from a record on read,
+#: so an upgrade renders without them and re-records the project clean.
+_RETIRED_VARIABLES = (
+    "cloud_oidc",
+    "deploy_container",
+    "deploy_enabled",
+    "deploy_fly",
+    "deploy_k8s",
+    "deploy_registry",
+    "governance",
+    "graphify",
+    "iac",
+    "iac_enabled",
+    "multi_model",
+    "observability",
+    "obsidian",
+    "rag",
+    "rag_unwired",
+    "rag_wired",
+)
+_RETIRED_AGENTS = ("gemini", "antigravity", "cursor", "amp", "junie")
+#: The hooks file each retired surface used to call the shared guard adapter.
+_RETIRED_HOOKS = {"antigravity": ".agents/hooks.json", "cursor": ".cursor/hooks.json"}
+_RETIRED_DEPLOY_TARGETS = ("fly", "k8s", "registry", "custom")
+#: Presets a record may still name; their layers now come from the recorded stack alone.
+_RETIRED_PRESETS = ("governed", "obsidian-only", "obsidian-graphify")
+
+
+def _drop_retired_options(variables: dict[str, str]) -> dict[str, str]:
+    """*variables* without the options ADR-035 removed, saying once what was dropped.
+
+    Files those options wrote are left in place and reported by the upgrade as no
+    longer rendered; nothing in the project is deleted here.
+    """
+    v = dict(variables)
+    used = [
+        label
+        for key, label in (
+            ("governance", "AI governance"),
+            ("observability", "observability"),
+            ("multi_model", "multi-model"),
+            ("iac_enabled", "OpenTofu"),
+        )
+        if v.get(key)
+    ]
+    if v.get("memory_stack") and normalize_memory_stack(v["memory_stack"]) != v["memory_stack"]:
+        used.append(f"memory stack {v['memory_stack']} (now auto)")
+        v["memory_stack"] = normalize_memory_stack(v["memory_stack"])
+        v["memory_tier"] = memory_tier(v["memory_stack"])
+    if v.get("deploy_target") in _RETIRED_DEPLOY_TARGETS:
+        used.append(f"deploy target {v['deploy_target']}")
+        v["deploy_target"] = "none"
+    agents = _recorded_agents(v)
+    kept = [a for a in agents if a not in _RETIRED_AGENTS] or ["claude"]
+    if kept != agents:
+        used += [a for a in agents if a in _RETIRED_AGENTS]
+        v["agents"] = ",".join(kept)
+        v["multi_agent"] = "true" if "codex" in kept else ""
+        v["other_agents"] = "true" if len(kept) > 1 else ""
+    for key in (*_RETIRED_VARIABLES, *_RETIRED_AGENTS):
+        v.pop(key, None)
+    if used:
+        sys.stderr.write(
+            f"note: this project records {', '.join(used)}, which project-init no longer "
+            "ships (ADR-035); the files are left in place, not removed or updated.\n"
+        )
+    hooked = {a: _RETIRED_HOOKS[a] for a in agents if a in _RETIRED_HOOKS}
+    if hooked and "codex" in kept:
+        # Codex keeps the shared adapter rendered, and it now answers Codex only. Without
+        # Codex the old adapter stays as it was and still blocks.
+        sys.stderr.write(
+            f"note: after the upgrade the command guard no longer blocks in {', '.join(hooked)}; "
+            f"delete {', '.join(hooked.values())}, left behind. Git hooks and CI still bind.\n"
+        )
+    return v
 
 
 def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
@@ -1693,7 +1740,7 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
     default the rest to their "off" state — faithful, since the feature
     did not exist when the project was scaffolded.
     """
-    v = dict(variables)
+    v = _drop_retired_options(variables)
     # The scaffold ships no MCP servers (operator decision 2026-11-26), so a
     # recorded selection (context7, playwright, ...) is not re-rendered: the
     # generated MCP files drop out of the render and are reported as "no longer
@@ -1709,12 +1756,9 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
     v["installed_mcps"] = "none"
     v["installed_mcps_yaml"] = "[]"
     language = v.get("language", "none")
-    # memory_stack itself postdates the earliest records (#466). When it is
-    # absent, reconstruct it from the recorded gate flags rather than defaulting
-    # flat to obsidian-only — a pre-#466 graphify record has graphify="true" but
-    # no stack, and the flat default would drop its graphify overlay while the
-    # gate kept rendering graphify prose. It must also be backfilled (below), or
-    # config.yaml's `stack: {{memory_stack}}` survives strict re-render (#466).
+    # memory_stack itself postdates the earliest records (#466). When it is absent,
+    # reconstruct it from the recorded gate flags, or config.yaml's
+    # `stack: {{memory_stack}}` survives strict re-render.
     stack = v.get("memory_stack") or _memory_stack_from_flags(v)
     # Lifecycle gate (#476): an existing record written before #476 has no
     # lifecycle field — it pre-dates the decomposition, when the GitHub
@@ -1723,7 +1767,6 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
     # explicit `none`, and re-deriving the gate from the tier keeps them aligned.
     ltier = v.get("lifecycle_tier", "github")
     url = v.get("project_init_url", _MIGRATION_DEFAULTS["project_init_url"])
-    recorded_agents = _recorded_agents(v)
 
     derived: dict[str, str] = {
         # Descriptor contract (#498): a pre-field record backfills to current so
@@ -1733,16 +1776,7 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
         # Backfill the stack name itself (#466) so config.yaml's
         # `stack: {{memory_stack}}` renders; setdefault preserves a recorded one.
         "memory_stack": stack,
-        "graphify": "true" if "graphify" in stack else "",
-        "obsidian": "true" if "obsidian" in stack else "",
-        "rag": "true" if "rag" in stack else "",
-        # #849: pre-record/legacy paths carry no target to probe — emit the
-        # conservative unwired gate; read_scaffold_record recomputes from the
-        # live rag_endpoint right after.
-        "rag_wired": "",
-        "rag_unwired": "true" if "rag" in stack else "",
-        # Memory gate (#466): "" only for the vault-free `none` stack. The
-        # obsidian/graphify substring checks already yield "" for none.
+        # Memory gate (#466): "" only for the `none` stack.
         "memory": "" if stack == "none" else "true",
         "memory_tier": memory_tier(stack),
         "lifecycle_tier": ltier,
@@ -1757,12 +1791,12 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
         # Strip the CODEOWNERS "@" prefix, matching _build_variables — else a
         # re-rendered LICENSE reads "Copyright … @acme/team" (PI-181).
         "license_holder": (v.get("project_owner") or v.get("project_name", "")).removeprefix("@"),
-        # project_slug + per-agent AGENTS.md gates postdate older records
-        # (2026-07 QA); derive them the same way _build_variables does.
+        # project_slug postdates older records (2026-07 QA); derive it the same way
+        # _build_variables does.
         "project_slug": slugify(v.get("project_name", "")) or "my-app",
         "created_year": v.get("created_date", "").split("-")[0],
         "vscode_off": "" if v.get("vscode") else "true",
-        # Opt-in overlays + governance default off — they postdate the record;
+        # Opt-in overlays default off — they postdate the record;
         # shared with migration (PI-190).
         **_overlay_off_defaults(),
         # Deploy identity (PI-899): AFTER the overlay-off spread, or its
@@ -1773,13 +1807,6 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
         "deploy_app": v.get("project_slug", "") or "my-app",
         "deploy_region": "us-central1",
         "deploy_health_url": "",
-        # Per-agent AGENTS.md gates (2026-07 QA) postdate older records — derive
-        # from the recorded agents list, AFTER the off-defaults spread so the
-        # derivation wins over the generic "" (a recorded flag still wins via
-        # setdefault below).
-        "cursor": "true" if "cursor" in recorded_agents else "",
-        "amp": "true" if "amp" in recorded_agents else "",
-        "junie": "true" if "junie" in recorded_agents else "",
         **_MIGRATION_DEFAULTS,
         # Host-aware marketplace fields from the recorded repo URL (#248) — last
         # so a real recorded URL wins over the github.com migration default.
@@ -1813,28 +1840,6 @@ def _backfill_variables(variables: dict[str, str]) -> dict[str, str]:
 def _recorded_agents(variables: dict[str, str]) -> list[str]:
     """The recorded agents list as names (backfill helper; default claude-only)."""
     return [a.strip() for a in variables.get("agents", "claude").split(",") if a.strip()]
-
-
-def _migrate_agents(variables: dict[str, str]) -> dict[str, str]:
-    """Migrate a recorded agents list for removed/renamed surfaces (PI-386).
-
-    Gemini CLI was removed; map a recorded ``gemini`` agent to ``antigravity``
-    (the Google surface that reads the same ``.agents/`` tree) so an existing
-    scaffold upgrades to the live surface instead of silently losing it. Also
-    drops the stale ``gemini`` template flag.
-    """
-    raw = variables.get("agents", "claude")
-    migrated: list[str] = []
-    for part in (a.strip() for a in raw.split(",")):
-        if not part:
-            continue
-        name = "antigravity" if part == "gemini" else part
-        if name not in migrated:
-            migrated.append(name)
-    out = dict(variables)
-    out["agents"] = ",".join(migrated)
-    out.pop("gemini", None)
-    return out
 
 
 _TOOLING_KEYS = ("lint_command", "format_command", "test_command", "run_command")
@@ -1917,7 +1922,7 @@ def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, s
     parsed = _parse_record_block(text)
     if parsed is not None:
         preset_name, variables, manifest = parsed
-        variables = _migrate_agents(_backfill_variables(variables))
+        variables = _backfill_variables(variables)
         variables.update(_visible_tooling(text))
         migrated = False
     else:
@@ -1932,7 +1937,7 @@ def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, s
             "corrupted; restore .agents/config.yaml from git instead.\n"
         )
         preset_name, variables, manifest = _migrate_semantic_config(text.splitlines())
-        variables = _migrate_agents(_backfill_variables(variables))
+        variables = _backfill_variables(variables)
         migrated = True
 
     # Single source of truth for the requires-python floor (PI-799, #847): the
@@ -1964,13 +1969,10 @@ def read_scaffold_record(target: Path) -> tuple[str, dict[str, str], dict[str, s
     variables["python_image_tag"] = _pinned_python_patch(target) or variables.get(
         "python_floor", ""
     )
-    # #849: the rag.md rule gates on the live rag_endpoint value — recompute so
-    # wiring RAG (or a legacy record with no gate variables) re-renders right.
-    from project_init.variables import rag_gate_variables
-
-    variables.update(rag_gate_variables(variables.get("memory_stack", ""), target))
     # yard#1105: a record written before the fix holds a bare login; the upgrade re-records it.
     variables["project_owner"] = owner_handle(variables.get("project_owner", ""))
+    if preset_name in _RETIRED_PRESETS:
+        preset_name = "auto"
 
     return preset_name, variables, manifest, migrated
 
@@ -2044,21 +2046,16 @@ def _render_staging(
     extra = overlay_layers(
         variables.get("agents", "claude"),
         no_plugin=bool(variables.get("no_plugin")),
-        # Derive memory overlays from the recorded stack (#466) so an obsidian
-        # project re-renders its vault overlay and a `none` project does not.
-        memory_stack=variables.get("memory_stack", "obsidian-only"),
+        # Derive the memory layer from the recorded stack (#466), so a `none` project
+        # does not gain one.
+        memory_stack=variables.get("memory_stack", "auto"),
         # Lifecycle overlay (#476): backfill guarantees the gate var (ON for
         # pre-#476 records), so re-render ships the lifecycle layer iff recorded.
         lifecycle=bool(variables.get("lifecycle")),
-        multi_model=bool(variables.get("multi_model")),
-        governance=bool(variables.get("governance")),
-        observability=bool(variables.get("observability")),
     )
     if extra:
         preset = {**preset, "layers": list(preset["layers"]) + extra}
-    # detect_root: generated inventories (AIBOM CCR routes) must inspect the
-    # real project's config, not the pristine template copy in staging —
-    # otherwise --apply replaces detected routes with template defaults.
+    # detect_root: the presence flags must inspect the real project, not staging.
     return scaffold(staging, preset, variables, strict=True, detect_root=detect_root)
 
 
@@ -2289,30 +2286,6 @@ def _memory_section(text: str) -> str:
     return m.group(0) if m else ""
 
 
-# The `rag_endpoint:` line inside the memory block: key, value (up to a
-# comment), optional trailing comment. The template always renders the value
-# EMPTY — setup-rag.sh instructs the user to hand-set it (ADR-026).
-_RAG_ENDPOINT_RE = re.compile(r"(?m)^(\s*rag_endpoint:)([^#\n]*)(#.*)?$")
-
-
-def _carry_rag_endpoint(old_mem: str, new_mem: str) -> str:
-    """Preserve a hand-set ``memory.rag_endpoint`` across the block splice.
-
-    The staged render always has an empty ``rag_endpoint:`` (it is not a
-    template variable), so splicing the block wholesale would silently reset
-    the endpoint the user recorded per setup-rag.sh — breaking the ADR-025
-    descriptor the field exists for (2026-07 review). Carry the old line over
-    when the user set a value and the fresh render left it empty.
-    """
-    old_m = _RAG_ENDPOINT_RE.search(old_mem)
-    new_m = _RAG_ENDPOINT_RE.search(new_mem)
-    if not old_m or not new_m:
-        return new_mem
-    if not old_m.group(2).strip() or new_m.group(2).strip():
-        return new_mem
-    return new_mem[: new_m.start()] + old_m.group(0) + new_mem[new_m.end() :]
-
-
 def _sync_memory_block(text: str, staging: Path) -> str:
     """Refresh the derived `memory:` descriptor from the freshly rendered config.
 
@@ -2332,10 +2305,6 @@ def _sync_memory_block(text: str, staging: Path) -> str:
     if old_mem == new_mem:
         return text
     if old_mem:  # change or remove (new_mem may be '')
-        if new_mem:
-            new_mem = _carry_rag_endpoint(old_mem, new_mem)
-            if old_mem == new_mem:
-                return text
         return text.replace(old_mem, new_mem, 1)
     # add: insert the block immediately before the `mcps:` key
     return re.sub(r"(?m)^mcps:", lambda _m: new_mem + "mcps:", text, count=1)

@@ -37,7 +37,7 @@ def test_nothing_a_scaffold_ships_names_the_old_place() -> None:
 
 def _ship(root: Path) -> list[Path]:
     """Render every decision file the templates ship into *root*, the way a scaffold names them."""
-    variables = make_variables(want_docs="true", obsidian="true", project_owner="@octocat")
+    variables = make_variables(want_docs="true", project_owner="@octocat")
     variables |= _presence_flags(root, variables)
     out = []
     for src in sorted(_TEMPLATES.glob("*/docs/decisions/*")):
@@ -53,7 +53,6 @@ def test_every_shipped_record_passes_the_doc_gate(tmp_path: Path) -> None:
     assert shipped == {
         "0001-record-decisions.md",
         "mcp-choices.md",
-        "memory-stack.md",
         "template.md",
     }
     judge = _TEMPLATES / "base/vendor/naming"

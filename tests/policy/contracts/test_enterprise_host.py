@@ -72,7 +72,7 @@ class TestScriptsAreHostAware:
 class TestHostHelperIsScaffolded:
     def test_gh_host_ships_into_projects(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, load_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, load_preset("auto"), make_variables(), strict=True)
         assert (target / ".agents" / "scripts" / "gh-host.sh").exists()
 
 

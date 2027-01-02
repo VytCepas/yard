@@ -1,16 +1,16 @@
 ---
 kind: decision-record
 owner: @VytCepas
-status: accepted
+status: superseded
 alias: D-19
 date: 2026-06-23
 supersedes: -
-superseded_by: -
+superseded_by: D-35
 ---
 
 # ADR-019: Local observability overlay — file-based usage report, no Docker, no OTEL
 
-- Status: Accepted
+- Status: Superseded by [ADR-035](0035-remove-unused-options.md); was Accepted
 - Date: 2026-06-23
 - Implements: epic #269 (Metrics & evaluation), Track A — subs #404 (flag
   plumbing), #405 (analyzer + report), #406 (guarded hook self-log), #407 (this

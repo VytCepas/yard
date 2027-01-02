@@ -162,8 +162,7 @@ def _wizard(
     # prompts bind positionally.
     monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: set(opened))
     monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-    monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
-    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "obsidian-only")
+    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "auto")
     monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "github")
     monkeypatch.setattr(_wiz, "_choose_review_cycles_interactive", lambda *a, **k: 2)
     monkeypatch.setattr(_wiz, "_choose_agents_interactive", lambda: ["claude"])
@@ -322,7 +321,7 @@ def test_upgrade_proposes_the_pin_to_a_legacy_python_scaffold(tmp_path: Path):
     assert not (target / ".python-version").exists()
     variables = fallback_variables(python_floor="3.12")
     variables.pop("python_version_pin")
-    write_scaffold_record(target, "obsidian-only", variables, created)
+    write_scaffold_record(target, "auto", variables, created)
     # The new file rides the addition-consent flow (#249): proposed, not imposed.
     assert upgrade_main(["upgrade", str(target), "--apply"]) == 2
     rc = upgrade_main(["upgrade", str(target), "--apply", "--accept-new", "all"])
@@ -340,7 +339,7 @@ def test_upgrade_never_contends_for_an_unmanaged_pin(tmp_path: Path):
     created = scaffold(target, fallback_preset(), fallback_variables())
     variables = fallback_variables()
     variables.pop("python_version_pin")
-    write_scaffold_record(target, "obsidian-only", variables, created)
+    write_scaffold_record(target, "auto", variables, created)
     # The project pins its own interpreter after the fact (uv/pyenv).
     (target / ".python-version").write_text("3.12\n")
     rc = upgrade_main(["upgrade", str(target), "--apply"])

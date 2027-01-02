@@ -2,7 +2,7 @@
 
 Scaffolds a project, then toggles a concern via ``apply_concern`` and asserts the
 files, wiring, and config record move correctly — and, critically, that ``remove``
-never deletes a user-modified file or memory/vault source data.
+never deletes a user-modified file or memory source data.
 """
 
 from __future__ import annotations
@@ -22,8 +22,6 @@ def _scaffold(
     *,
     memory_stack: str = "none",
     lifecycle: bool = False,
-    governance: bool = False,
-    observability: bool = False,
 ) -> Path:
     base = load_preset("core")
     extra = overlay_layers(
@@ -31,22 +29,18 @@ def _scaffold(
         no_plugin=False,
         memory_stack=memory_stack,
         lifecycle=lifecycle,
-        governance=governance,
-        observability=observability,
     )
     preset = {**base, "layers": [*base["layers"], *extra]}
     variables = make_variables(
         memory_stack=memory_stack,
         lifecycle_tier="github" if lifecycle else "none",
-        governance="true" if governance else "",
-        observability="true" if observability else "",
         plugin_mode="true",
         no_plugin="",
     )
     created = scaffold(target, preset, variables)
     # The CLI appends the scaffold record after scaffold() (__main__.py); mirror
     # that so read_scaffold_record parses the full recorded variables instead of
-    # falling back to semantic-config reconstruction (which loses governance etc.).
+    # falling back to semantic-config reconstruction (which loses the lifecycle tier etc.).
     write_scaffold_record(target, "core", variables, created)
     return target
 
@@ -55,23 +49,27 @@ def _config(target: Path) -> str:
     return (target / ".agents/config.yaml").read_text()
 
 
+# A file only the lifecycle concern ships.
+_LIFECYCLE_FILE = ".agents/scripts/start-issue.sh"
+
+
 class TestAdd:
-    def test_add_governance_lands_files_and_flips_config(self, tmp_path: Path):
+    def test_add_lifecycle_lands_files_and_flips_config(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p")
-        assert not (target / ".agents/governance").exists()
-        rc = apply_concern(target, "governance", enable=True, apply=True)
+        assert not (target / _LIFECYCLE_FILE).exists()
+        rc = apply_concern(target, "lifecycle", enable=True, apply=True)
         assert rc == 0
-        assert (target / ".agents/governance/README.md").is_file()
-        assert '"governance": "true"' in _config(target)
+        assert (target / _LIFECYCLE_FILE).is_file()
+        assert '"lifecycle": "true"' in _config(target)
 
     def test_dry_run_changes_nothing(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p")
-        rc = apply_concern(target, "governance", enable=True, apply=False)
+        rc = apply_concern(target, "lifecycle", enable=True, apply=False)
         assert rc == 0
-        assert not (target / ".agents/governance").exists()
-        assert '"governance": "true"' not in _config(target)
+        assert not (target / _LIFECYCLE_FILE).exists()
+        assert '"lifecycle": "true"' not in _config(target)
 
-    def test_add_memory_walks_the_tier(self, tmp_path: Path):
+    def test_add_memory_lands_the_starter_files(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p", memory_stack="none")
         assert not (target / ".agents/memory").exists()
         apply_concern(target, "memory", enable=True, value="auto", apply=True)
@@ -87,28 +85,30 @@ class TestAdd:
 
 class TestRemove:
     def test_remove_deletes_unmodified_concern_files(self, tmp_path: Path):
-        target = _scaffold(tmp_path / "p", governance=True)
-        assert (target / ".agents/governance/README.md").is_file()
-        apply_concern(target, "governance", enable=False, apply=True)
-        assert not (target / ".agents/governance/README.md").exists()
-        assert '"governance": "true"' not in _config(target)
+        target = _scaffold(tmp_path / "p", lifecycle=True)
+        assert (target / _LIFECYCLE_FILE).is_file()
+        apply_concern(target, "lifecycle", enable=False, apply=True)
+        assert not (target / _LIFECYCLE_FILE).exists()
+        assert '"lifecycle": "true"' not in _config(target)
 
     def test_remove_keeps_user_modified_file(self, tmp_path: Path, capsys):
-        target = _scaffold(tmp_path / "p", governance=True)
-        edited = target / ".agents/governance/README.md"
-        edited.write_text(edited.read_text() + "\nMY EDIT\n")
-        apply_concern(target, "governance", enable=False, apply=True)
+        target = _scaffold(tmp_path / "p", lifecycle=True)
+        edited = target / _LIFECYCLE_FILE
+        edited.write_text(edited.read_text() + "\n# MY EDIT\n")
+        sibling = target / ".agents/scripts/finish-pr.sh"
+        assert sibling.is_file()
+        apply_concern(target, "lifecycle", enable=False, apply=True)
         # The edited file survives and is reported; siblings are deleted.
-        assert edited.is_file()
         assert "MY EDIT" in edited.read_text()
+        assert not sibling.exists()
         assert "KEPT" in capsys.readouterr().out
 
     def test_remove_memory_preserves_source_data(self, tmp_path: Path):
-        target = _scaffold(tmp_path / "p", memory_stack="obsidian-only")
-        note = target / ".agents/vault/knowledge/my-note.md"
+        target = _scaffold(tmp_path / "p", memory_stack="auto")
+        note = target / ".agents/memory/my-note.md"
         note.write_text("# my hard-won knowledge\n")
         apply_concern(target, "memory", enable=False, apply=True)
-        # Tier downgraded in the record, but the user's vault note is untouched.
+        # Declined in the record, but the user's note is untouched.
         assert '"memory_stack": "none"' in _config(target)
         assert note.is_file()
         assert "hard-won" in note.read_text()
@@ -119,23 +119,9 @@ class TestRemove:
         out = capsys.readouterr().out
         assert "another forge" in out
 
-    def test_add_governance_says_the_gate_is_red_until_declared(self, tmp_path: Path, capsys):
-        # Adding the concern turns the governance CI job red; the output must say
-        # which two files turn it green, not leave that to be discovered in CI.
-        target = _scaffold(tmp_path / "p")
-        apply_concern(target, "governance", enable=True, apply=True)
-        out = " ".join(capsys.readouterr().out.split())
-        for needle in ("SYSTEM_CARD.md", "NO_AI_SYSTEM.md", "governance-gate.sh"):
-            assert needle in out, needle
-
-    def test_remove_governance_does_not_print_the_gate_advisory(self, tmp_path: Path, capsys):
-        target = _scaffold(tmp_path / "p", governance=True)
-        apply_concern(target, "governance", enable=False, apply=True)
-        assert "NO_AI_SYSTEM.md" not in capsys.readouterr().out
-
     def test_remove_already_absent_is_noop(self, tmp_path: Path, capsys):
         target = _scaffold(tmp_path / "p")
-        rc = apply_concern(target, "governance", enable=False, apply=True)
+        rc = apply_concern(target, "lifecycle", enable=False, apply=True)
         assert rc == 0
         assert "nothing to do" in capsys.readouterr().out
 
@@ -143,12 +129,11 @@ class TestRemove:
 class TestRoundTripAndErrors:
     def test_add_then_remove_round_trips(self, tmp_path: Path):
         target = _scaffold(tmp_path / "p")
-        apply_concern(target, "observability", enable=True, apply=True)
-        assert (target / ".agents/observability").exists() or '"observability": "true"' in _config(
-            target
-        )
-        apply_concern(target, "observability", enable=False, apply=True)
-        assert '"observability": "true"' not in _config(target)
+        apply_concern(target, "lifecycle", enable=True, apply=True)
+        assert (target / _LIFECYCLE_FILE).is_file()
+        apply_concern(target, "lifecycle", enable=False, apply=True)
+        assert not (target / _LIFECYCLE_FILE).exists()
+        assert '"lifecycle": "true"' not in _config(target)
 
     def test_unknown_concern_errors(self, tmp_path: Path, capsys):
         target = _scaffold(tmp_path / "p")
@@ -158,13 +143,19 @@ class TestRoundTripAndErrors:
 
     def test_bool_concern_rejects_value(self, tmp_path: Path, capsys):
         target = _scaffold(tmp_path / "p")
-        rc = apply_concern(target, "governance", enable=True, value="x", apply=True)
+        rc = apply_concern(target, "lifecycle", enable=True, value="x", apply=True)
         assert rc == 1
         assert "takes no value" in capsys.readouterr().err
 
-    @pytest.mark.parametrize("concern", ["governance", "observability", "renovate", "docs"])
+    @pytest.mark.parametrize("concern", ["governance", "observability", "multi-model"])
+    def test_a_retired_concern_is_refused(self, tmp_path: Path, concern: str, capsys):
+        target = _scaffold(tmp_path / "p")
+        assert apply_concern(target, concern, enable=True, apply=True) == 1
+        assert "unknown concern" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("concern", ["lifecycle", "renovate", "docs"])
     def test_remove_then_add_is_idempotent_record(self, tmp_path: Path, concern: str):
-        # renovate/docs default ON; governance/observability default OFF in core.
+        # renovate/docs default ON; _scaffold leaves lifecycle OFF.
         target = _scaffold(tmp_path / concern)
         apply_concern(target, concern, enable=False, apply=True)
         apply_concern(target, concern, enable=True, apply=True)
@@ -177,9 +168,8 @@ class TestPurgeExport:
     """Slice 2 (#531): explicit source-data deletion/transfer on `remove memory`."""
 
     def _mem_project(self, target: Path, content: str = "hard-won") -> Path:
-        _scaffold(target, memory_stack="obsidian-only")
-        note = target / ".agents/vault/knowledge/note.md"
-        note.parent.mkdir(parents=True, exist_ok=True)
+        _scaffold(target, memory_stack="auto")
+        note = target / ".agents/memory/note.md"
         note.write_text(content)
         return note
 
@@ -194,7 +184,6 @@ class TestPurgeExport:
         target = tmp_path / "p"
         self._mem_project(target)
         apply_concern(target, "memory", enable=False, apply=True, purge=True)
-        assert not (target / ".agents/vault").exists()
         assert not (target / ".agents/memory").exists()
         assert '"memory_stack": "none"' in _config(target)
 
@@ -203,9 +192,8 @@ class TestPurgeExport:
         self._mem_project(target, content="my knowledge")
         dest = tmp_path / "exported"
         apply_concern(target, "memory", enable=False, apply=True, export_dir=dest)
-        assert not (target / ".agents/vault").exists()
         assert not (target / ".agents/memory").exists()
-        moved = dest / ".agents/vault/knowledge/note.md"
+        moved = dest / ".agents/memory/note.md"
         assert moved.is_file()
         assert moved.read_text() == "my knowledge"
 
@@ -231,9 +219,9 @@ class TestPurgeExport:
         assert "apply to `remove`" in capsys.readouterr().err
 
     def test_purge_is_scoped_to_the_toggled_concern(self, tmp_path: Path, capsys):
-        # `remove docs --purge` must not sweep vault/memory notes — they belong
+        # `remove docs --purge` must not sweep memory notes — they belong
         # to the memory concern, not docs. An unscoped orphan sweep deleted the
-        # user's entire vault on any remove+purge. docs owns no preserved source
+        # user's notes on any remove+purge. docs owns no preserved source
         # data at all, so the flags are rejected before anything is touched.
         target = tmp_path / "p"
         note = self._mem_project(target, content="irreplaceable")
@@ -243,36 +231,25 @@ class TestPurgeExport:
         assert note.is_file()
         assert note.read_text() == "irreplaceable"
 
-    def test_purge_memory_leaves_governance_source_data(self, tmp_path: Path):
-        # Purging one source-owning concern must not cross into another's data.
-        target = _scaffold(tmp_path / "p", memory_stack="obsidian-only", governance=True)
-        gov_file = target / ".agents/governance/ai-declarations.md"
-        assert gov_file.is_file()
-        apply_concern(target, "memory", enable=False, apply=True, purge=True)
-        assert not (target / ".agents/vault").exists()
-        assert gov_file.is_file()
-
     def test_purge_cleans_leftovers_after_plain_remove(self, tmp_path: Path):
-        # A preserved governance user file survives a plain remove; a later --purge
-        # must still clean it even though the concern flag is already off (no change).
-        target = _scaffold(tmp_path / "p", governance=True)
-        leftover = target / ".agents/governance/ai-declarations.md"
-        assert leftover.is_file()
-        apply_concern(target, "governance", enable=False, apply=True)
-        assert leftover.is_file()  # plain remove keeps the user file
-        apply_concern(target, "governance", enable=False, apply=True, purge=True)
-        assert not leftover.exists()  # purge cleans it despite the no-op toggle
+        # A preserved note survives a plain remove; a later --purge must still
+        # clean it even though the concern is already off (no change).
+        target = tmp_path / "p"
+        note = self._mem_project(target)
+        apply_concern(target, "memory", enable=False, apply=True)
+        assert note.is_file()  # plain remove keeps the user file
+        apply_concern(target, "memory", enable=False, apply=True, purge=True)
+        assert not note.exists()  # purge cleans it despite the no-op toggle
 
-    def test_purge_cleans_a_no_ai_declaration_too(self, tmp_path: Path):
-        # The declaration is governance source data like a card: a plain remove
-        # keeps it, --purge deletes it (and the gate that read it is gone).
-        target = _scaffold(tmp_path / "p", governance=True)
-        declaration = target / ".agents/governance/NO_AI_SYSTEM.md"
-        declaration.write_text("---\nreason: x\ndeclared_on: 2026-01-01\n---\n")
-        apply_concern(target, "governance", enable=False, apply=True)
-        assert declaration.is_file()
-        apply_concern(target, "governance", enable=False, apply=True, purge=True)
-        assert not declaration.exists()
+    def test_purge_leaves_a_retired_vault_alone(self, tmp_path: Path):
+        # The vault no longer ships, so no concern owns the notes an older project kept there.
+        target = tmp_path / "p"
+        self._mem_project(target)
+        kept = target / ".agents/vault/decisions/mine.md"
+        kept.parent.mkdir(parents=True)
+        kept.write_text("mine")
+        apply_concern(target, "memory", enable=False, apply=True, purge=True)
+        assert kept.read_text() == "mine"
 
 
 class TestReportTruncationMarker:
@@ -296,10 +273,10 @@ class TestCLIDispatch:
         from project_init.__main__ import main
 
         target = _scaffold(tmp_path / "p")
-        rc = main(["add", "governance", "--target", str(target)])
+        rc = main(["add", "lifecycle", "--target", str(target)])
         assert rc == 0
-        assert "governance" in capsys.readouterr().out
-        assert not (target / ".agents/governance").exists()  # dry run: untouched
+        assert "lifecycle" in capsys.readouterr().out
+        assert not (target / _LIFECYCLE_FILE).exists()  # dry run: untouched
 
     def test_cli_add_memory_with_stack_value(self, tmp_path: Path):
         from project_init.__main__ import main
@@ -310,14 +287,14 @@ class TestCLIDispatch:
         assert (target / ".agents/memory/MEMORY.md").is_file()
 
     def test_cli_add_positional_path_rejected_with_target_hint(self, tmp_path: Path, capsys):
-        """2026-07 QA: `add governance ./proj` used to swallow ./proj as the
+        """2026-07 QA: `add lifecycle ./proj` used to swallow ./proj as the
         memory-stack value and then error about the WRONG directory (cwd).
         Only `add memory` takes a value — anything else points at --target."""
         from project_init.__main__ import main
 
         target = _scaffold(tmp_path / "p")
         with pytest.raises(SystemExit) as exc:
-            main(["add", "governance", str(target)])
+            main(["add", "lifecycle", str(target)])
         assert exc.value.code == 2
         err = capsys.readouterr().err
         assert "takes no value" in err
@@ -349,10 +326,10 @@ class TestCLIDispatch:
     def test_cli_remove_dispatches(self, tmp_path: Path):
         from project_init.__main__ import main
 
-        target = _scaffold(tmp_path / "p", governance=True)
-        rc = main(["remove", "governance", "--target", str(target), "--apply"])
+        target = _scaffold(tmp_path / "p", lifecycle=True)
+        rc = main(["remove", "lifecycle", "--target", str(target), "--apply"])
         assert rc == 0
-        assert not (target / ".agents/governance/README.md").exists()
+        assert not (target / _LIFECYCLE_FILE).exists()
 
 
 class TestMemoryVisibleDescriptor:
@@ -361,22 +338,20 @@ class TestMemoryVisibleDescriptor:
     orchestrator reads the visible descriptor."""
 
     def test_add_memory_updates_visible_descriptor(self, tmp_path: Path):
-        target = _scaffold(tmp_path / "p", memory_stack="auto")
-        assert "stack: auto" in _config(target)
-        assert "tier: 0" in _config(target)
+        target = _scaffold(tmp_path / "p")
+        assert "\nmemory:\n" not in _config(target)
 
-        rc = apply_concern(target, "memory", enable=True, value="obsidian-graphify", apply=True)
+        rc = apply_concern(target, "memory", enable=True, value="auto", apply=True)
         assert rc == 0
         cfg = _config(target)
-        assert "stack: obsidian-graphify" in cfg
-        assert "tier: 2" in cfg
-        assert "graph_path:" in cfg
+        assert "stack: auto" in cfg
+        assert "tier: 0" in cfg
         # the hidden record agrees
-        assert '"memory_stack": "obsidian-graphify"' in cfg
+        assert '"memory_stack": "auto"' in cfg
 
     def test_remove_memory_clears_visible_descriptor(self, tmp_path: Path):
-        target = _scaffold(tmp_path / "p", memory_stack="obsidian-graphify")
-        assert "stack: obsidian-graphify" in _config(target)
+        target = _scaffold(tmp_path / "p", memory_stack="auto")
+        assert "stack: auto" in _config(target)
 
         rc = apply_concern(target, "memory", enable=False, value=None, apply=True)
         assert rc == 0

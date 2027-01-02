@@ -24,7 +24,7 @@ class TestREADMEExampleCommand:
 
         # This is the exact command from README.md's "Example command" section:
         # project-init /path/to/my-project --non-interactive \
-        #   --preset obsidian-only --name example --description "example python project" \
+        #   --preset auto --name example --description "example python project" \
         #   --language python
 
         # Use subprocess to invoke the actual CLI (validates argument parsing, flags, etc)
@@ -36,7 +36,7 @@ class TestREADMEExampleCommand:
                 str(target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "example",
                 "--description",
@@ -78,11 +78,11 @@ def test_readme_layout_has_no_phantom_examples_dir():
         assert (repo / "examples").is_dir(), "README references examples/ but it doesn't exist"
 
 
-def test_readme_documents_env_model_flags():
-    """PI-328 (epic #316) / ADR-016: README must document the delivery/deploy/iac
-    and multi-model flags so the user-facing docs don't drift from the wizard."""
+def test_readme_documents_the_delivery_flags():
+    """PI-328 (epic #316): README must document the delivery/deploy flags so the
+    user-facing docs don't drift from the wizard."""
     readme = (Path(__file__).resolve().parents[3] / "README.md").read_text(encoding="utf-8")
-    for flag in ("--delivery", "--deploy", "--iac", "--multi-model"):
+    for flag in ("--delivery", "--deploy"):
         assert flag in readme, f"README.md missing {flag}"
 
 

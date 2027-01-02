@@ -1,12 +1,9 @@
-# Preset: Auto — flat agent-memory files, no Obsidian vault (#497, ADR-024)
-# Tier 0 of the memory ladder: ships .agents/memory/ (flat facts agents read
-# every session) and lint-memory.sh, WITHOUT the human Obsidian vault. Pure
-# files — installs nothing. Pick this when you want durable agent recall but no
-# vault to curate. `obsidian-only` is this PLUS the vault; `obsidian-graphify`
-# adds a code knowledge graph on top.
+# Preset: Auto — flat agent-memory files (#497, ADR-024)
+# Ships .agents/memory/ (flat facts agents read every session) and
+# lint-memory.sh. Pure files: installs nothing. `core` is this without memory.
 
 name = "auto"
-description = "Flat agent-memory files (.agents/memory/) with no Obsidian vault."
+description = "Flat agent-memory files (.agents/memory/)."
 
 # The `auto` memory layer is derived from memory_stack at scaffold/upgrade time
 # via overlay_layers(), not listed here, so --memory can override (#466).

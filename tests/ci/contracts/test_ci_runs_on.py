@@ -118,15 +118,15 @@ class TestCiRunsOnEscapeHatch:
         from project_init.scaffold import load_preset, overlay_layers
         from tests.helpers import make_variables
 
-        preset = load_preset("obsidian-only")
-        extra = overlay_layers([], no_plugin=True, memory_stack="obsidian-only", lifecycle=False)
+        preset = load_preset("auto")
+        extra = overlay_layers([], no_plugin=True, memory_stack="auto", lifecycle=False)
         preset = {**preset, "layers": [*preset["layers"], *extra]}
         target = tmp_path / "p"
         scaffold(
             target,
             preset,
             make_variables(
-                memory_stack="obsidian-only",
+                memory_stack="auto",
                 no_plugin="true",
                 plugin_mode="",
                 lifecycle="",
@@ -300,12 +300,11 @@ _HOSTED_LABEL = re.compile(r"^(ubuntu|windows|macos)-[\w.]+$")
 _SKIP_GUARD = "(vars.CI_RUNS_ON == '' || !github.event.repository.private)"
 
 # One render per workflow family: ci/lifecycle (default), library release,
-# service deploy + registry publish + IaC.
+# service deploy.
 _HOSTED_SCENARIOS = {
     "default": [],
     "library": ["--delivery", "library"],
-    "service-deploy": ["--delivery", "service", "--deploy", "cloud-run", "--iac", "opentofu"],
-    "service-registry": ["--delivery", "service", "--deploy", "registry"],
+    "service-deploy": ["--delivery", "service", "--deploy", "cloud-run"],
 }
 
 

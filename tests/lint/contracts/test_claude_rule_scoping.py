@@ -21,39 +21,15 @@ from pathlib import Path
 import pytest
 
 from project_init.__main__ import main
-from project_init.scaffold import load_preset, overlay_layers, scaffold, templates_dir
-from project_init.variables import rag_gate_variables
-from tests.helpers import make_variables
+from project_init.scaffold import templates_dir
 
-_RAG_STACK = "obsidian-graphify-rag"
-
-#: CLI scaffolds, as a user runs them. Between them they emit every rule template
-#: except the wired RAG rule, which needs an endpoint (see `_wired_rag`).
+#: CLI scaffolds, as a user runs them. Between them they emit every rule template.
 _CLI_SCAFFOLDS = {
-    "python-rag": ["--language", "python", "--memory", _RAG_STACK],
+    "python": ["--language", "python"],
     "node": ["--language", "node"],
     "go": ["--language", "go"],
     "rust": ["--language", "rust"],
 }
-
-
-def _wired_rag(target: Path) -> None:
-    """A tier-3 scaffold whose RAG endpoint is set, so the full `rag.md` renders."""
-    (target / ".agents").mkdir(parents=True)
-    (target / ".agents" / "config.yaml").write_text('memory:\n  rag_endpoint: "ccc mcp"\n')
-    preset = load_preset("obsidian-only")
-    extra = overlay_layers("claude", no_plugin=False, memory_stack=_RAG_STACK)
-    scaffold(
-        target,
-        {**preset, "layers": [*preset["layers"], *extra]},
-        make_variables(
-            memory_stack=_RAG_STACK,
-            obsidian="true",
-            graphify="true",
-            rag="true",
-            **rag_gate_variables(_RAG_STACK, target),
-        ),
-    )
 
 
 @pytest.fixture(scope="module")
@@ -67,8 +43,6 @@ def targets(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
             + ["--name", label, "--description", "rule scoping fixture", *args]
         )
         assert rc == 0, f"{label} scaffold failed"
-    out["rag-wired"] = root / "rag-wired"
-    _wired_rag(out["rag-wired"])
     return out
 
 

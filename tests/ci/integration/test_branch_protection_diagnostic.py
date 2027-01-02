@@ -59,7 +59,7 @@ def _require_jq() -> None:
 
 def _script(tmp_path: Path) -> Path:
     target = tmp_path / "proj"
-    scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
+    scaffold(target, memory_preset("auto"), make_variables(), strict=True)
     return target / ".agents" / "scripts" / "check-branch-protection.sh"
 
 

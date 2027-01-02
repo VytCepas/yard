@@ -68,8 +68,8 @@ def _service_deploy_lifecycle(target: Path) -> Path:
     overlay adds the DAG guard/workflow scripts. Together they cover the scripts
     the narrower per-feature tests each miss.
     """
-    preset = load_preset("obsidian-only")
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    preset = load_preset("auto")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     extra = overlay_layers([], no_plugin=False, memory_stack=stack, lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     scaffold(
@@ -84,8 +84,6 @@ def _service_deploy_lifecycle(target: Path) -> Path:
             delivery="service",
             delivery_service="true",
             deploy_target="cloud-run",
-            deploy_enabled="true",
-            deploy_container="true",
             deploy_cloud_run="true",
         ),
     )

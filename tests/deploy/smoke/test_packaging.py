@@ -91,7 +91,7 @@ class TestInstalledWheel:
                 str(scaffold_target),
                 "--non-interactive",
                 "--preset",
-                "obsidian-only",
+                "auto",
                 "--name",
                 "wheel-smoke",
                 "--description",

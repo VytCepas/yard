@@ -10,8 +10,8 @@ Four instances shipped before this guard existed:
 Path         Where                           Symptom                Fixed by
 ===========  ==============================  =====================  ==========
 ~/.claude    a benchmark, since removed      creds not found        PI-802
-~/.claude-…  templates/multi-model           config silently unread PI-869
-~/.claude/p… templates/observability         no transcript found    PI-872
+~/.claude-…  multi-model, since removed      config silently unread PI-869
+~/.claude/p… usage report, since removed     no transcript found    PI-872
 ~/.claude/c… install.sh                      dead /project-init     PI-877
 ===========  ==============================  =====================  ==========
 

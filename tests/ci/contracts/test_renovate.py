@@ -140,13 +140,13 @@ class TestScaffoldedRenovateConfig:
     def test_rendered_valid_for_every_language(self, tmp_path: Path, language: str):
         target = tmp_path / language
         flags = {lang: "true" if lang == language else "" for lang in ("python", "node", "go")}
-        scaffold(target, load_preset("obsidian-only"), make_variables(language=language, **flags))
+        scaffold(target, load_preset("auto"), make_variables(language=language, **flags))
         config = json.loads((target / "renovate.json").read_text())
         _assert_renovate_contract(config)
 
     def test_onboarding_documents_org_preset(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, load_preset("obsidian-only"), make_variables())
+        scaffold(target, load_preset("auto"), make_variables())
         guide = (target / ".agents" / "docs" / "guides" / "developer-onboarding.md").read_text()
         assert "renovate-config" in guide
         assert "github>your-org" in guide

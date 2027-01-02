@@ -27,7 +27,7 @@ _AGED = {
 @pytest.fixture(scope="module")
 def pristine(tmp_path_factory: pytest.TempPathFactory) -> Path:
     target = tmp_path_factory.mktemp("callers") / "proj"
-    args = ["--preset", "obsidian-only", "--non-interactive", "--name", "callers"]
+    args = ["--preset", "auto", "--non-interactive", "--name", "callers"]
     assert main([str(target), *args, "--description", "d", "--language", "python"]) == 0
     return target
 

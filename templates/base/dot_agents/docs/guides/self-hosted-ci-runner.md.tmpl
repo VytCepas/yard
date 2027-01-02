@@ -136,7 +136,7 @@ sets `PYTEST_XDIST_AUTO_NUM_WORKERS` or passes `-n N`.
 - Never process public-fork PRs on a self-hosted runner.
 - Secret/PAT-bearing workflows{{#if lifecycle}} (`board-automation`,
   `issue-validation`, `project-init-upgrade`){{/if lifecycle}} — including any
-  release/deploy/registry-publish workflows you enable — are **deliberately
+  release/deploy workflows you enable — are **deliberately
   pinned** to GitHub-hosted ephemeral runners so tokens never materialize on
   your machine. They cost seconds and fit the free tier once `ci.yml` moves
   off. Do not point them at `CI_RUNS_ON`.

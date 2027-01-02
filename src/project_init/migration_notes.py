@@ -54,7 +54,11 @@ MIGRATION_NOTES: dict[str, dict[str, str | None]] = {
             "detects its language (package.json/tsconfig.json, pyproject.toml/"
             "setup.py/setup.cfg, go.mod, Cargo.toml) instead of recording `none`, "
             "and refuses a `--language` that would leave a present language "
-            "unchecked."
+            "unchecked. Options no project used are gone (ADR-035): the Obsidian "
+            "vault, Graphify and RAG, the Cursor, Antigravity, Amp and Junie "
+            "surfaces, OpenTofu, every deploy target but Cloud Run, AI governance, "
+            "observability, model routing, and the skills diagram, session-summary, "
+            "status and report-upstream-issue. Their flags fail with a message."
         ),
         "action_required": (
             "Every repo, to reach the strict posture: run `project-init upgrade "

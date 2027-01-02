@@ -294,6 +294,10 @@ Exception (harbor#1972): the two blank note pages `user-role.md` and `feedback-c
 way to one table, `user-rules.md`; the notes' index, the memory guide and, in the no-plugin combos,
 the save-memory skill name it. Those keys were dropped, added or re-pinned, in all four fixtures, by
 a re-pin that refused to write if any other key had drifted.
+
+Exception (PI-1230, ADR-035): the baseline is the `auto` scaffold now. The vault files, the
+skills and the hook that were removed left it, and only files that change edited were re-pinned,
+after verifying every other file still matched.
 """
 
 from __future__ import annotations
@@ -311,10 +315,8 @@ from tests.helpers import make_variables, naming_gate_paths
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "lifecycle-baseline"
 
 COMBOS = [
-    ("obsidian-only", False),
-    ("obsidian-only", True),
-    ("obsidian-graphify", False),
-    ("obsidian-graphify", True),
+    ("auto", False),
+    ("auto", True),
 ]
 
 
@@ -404,12 +406,6 @@ _ADDED_SINCE_BASELINE = {
     ".agents/agents/README.md",
     # PI-845: the command guard gained the upstream issue-create exception.
     ".agents/hooks/dag_workflow.py",
-    # PI-846/PI-850: graphify installer tightening — new guard hook +
-    # post-install fixer; the rule + setup script gained content.
-    ".agents/hooks/admission-graphify.sh",
-    ".agents/hooks/graphify_post_install.py",
-    ".agents/rules/graphify.md",
-    ".agents/scripts/setup-graphify.sh",
     # PI-819: diagnoses a REQUIRED status check that no job reports — the state
     # that leaves every PR permanently BLOCKED with all checks green.
     ".agents/scripts/check-branch-protection.sh",
@@ -453,14 +449,11 @@ _ADDED_SINCE_BASELINE = {
     ".agents/skills/verify-test-strength/SKILL.md",
     # PI-671: local-ci skill (Actions billing-lockout escape hatch)
     ".agents/skills/local-ci/SKILL.md",
-    # #605: Guards log the governance signal (decision + command)
-    ".agents/hooks/usage-log.sh",
     # #1163: Stop / TaskCompleted gate (no-plugin copy)
     ".agents/hooks/stop-gate.sh",
     ".agents/hooks/prod_guard.py",
     # #606: the pre-edit issue guard — a new lifecycle hook, not lifecycle-move drift.
     ".agents/hooks/admission_issue_edit.py",
-    ".agents/skills/report-upstream-issue/SKILL.md",
     ".agents/skills/index.md",
     # ... and its discoverability rows in the surface-independent skill tables.
     ".agents/project-init.md",
@@ -566,7 +559,7 @@ def _manifest(target: Path) -> dict[str, str]:
 @pytest.mark.parametrize("preset_name,no_plugin", COMBOS)
 def test_lifecycle_move_byte_identical(preset_name: str, no_plugin: bool, tmp_path: Path):
     preset = load_preset(preset_name)
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     extra = overlay_layers([], no_plugin=no_plugin, memory_stack=stack, lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     variables = make_variables(

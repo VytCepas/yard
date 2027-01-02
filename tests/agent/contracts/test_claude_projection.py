@@ -149,7 +149,7 @@ def test_rebuild_keeps_a_file_the_projection_never_wrote(tmp_path: Path):
     """#951: a blanket rmtree ate repo-authored files living beside the projection.
 
     Measured on a real fleet three times: `.claude/inject.d/*.md` rules and a
-    project-scoped skill installed by a tool (`graphify install --project`) were
+    project-scoped skill installed by a tool (`<tool> install --project`) were
     deleted on every re-render. Neither appears in any manifest, so nothing
     flagged the loss.
     """
@@ -159,7 +159,7 @@ def test_rebuild_keeps_a_file_the_projection_never_wrote(tmp_path: Path):
     hand_written = tmp_path / ".claude" / "local-rules" / "10-local-rule.md"
     hand_written.parent.mkdir(parents=True, exist_ok=True)
     hand_written.write_text("a rule this repo wrote, not the scaffold\n")
-    own_skill = tmp_path / ".claude" / "skills" / "graphify" / "SKILL.md"
+    own_skill = tmp_path / ".claude" / "skills" / "other-tool" / "SKILL.md"
     own_skill.parent.mkdir(parents=True, exist_ok=True)
     own_skill.write_text("installed by a tool, no .agents/ counterpart\n")
 

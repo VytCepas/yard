@@ -23,7 +23,7 @@ def _service(target: Path, language: str = "python", **extra: str) -> Path:
     flags[language] = "true"
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(
             language=language,
             delivery="service",
@@ -101,14 +101,3 @@ class TestDevcontainerPath:
 
     def test_go_omits_bun(self, tmp_path: Path):
         assert ".bun/bin" not in self._path(_service(tmp_path / "g", "go"))
-
-
-class TestBackendCloudNeutral:
-    def test_shows_both_s3_and_gcs(self, tmp_path: Path):
-        backend = (
-            _service(tmp_path / "g", "go", iac="opentofu", iac_enabled="true")
-            / "infrastructure"
-            / "backend.tf"
-        ).read_text()
-        assert 'backend "s3"' in backend
-        assert 'backend "gcs"' in backend

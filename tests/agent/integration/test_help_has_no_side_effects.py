@@ -2,8 +2,7 @@
 
 An agent or a person sweeping a tree for usage information runs `<script>
 --help` on everything in it. Before #992, that sweep wrote `code-map.md`,
-installed git hooks, ran `uv sync`, installed cocoindex-code and graphify, ran
-the multi-model installer (#1005), appended usage-log lines, and called `gh`
+installed git hooks, ran `uv sync`, installed third-party tools, and called `gh`
 with `--help` as a PR number until it timed out.
 
 The load-bearing assertion is that the tree and HOME are byte-identical
@@ -31,8 +30,7 @@ from project_init.__main__ import main
 # stub that logs and fails, so even a regression cannot do real work.
 _STUBBED = (
     "gh", "curl", "wget", "npm", "npx", "bun", "bunx", "pip", "pip3", "uv", "uvx",
-    "pipx", "brew", "docker", "ollama", "ccr", "claude", "node", "graphify", "ccc",
-    "cocoindex-code", "open", "osascript",
+    "pipx", "brew", "docker", "ollama", "claude", "node", "open", "osascript",
 )  # fmt: skip
 _REAL = (
     "bash", "sh", "git", "jq", "cat", "cp", "mv", "rm", "mkdir", "mktemp", "chmod",
@@ -45,7 +43,7 @@ _REAL = (
 # Sourced by other scripts, never run: they have no usage to print, and a
 # `--help` branch in a sourced file would read the CALLER's arguments. They
 # still must not act when run directly.
-_SOURCED = {"usage-log.sh", "gh-host.sh"}
+_SOURCED = {"gh-host.sh"}
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -76,20 +74,15 @@ def scaffolded(tmp_path_factory: pytest.TempPathFactory) -> Path:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-graphify",
+            "auto",
             "--name",
             "probe",
             "--description",
             "probe",
             "--language",
             "python",
-            "--memory",
-            "obsidian-graphify-rag",
             "--lifecycle",
             "github",
-            "--multi-model",
-            "--governance",
-            "--observability",
             "--no-plugin",
             # Conditional entry points: deploy scripts need a container deploy,
             # the guard adapter needs a non-Claude agent surface.
@@ -98,7 +91,7 @@ def scaffolded(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "--deploy",
             "cloud-run",
             "--agents",
-            "claude,codex,antigravity,amp,junie",
+            "claude,codex",
         ]
     )
     assert rc == 0

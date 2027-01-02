@@ -7,9 +7,9 @@ apply. ``remove`` additionally **deletes** the files that the concern uniquely
 owned — but only those byte-identical to the recorded manifest hash, so a user's
 edits are never destroyed (they are kept and reported instead).
 
-``.agents/memory/`` and ``.agents/vault/`` are in ``scaffold._PRESERVE_DIRS``, so
-``compute_drift`` never lists them as removed: ``remove memory`` downgrades the
-tier and unwires it, but the user's accumulated notes stay on disk. Explicit
+``.agents/memory/`` is in ``scaffold._PRESERVE_DIRS``, so ``compute_drift`` never
+lists it as removed: ``remove memory`` unwires it, but the user's accumulated notes
+stay on disk. Explicit
 source-data deletion/transfer (``--purge`` / ``--export``) is a later slice.
 """
 
@@ -23,7 +23,6 @@ from pathlib import Path
 
 from project_init import __version__
 from project_init.scaffold import (
-    _GOVERNANCE_USER_FILES,
     memory_tier,
     payload_digest,
     read_preserve_globs,
@@ -40,14 +39,8 @@ from project_init.upgrade import (
     read_scaffold_record,
 )
 
-# Memory is a tier value, not a boolean — add/remove walks the ladder.
-MEMORY_STACKS = (
-    "none",
-    "auto",
-    "obsidian-only",
-    "obsidian-graphify",
-    "obsidian-graphify-rag",
-)
+# Memory takes a value, not a boolean.
+MEMORY_STACKS = ("none", "auto")
 
 
 class ConcernError(Exception):
@@ -55,19 +48,12 @@ class ConcernError(Exception):
 
 
 def _set_memory(v: dict[str, str], stack: str) -> None:
-    # Accept the friendly `obsidian` alias the main CLI's --memory takes (#466)
-    # so `project-init add memory obsidian` matches the documented flag surface.
-    if stack == "obsidian":
-        stack = "obsidian-only"
     if stack not in MEMORY_STACKS:
         raise ConcernError(
             f"unknown memory stack {stack!r}; choose one of {', '.join(MEMORY_STACKS)}"
         )
     v["memory_stack"] = stack
     v["memory"] = "" if stack == "none" else "true"
-    v["obsidian"] = "true" if "obsidian" in stack else ""
-    v["graphify"] = "true" if "graphify" in stack else ""
-    v["rag"] = "true" if "rag" in stack else ""
     v["memory_tier"] = memory_tier(stack)
 
 
@@ -88,9 +74,6 @@ def _flag_setter(name: str) -> Callable[..., None]:
 # template variable(s) that gate its overlay layer + its {{#if}} blocks.
 _BOOL_CONCERNS: dict[str, Callable[..., None]] = {
     "lifecycle": _set_lifecycle,
-    "governance": _flag_setter("governance"),
-    "observability": _flag_setter("observability"),
-    "multi-model": _flag_setter("multi_model"),
     "docs": _flag_setter("want_docs"),
     "renovate": _flag_setter("renovate"),
 }
@@ -110,7 +93,7 @@ def _mutate(variables: dict[str, str], concern: str, *, enable: bool, value: str
         stack = value if enable else "none"
         if stack is None:
             raise ConcernError(
-                "`add memory` needs a stack, e.g. `add memory obsidian-only` "
+                "`add memory` needs a stack, e.g. `add memory auto` "
                 f"(one of {', '.join(s for s in MEMORY_STACKS if s != 'none')})"
             )
         _set_memory(variables, stack)
@@ -123,17 +106,7 @@ def _mutate(variables: dict[str, str], concern: str, *, enable: bool, value: str
 
 
 def _advisory(concern: str, *, enable: bool) -> str | None:
-    """A note printed after certain toggles (lifecycle blast radius, the governance gate)."""
-    if concern == "governance" and enable:
-        return (
-            "The governance gate never passes on silence: its CI job stays red until the "
-            "repo has a real .agents/governance/SYSTEM_CARD.md (it ships an AI system: copy "
-            ".agents/governance/examples/system-card-template.md) or a filled "
-            ".agents/governance/NO_AI_SYSTEM.md (it ships none: copy "
-            ".agents/governance/examples/no-ai-system-template.md, set reason and "
-            "declared_on). Already have one? Nothing to do. Check with "
-            "`bash .agents/scripts/governance-gate.sh`."
-        )
+    """A note printed after certain toggles (lifecycle blast radius)."""
     if concern == "lifecycle" and not enable:
         return (
             "Removed project-init's GitHub-lifecycle wiring (hooks, scripts, "
@@ -152,10 +125,10 @@ def _delete_orphans(
     Returns ``(deleted, kept)``. A removed file whose current bytes differ from
     the recorded hash was edited by the user — it is kept and reported, never
     deleted. ``removed`` is drawn from the recorded manifest, which never holds
-    the user's own source data (their memory/vault notes are preserved and were
+    the user's own source data (their memory notes are preserved and were
     never recorded), so a concern's accumulated notes are safe here. Template-
     owned files a concern uniquely ships *are* deleted — including a template
-    README inside a now-removed memory/vault dir (READMEs are managed, not
+    README inside a now-removed memory dir (READMEs are managed, not
     preserved; #592 review) — but only when byte-identical to the record.
     """
     deleted: list[Path] = []
@@ -177,7 +150,7 @@ def _delete_orphans(
 def _seed_preserved(
     target: Path, staging: Path, rendered: list[Path], *, write: bool
 ) -> list[Path]:
-    """Preserved-dir files (memory/vault scaffold) that don't exist yet.
+    """Preserved-dir files (memory scaffold) that don't exist yet.
 
     ``compute_drift``/``apply_drift`` skip preserved dirs entirely — which keeps a
     user's notes safe on ``remove`` but also means ``add memory`` would never lay
@@ -207,8 +180,7 @@ def _seed_preserved(
 # exact paths that --purge/--export on `remove <concern>` may touch. Concerns
 # absent here own no preserved source data, so purging them is meaningless.
 _CONCERN_SOURCE_SCOPE: dict[str, tuple[str, ...]] = {
-    "memory": (".agents/memory/", ".agents/vault/"),
-    "governance": tuple(sorted(_GOVERNANCE_USER_FILES)),
+    "memory": (".agents/memory/",),
 }
 
 
@@ -220,8 +192,7 @@ def _in_source_scope(rel: Path, scope: tuple[str, ...]) -> bool:
 def _orphaned_preserved(target: Path, rendered: list[Path], concern: str) -> list[Path]:
     """Preserved source files of *concern* on disk but not in the new render.
 
-    Preserved files (``.agents/memory/``, ``.agents/vault/``, governance user
-    files) are normally kept on every re-render. After a toggle that drops their
+    Preserved files (``.agents/memory/``) are normally kept on every re-render. After a toggle that drops their
     concern, the new staging render no longer produces them — so a preserved file
     whose path is absent from *rendered* is orphaned source data, the target of
     ``--purge`` / ``--export``.
@@ -229,7 +200,7 @@ def _orphaned_preserved(target: Path, rendered: list[Path], concern: str) -> lis
     Scoped to the toggled concern's own source data (``_CONCERN_SOURCE_SCOPE``):
     every user note under ``.agents/`` is preserved and absent from a fresh
     render, so an unscoped sweep would let ``remove docs --purge`` delete the
-    user's entire vault — data the concern being removed never owned.
+    user's whole memory — data the concern being removed never owned.
     """
     scope = _CONCERN_SOURCE_SCOPE.get(concern, ())
     if not scope:
@@ -348,8 +319,7 @@ def apply_concern(  # noqa: PLR0913 — flags map 1:1 to the add/remove CLI opti
 
     *purge* / *export_dir* (remove only, mutually exclusive) act on **orphaned
     preserved source data owned by the toggled concern** — the user's
-    ``.agents/memory/`` / ``.agents/vault/`` notes for ``memory``, the
-    governance user files for ``governance`` — that ``remove`` keeps by
+    ``.agents/memory/`` notes for ``memory`` — that ``remove`` keeps by
     default: *purge* deletes them, *export_dir* moves them out first. Without
     either, source data is left in place. Concerns that own no source data
     reject the flags outright.
@@ -380,7 +350,7 @@ def apply_concern(  # noqa: PLR0913 — flags map 1:1 to the add/remove CLI opti
         "project_init_digest": payload_digest(),
     }
     # A no-op toggle still proceeds when --purge/--export is set: the concern may
-    # already be off yet leave preserved source data (notes, governance user files)
+    # already be off yet leave preserved source data (notes)
     # the user now wants deleted/moved.
     if no_change and not (purge or export_dir is not None):
         print(f"{concern} is already {'present' if enable else 'absent'} — nothing to do.")

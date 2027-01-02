@@ -19,7 +19,7 @@ _GUIDE = Path(".agents") / "docs" / "guides" / "enforcement.md"
 
 
 def _scaffold_multi_agent(target: Path) -> Path:
-    preset = load_preset("obsidian-only")
+    preset = load_preset("auto")
     preset = {**preset, "layers": [*preset["layers"], "codex"]}
     scaffold(
         target,

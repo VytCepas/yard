@@ -14,7 +14,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run `project-init /tmp/test --preset obsidian-only ...`
+        1. Run `project-init /tmp/test --preset auto ...`
         2. See error
     validations:
       required: true

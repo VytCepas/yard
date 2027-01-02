@@ -28,7 +28,6 @@ _OWN_RUNNER = (
 _SKIP_GUARD = "(vars.CI_RUNS_ON == '' || !github.event.repository.private)"
 _PUBLISHING = {
     ("deploy.yml", "build-push"),
-    ("registry-publish.yml", "publish"),
     ("release.yml", "release"),
     ("release.yml", "publish"),
 }
@@ -36,22 +35,13 @@ _LANGUAGES = ("python", "node", "go", "rust")
 _ZIZMOR_FLAGS = "--offline --strict-collection"
 
 
-def _service(target: str) -> dict[str, str]:
-    flags = {
-        "delivery": "service",
-        "delivery_service": "true",
-        "not_delivery_service": "",
-        "deploy_target": target,
-        "deploy_enabled": "true",
-        "deploy_registry": "true" if target == "registry" else "",
-        "deploy_container": "" if target == "registry" else "true",
-        "deploy_cloud_run": "true" if target == "cloud-run" else "",
-        "deploy_fly": "true" if target == "fly" else "",
-        "deploy_k8s": "true" if target == "k8s" else "",
-    }
-    if target == "cloud-run":
-        flags |= {"iac": "opentofu", "iac_enabled": "true", "cloud_oidc": "true"}
-    return flags
+_CLOUD_RUN = {
+    "delivery": "service",
+    "delivery_service": "true",
+    "not_delivery_service": "",
+    "deploy_target": "cloud-run",
+    "deploy_cloud_run": "true",
+}
 
 
 def _variants() -> dict[str, dict[str, str]]:
@@ -59,11 +49,7 @@ def _variants() -> dict[str, dict[str, str]]:
     for lang in _LANGUAGES:
         flags = {name: "true" if name == lang else "" for name in _LANGUAGES} | {"language": lang}
         out[f"{lang}-library"] = flags | {"delivery": "library", "delivery_library": "true"}
-        for target in ("cloud-run", "fly", "k8s", "registry"):
-            out[f"{lang}-{target}"] = flags | _service(target)
-    out["governance"] = {"governance": "true"}
-    # IaC without a GCP target: the login stays the project's own.
-    out["iac-only"] = {"iac": "opentofu", "iac_enabled": "true", "cloud_oidc": "true"}
+        out[f"{lang}-cloud-run"] = flags | _CLOUD_RUN
     out["no-language"] = {"python": "", "language": "none"}
     out["own-commands"] = {
         "python": "",
@@ -192,7 +178,7 @@ def test_the_baseline_gate_needs_no_fetch_in_ci():
             base = env.get("BASELINE_BASE")
             where = f"{variant} {step['name']}"
             assert base == "origin/${{ github.base_ref || 'main' }}", f"{where}: {base}"
-        if variant not in ("governance", "no-language", "iac-only"):
+        if variant != "no-language":
             assert len(checks) >= 2, f"{variant}: {checks}"
 
 
@@ -362,27 +348,6 @@ def test_cloud_run_deploy_logs_in_without_a_key(job_id: str):
     assert "GCP_SERVICE_ACCOUNT" in unset.stdout
 
 
-def test_infra_plans_and_applies_as_different_identities():
-    text = _rendered("python-cloud-run")["infrastructure.yml"]
-    jobs = yaml.safe_load(text)["jobs"]
-    plan, apply = _gcp_login(jobs["plan"]), _gcp_login(jobs["apply"])
-    assert plan["env"]["SERVICE_ACCOUNT"] == "${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}"
-    assert apply["env"]["SERVICE_ACCOUNT"] == "${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}"
-    assert "GCP_APPLY_SERVICE_ACCOUNT" not in yaml.safe_dump(jobs["plan"])
-    # A fork's pull request never reaches the login.
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in plan["if"]
-    assert jobs["apply"]["environment"] == "infra-apply"
-    # A read-only identity cannot write the state lock.
-    assert "tofu plan -input=false -lock=false" in text
-    # An unconfigured repo still plans against its local backend, but never applies.
-    assert "vars.GCP_PLAN_SERVICE_ACCOUNT != ''" in plan["if"]
-    assert _run_login(apply, {"PROVIDER": "", "SERVICE_ACCOUNT": ""}).returncode == 1
-
-
-def test_infra_without_gcp_ships_no_gcp_login():
-    assert "workload-identity-pools" not in _rendered("iac-only")["infrastructure.yml"]
-
-
 def test_the_guide_covers_secret_manager_with_fixed_versions():
     guide = _render(
         (_ROOT / "templates/base/dot_agents/docs/guides/cloud-integration.md.tmpl").read_text(
@@ -404,12 +369,11 @@ def _jobs(variant: str, name: str) -> dict:
     return yaml.safe_load(_rendered(variant)[name])["jobs"]
 
 
-def test_apply_and_staging_run_only_from_the_base_branch():
-    assert _ON_BASE in _jobs("python-cloud-run", "infrastructure.yml")["apply"]["if"]
+def test_staging_runs_only_from_the_base_branch():
     assert _ON_BASE in _jobs("python-cloud-run", "deploy.yml")["deploy-staging"]["if"]
 
 
-def _protection_calls(tmp_path: Path, profile: str, *, infra_exists: bool) -> list[str]:
+def _protection_calls(tmp_path: Path, profile: str) -> list[str]:
     """Run the rendered setup script against a fake ``gh`` that records each API call."""
     variables = make_variables(**_variants()["python-cloud-run"])
     scripts = tmp_path / "scripts"
@@ -428,7 +392,6 @@ def _protection_calls(tmp_path: Path, profile: str, *, infra_exists: bool) -> li
         'case "$1" in\n'
         "repo) echo o/n ;;\n"
         'api) echo "$*" >>"$CALLS"\n'
-        f'  [ "$*" = "api repos/o/n/environments/infra-apply" ] && exit {0 if infra_exists else 1}\n'
         "  exit 0 ;;\n"
         "esac\n",
         encoding="utf-8",
@@ -448,46 +411,17 @@ def _protection_calls(tmp_path: Path, profile: str, *, infra_exists: bool) -> li
     return calls.read_text(encoding="utf-8").splitlines()
 
 
-@pytest.mark.parametrize("environment", ["staging", "infra-apply"])
-def test_setup_script_limits_the_environment_to_the_base_branch(tmp_path: Path, environment: str):
-    calls = _protection_calls(tmp_path, "individual", infra_exists=False)
-    api = f"api repos/o/n/environments/{environment}"
+def test_setup_script_limits_staging_to_the_base_branch(tmp_path: Path):
+    calls = _protection_calls(tmp_path, "individual")
+    api = "api repos/o/n/environments/staging"
     assert any(c.startswith(f"{api} -X PUT --input ") for c in calls), calls
     assert f"{api}/deployment-branch-policies -X POST -f name=main" in calls, calls
 
 
-def test_setup_script_does_not_wipe_reviewers_it_was_not_given(tmp_path: Path):
-    calls = _protection_calls(tmp_path, "org", infra_exists=True)
-    assert not [c for c in calls if "environments/infra-apply -X PUT" in c], calls
-
-
-def test_the_plan_job_gets_a_token_only_with_a_login():
-    assert _jobs("python-cloud-run", "infrastructure.yml")["plan"]["permissions"] == {
-        "contents": "read",
-        "id-token": "write",
-    }
-    assert _jobs("iac-only", "infrastructure.yml")["plan"]["permissions"] == {"contents": "read"}
-    assert "`id-token: write`" in _rendered("iac-only")["infrastructure.yml"]
-
-
-def test_a_plan_that_read_no_cloud_state_says_so():
-    steps = _steps(_jobs("python-cloud-run", "infrastructure.yml")["plan"])
-    warnings = [s for s in steps if "::warning::" in s.get("run", "")]
-    assert warnings, "no warning step"
-    assert "vars.GCP_PLAN_SERVICE_ACCOUNT == ''" in warnings[0]["if"]
-    assert "did not read cloud state" in warnings[0]["run"]
-
-
 def _guide() -> str:
     path = _ROOT / "templates/base/dot_agents/docs/guides/cloud-integration.md.tmpl"
-    text = _render(path.read_text(encoding="utf-8"), make_variables(cloud_oidc="true"))
+    text = _render(path.read_text(encoding="utf-8"), make_variables(**_CLOUD_RUN))
     return " ".join(text.split())
-
-
-def test_the_guide_says_who_can_use_the_plan_account():
-    guide = _guide()
-    assert "Anyone who can open a pull request from a branch of this repository" in guide
-    assert "including state and any secrets in it" in guide
 
 
 @pytest.mark.parametrize("job_id", ["deploy-staging", "deploy-production"])

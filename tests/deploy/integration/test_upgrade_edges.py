@@ -26,7 +26,7 @@ def _scaffold(target: Path) -> None:
         [
             str(target),
             "--preset",
-            "obsidian-only",
+            "auto",
             "--non-interactive",
             "--name",
             "edge",
@@ -135,7 +135,7 @@ class TestLegacyClaudeRecordLocation:
     def test_record_is_found_at_the_legacy_path(self, tmp_path: Path):
         target = self._legacy_scaffold(tmp_path)
         preset, variables, _manifest, _migrated = read_scaffold_record(target)
-        assert preset == "obsidian-only"
+        assert preset == "auto"
         assert variables["project_name"] == "edge"
 
     def test_upgrade_runs_instead_of_claiming_the_project_was_never_scaffolded(
@@ -156,7 +156,7 @@ class TestLegacyClaudeRecordLocation:
 
         assert (target / _CONFIG).is_file(), "upgrade --apply must migrate the record to .agents/"
         preset, _variables, _manifest, _migrated = read_scaffold_record(target)
-        assert preset == "obsidian-only", "the migrated record must survive the move intact"
+        assert preset == "auto", "the migrated record must survive the move intact"
 
     def test_merge_base_sidecar_is_found_and_migrated(self, tmp_path: Path):
         """The sidecar must migrate too, or every 3-way merge silently loses its base.

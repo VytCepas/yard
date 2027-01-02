@@ -137,12 +137,12 @@ plugin-source drift isn't reported as a wheel-install failure.
 All non-interactive, `--non-interactive --strict --name <n> --description <d>`. `--matrix=`
 selects a subset by number.
 
-1. `--preset obsidian-only --language python` (**plugin mode** — designate this the
+1. `--preset auto --language python` (**plugin mode** — designate this the
    plugin-mode hook-resolution project; see depth 2)
-2. `--preset obsidian-graphify --language node --no-plugin`
-3. `--preset governed --language python --governance --observability`
-4. `--preset obsidian-only --language go --delivery service --deploy cloud-run --iac opentofu`
-5. `--preset obsidian-only --language python --agents claude,codex,cursor,antigravity --multi-model`
+2. `--preset core --language node --no-plugin`
+3. `--preset auto --language rust --delivery library`
+4. `--preset auto --language go --delivery service --deploy cloud-run`
+5. `--preset auto --language python --agents claude,codex,ollama,vscode`
 
 **+ 1 interactive smoke:** drive the *full* wizard prompt sequence via piped stdin (the real
 sequence in `main()` / the interactive gather path — **not** the leaf helpers in
@@ -150,7 +150,7 @@ sequence in `main()` / the interactive gather path — **not** the leaf helpers 
 prompt-order mismatch is a **finding**, not a crash.
 
 ```bash
-"$PI" --non-interactive --strict --preset obsidian-only --language python \
+"$PI" --non-interactive --strict --preset auto --language python \
       --name lt1 --description "live-test project 1" "$RUN/proj1"
 ```
 

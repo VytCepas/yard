@@ -64,26 +64,6 @@ trees, from the actual standards:
 > data-source choice should be a formal ADR, promote it to **ADR-014** and bump
 > the self-improvement ADR (#278) to ADR-015.
 
-## Relationship to the observability overlay (Track A)
-
-Track A of this epic shipped a **scaffolded** observability overlay (ADR-019,
-#404–#407): `templates/observability/dot_agents/observability/usage_report.py`
-parses the **same** Claude Code transcript JSONL described below, over the same
-local sources, into the same cost/adoption/reliability signals. Track B reuses
-that **parsing method**, not the code:
-
-- The **scaffolded analyzer stays stdlib-only** — it ships into other people's
-  projects and runs via `python-resolve.sh` against any Python 3.
-- The **repo benchmark harness** (`tools/benchmark/`, dev tooling) may use `rich`
-  and the vendored price table, and orchestrates *runs* (bare vs scaffolded) the
-  in-project analyzer never does.
-
-So the transcript-field contract in the next section is shared by both; keep the
-two parsers consistent (one transcript schema, both fail-tolerant) but separate
-(different dependency budgets). The overlay is the per-project "what did my
-agents do?" view; this harness is the one-shot "do the presets earn their keep?"
-study.
-
 ## Data sources
 
 Verified against Claude Code 2.1.181.
@@ -140,7 +120,7 @@ Three small, reproducible tasks plus a probe. Each has a **fixed prompt** and a
 
 - **Bare target** = a temp project with **no** `.agents/`.
 - **Scaffolded target** = the same temp project + `project-init` output, run
-  per-preset (`obsidian-only`, then `obsidian-graphify`) to expose diminishing returns.
+  per-preset (`core`, then `auto`) to expose diminishing returns.
 - **Comparability rules:** same task, same **pinned** `--model`, identical temp
   dir layout, **N repeats (default 5)** for variance, fully non-interactive
   (`--permission-mode` set so headless runs never block on tool approval — safe
@@ -156,8 +136,8 @@ the quality it bought, with a **plain-language verdict** per preset
 Objectives: minimize `cost_usd`, maximize `pass@1` (secondarily minimize
 `wrong_turns`). The frontier is the classic skyline: sort configs ascending by
 cost, sweep once keeping running-max accuracy, keep each config whose accuracy
-strictly exceeds every cheaper one. Bare is the origin baseline; `obsidian-only`
-and `obsidian-graphify` (the two real presets) are compared against it to show
+strictly exceeds every cheaper one. Bare is the origin baseline; `core`
+and `auto` (the two presets) are compared against it to show
 whether the heavier preset is still on the frontier.
 
 ## Layout (until #1175)

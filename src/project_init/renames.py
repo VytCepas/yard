@@ -5,7 +5,8 @@ table to move each old path to its new one before it measures drift, so the move
 3-way merges against its recorded base like any other managed file, and a hand-edit
 survives the rename. A row names a file or a whole directory, relative to the project
 root; a directory row also carries every file the scaffolder does not own (a team's own
-decision records under ``.agents/docs/adr/``, Terraform's lock file under ``infra/``).
+decision records under ``.agents/docs/adr/``). Files of an option ADR-035 removed have no
+row: nothing renders them, so they stay under the name the project has.
 
 File rows come before the directory that holds them, so a renamed file inside a renamed
 directory lands at its final name. ``memory/`` and ``vault/`` are absent on purpose:
@@ -30,22 +31,18 @@ _SKILLS = (
     ("create_issue", "create-issue"),
     ("github_workflow", "github-workflow"),
     ("local_ci", "local-ci"),
-    ("report_upstream_issue", "report-upstream-issue"),
     ("request_review", "request-review"),
     ("save_memory", "save-memory"),
-    ("session_summary", "session-summary"),
     ("start_task", "start-task"),
     ("token_efficiency", "token-efficiency"),
 )
 
 _HOOKS = (
     ("_py.sh", "python-resolve.sh"),
-    ("_usage_log.sh", "usage-log.sh"),
     ("workflow_state_reminder.sh", "workflow-state-reminder.sh"),
     ("pre_edit_issue_guard.py", "admission_issue_edit.py"),
     ("package_guard.py", "admission_package.py"),
     ("agent_guard_adapter.py", "admission_agent_adapter.py"),
-    ("graphify_guard.sh", "admission-graphify.sh"),
     ("github_command_guard.sh", "admission-github-command.sh"),
     ("post_edit_lint.sh", "post-edit-lint.sh"),
     ("pre_commit_gate.sh", "pre-commit-gate.sh"),
@@ -62,7 +59,6 @@ _SCRIPTS = (
     ("finish_pr.sh", "finish-pr.sh"),
     ("gen_code_map.py", "generate-code-map.py"),
     ("gh_host.sh", "gh-host.sh"),
-    ("governance_gate.sh", "governance-gate.sh"),
     ("install_hooks.sh", "install-hooks.sh"),
     ("lint_context_budget.sh", "lint-context-budget.sh"),
     ("lint_memory.sh", "lint-memory.sh"),
@@ -72,14 +68,9 @@ _SCRIPTS = (
     ("push_wiki.sh", "push-wiki.sh"),
     ("setup_env_protection.sh", "setup-environment-protection.sh"),
     ("setup_github.sh", "setup-github.sh"),
-    ("setup_graphify.sh", "setup-graphify.sh"),
-    ("setup_rag.sh", "setup-rag.sh"),
-    ("setup_models.sh", "setup-models.sh"),
     ("start_issue.sh", "start-issue.sh"),
     ("whats_deployed.sh", "what-is-deployed.sh"),
 )
-
-_GOVERNANCE = ".agents/governance"
 
 #: ``(old, new)`` paths relative to a scaffolded project's root, files before directories.
 TEMPLATE_RENAMES: tuple[tuple[str, str], ...] = (
@@ -96,27 +87,7 @@ TEMPLATE_RENAMES: tuple[tuple[str, str], ...] = (
     # The one template-owned rules file in memory/: the refreshed README links schema.md (yard#1162 #4).
     (".agents/memory/SCHEMA.md", ".agents/memory/schema.md"),
     *((f".agents/skills/{o}", f".agents/skills/{n}") for o, n in _SKILLS),
-    *((f".junie/skills/{o}", f".junie/skills/{n}") for o, n in _SKILLS),
-    (f"{_GOVERNANCE}/AI_USAGE_POLICY.md", f"{_GOVERNANCE}/ai-usage-policy.md"),
-    (
-        f"{_GOVERNANCE}/NIST_RMF_CROSSWALK.md",
-        f"{_GOVERNANCE}/nist-risk-management-framework-crosswalk.md",
-    ),
-    (
-        f"{_GOVERNANCE}/examples/SYSTEM_CARD.template.md",
-        f"{_GOVERNANCE}/examples/system-card-template.md",
-    ),
-    (
-        f"{_GOVERNANCE}/examples/SYSTEM_CARD.example.md",
-        f"{_GOVERNANCE}/examples/system-card-example.md",
-    ),
-    (
-        f"{_GOVERNANCE}/examples/NO_AI_SYSTEM.template.md",
-        f"{_GOVERNANCE}/examples/no-ai-system-template.md",
-    ),
     ("PLAN.md", "plan.md"),
-    ("infra", "infrastructure"),
-    (".github/workflows/infra.yml", ".github/workflows/infrastructure.yml"),
 )
 
 #: Renamed leaf names (a hook, script or skill) that are distinctive enough to rewrite in text.

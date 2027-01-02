@@ -8,14 +8,13 @@ seventh question (Target Python). These tests count real prompt calls through
 re-growing the wizard.
 
 Every dropped question keeps its default (README + ADR-029) and its CLI flag; the
-contract fields (tier, deploy block, SYSTEM_CARD fields, the Python pin) must
+contract fields (tier, deploy block, the Python pin) must
 survive, the security surface must be echoed, and the record must round-trip
 through `upgrade`.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import re
 from pathlib import Path
 from typing import Any
@@ -181,23 +180,10 @@ def test_default_scaffold_keeps_the_tier_pin_and_round_trips_upgrade(
     assert "No drift" in capsys.readouterr().out
 
 
-def _governance_required_fields() -> tuple[str, ...]:
-    gate = REPO / "templates/governance/dot_agents/scripts/governance_gate.py"
-    spec = importlib.util.spec_from_file_location("_governance_gate", gate)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return tuple(module.REQUIRED)
-
-
-def test_governed_service_run_keeps_system_card_and_deploy_fields(
-    monkeypatch, tmp_path: Path, capsys
-):
+def test_a_service_run_keeps_the_deploy_fields(monkeypatch, tmp_path: Path, capsys):
     labels = _run_to_scaffold(
         monkeypatch,
         tmp_path,
-        "--preset",
-        "governed",
         "--delivery",
         "service",
         "--deploy",
@@ -220,12 +206,6 @@ def test_governed_service_run_keeps_system_card_and_deploy_fields(
         "health_url": "https://demo.example/healthz",
     }
 
-    required = _governance_required_fields()
-    assert len(required) == 12
-    template = (tmp_path / ".agents/governance/examples/system-card-template.md").read_text()
-    for name in required:
-        assert re.search(rf"^{name}:", template, re.M), f"SYSTEM_CARD field lost: {name}"
-
     capsys.readouterr()
     assert cli.main(["upgrade", str(tmp_path)]) == 0
     assert "No drift" in capsys.readouterr().out
@@ -240,28 +220,6 @@ def test_the_security_surface_is_echoed_before_the_gateway(monkeypatch, tmp_path
         "profile /",
         "lifecycle /",
         "agent surfaces",
-        "governance /",
         "marketplace egress",
     ):
         assert _flat(row) in out[:gateway], f"{row!r} not echoed before the gateway"
-
-
-# --- #988 item 4: dormant sheds are a flag, off by default, one command back --
-
-_DORMANT = {
-    "multi-model": "--multi-model",
-    "observability": "--observability",
-    "memory obsidian-graphify-rag": "--memory obsidian-graphify-rag",
-}
-
-
-@pytest.mark.parametrize("restore,flag", _DORMANT.items())
-def test_each_dormant_shed_documents_its_flag_and_one_restore_command(restore: str, flag: str):
-    from project_init.concerns import CONCERNS
-
-    assert restore.split()[0] in CONCERNS  # the command the README names exists
-    readme = (REPO / "README.md").read_text()
-    section = readme[readme.index("**Dormant by default.**") :]
-    section = section[: section.index("Concerns:")]
-    assert f"`{flag}`" in section
-    assert f"`project-init add {restore} --apply`" in section

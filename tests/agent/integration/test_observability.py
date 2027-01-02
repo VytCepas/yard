@@ -34,7 +34,7 @@ class TestMarketplaceVarsIncludeHost:
 class TestFreshScaffoldRecordsObservability:
     def test_visible_fields_present(self, tmp_path: Path):
         target = tmp_path / "p"
-        scaffold(target, memory_preset("obsidian-only"), make_variables(), strict=True)
+        scaffold(target, memory_preset("auto"), make_variables(), strict=True)
         config_text = (target / ".agents" / "config.yaml").read_text()
         human = _human_section(config_text)
         assert "profile:" in human
@@ -48,8 +48,8 @@ class TestUpgradeInjectsObservability:
     def test_pre_259_config_gets_fields_on_apply(self, tmp_path: Path):
         target = tmp_path / "p"
         v = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), v, strict=True)
-        write_scaffold_record(target, "obsidian-only", v, created)
+        created = scaffold(target, memory_preset("auto"), v, strict=True)
+        write_scaffold_record(target, "auto", v, created)
         (target / ".python-version").write_text("3.11\n")  # park the #847 pin proposal
         cfg = target / ".agents" / "config.yaml"
 
@@ -75,8 +75,8 @@ class TestUpgradeInjectsObservability:
     def test_injection_is_idempotent(self, tmp_path: Path):
         target = tmp_path / "p"
         v = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), v, strict=True)
-        write_scaffold_record(target, "obsidian-only", v, created)
+        created = scaffold(target, memory_preset("auto"), v, strict=True)
+        write_scaffold_record(target, "auto", v, created)
         (target / ".python-version").write_text("3.11\n")  # park the #847 pin proposal
         assert run_upgrade(target, apply=True) == 0
         human = _human_section((target / ".agents" / "config.yaml").read_text())
@@ -87,8 +87,8 @@ class TestUpgradeInjectsObservability:
     def test_pre_259_config_gains_updates_placeholder(self, tmp_path: Path):
         target = tmp_path / "p"
         v = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), v, strict=True)
-        write_scaffold_record(target, "obsidian-only", v, created)
+        created = scaffold(target, memory_preset("auto"), v, strict=True)
+        write_scaffold_record(target, "auto", v, created)
         (target / ".python-version").write_text("3.11\n")  # park the #847 pin proposal
         cfg = target / ".agents" / "config.yaml"
         # Simulate a config predating the updates section (strip the whole block).

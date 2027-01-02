@@ -16,12 +16,12 @@ _SETUP_GITHUB = _REPO_ROOT / "templates/lifecycle/dot_agents/scripts/setup-githu
 
 
 def _scaffold(target: Path, **overrides: str) -> Path:
-    scaffold(target, load_preset("obsidian-only"), make_variables(**overrides), strict=True)
+    scaffold(target, load_preset("auto"), make_variables(**overrides), strict=True)
     return target
 
 
 class TestGovernanceFiles:
-    @pytest.mark.parametrize("preset", ["obsidian-only", "obsidian-graphify"])
+    @pytest.mark.parametrize("preset", ["auto", "core"])
     def test_rendered_for_every_preset(self, tmp_path: Path, preset: str):
         """CODEOWNERS, CONTRIBUTING, SECURITY ship with every preset."""
         target = tmp_path / preset

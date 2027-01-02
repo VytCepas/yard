@@ -34,7 +34,7 @@ def test_no_egress_reviewer_is_a_well_formed_spec(tmp_path: Path):
     target = tmp_path / "p"
     scaffold(
         target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(no_egress="true", egress_ok=""),
         strict=True,
     )

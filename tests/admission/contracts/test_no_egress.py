@@ -20,7 +20,7 @@ from tests.helpers import make_variables, memory_preset
 
 def _settings(tmp_path: Path, **overrides: str) -> dict:
     target = tmp_path / "p"
-    scaffold(target, memory_preset("obsidian-only"), make_variables(**overrides), strict=True)
+    scaffold(target, memory_preset("auto"), make_variables(**overrides), strict=True)
     return json.loads((target / ".agents" / "settings.json").read_text())
 
 
@@ -86,9 +86,9 @@ class TestNoEgressUpgradeBackfill:
 
         target = tmp_path / "p"
         v = make_variables()
-        created = scaffold(target, memory_preset("obsidian-only"), v, strict=True)
+        created = scaffold(target, memory_preset("auto"), v, strict=True)
         legacy = {k: val for k, val in v.items() if k not in ("egress_ok", "no_egress")}
-        write_scaffold_record(target, "obsidian-only", legacy, created)
+        write_scaffold_record(target, "auto", legacy, created)
         (target / ".python-version").write_text("3.11\n")  # park the #847 pin proposal
 
         assert run_upgrade(target, apply=True) == 0

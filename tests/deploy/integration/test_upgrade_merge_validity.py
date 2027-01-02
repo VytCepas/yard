@@ -134,6 +134,57 @@ def test_an_unedited_gitignore_keeps_a_live_negation(tmp_path: Path) -> None:
     assert report.merge_results[Path(".gitignore")] == old
 
 
+@pytest.mark.parametrize("edited", [False, True], ids=["unedited", "edited"])
+def test_what_a_removed_option_left_stays_ignored(tmp_path: Path, edited: bool) -> None:
+    """ADR-035: the files stay on disk, so a `git add -A` must not start committing them."""
+    from project_init.upgrade import compute_drift, hash_bytes
+
+    repo, staging = tmp_path / "repo", tmp_path / "staging"
+    for rel in (
+        "graphify-out/graph.json",
+        "graphify-out/GRAPH_REPORT.md",
+        "graphify-out/mine.md",
+        ".cocoindex_code/x.db",
+    ):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("x\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    gone = (
+        "graphify-out/*\n!graphify-out/GRAPH_REPORT.md\n.cocoindex_code/\n.agents/vault/.trash/\n"
+    )
+    old, new = f"build/\n{gone}.idea/\n", "build/\n.idea/\n"
+    own = "!graphify-out/mine.md\n" if edited else ""
+    (repo / ".gitignore").write_text(old + own)
+    staging.mkdir()
+    (staging / ".gitignore").write_text(new)
+    rel = Path(".gitignore")
+    record = {".gitignore": hash_bytes(old.encode())}
+    report = compute_drift(repo, staging, [rel], record, {".gitignore": old})
+    text = report.merge_results.get(rel, new)
+    (repo / ".gitignore").write_text(text)
+    assert _ignored(repo, "graphify-out/graph.json")
+    assert _ignored(repo, ".cocoindex_code/x.db")
+    assert not _ignored(repo, "graphify-out/GRAPH_REPORT.md")
+    assert _ignored(repo, "graphify-out/mine.md") is not edited, "the project's own exception wins"
+    assert ".agents/vault/.trash/" not in text, "a rule with nothing left to ignore goes"
+
+
+@pytest.mark.parametrize("own", ["graphify-out/GRAPH_REPORT.md", "*.md"])
+def test_an_exception_the_project_overrode_is_not_brought_back(tmp_path: Path, own: str) -> None:
+    """The project ignores the report the template un-ignored; its later line wins, before and after."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "graphify-out").mkdir()
+    (tmp_path / "graphify-out" / "GRAPH_REPORT.md").write_text("x\n")
+    gone = "graphify-out/*\n!graphify-out/GRAPH_REPORT.md\n"
+    base, theirs = f"build/\n{gone}.idea/\n", "build/\n.idea/\n"
+    ours = f"{base}\n# ours\n{own}\n"
+    (tmp_path / ".gitignore").write_text(ours)
+    assert _ignored(tmp_path, "graphify-out/GRAPH_REPORT.md")
+    report = _classify(".gitignore", base, ours, theirs, tmp_path)
+    (tmp_path / ".gitignore").write_text(report.merge_results[Path(".gitignore")])
+    assert _ignored(tmp_path, "graphify-out/GRAPH_REPORT.md")
+
+
 def test_a_clean_justfile_merge_still_merges() -> None:
     base = "lint:\n\techo\n"
     report = _classify("justfile", base, base + "\nmine:\n\tx\n", "theirs:\n\ty\n\n" + base)

@@ -140,8 +140,7 @@ def test_wizard_skips_the_prompt_when_lifecycle_is_declined(monkeypatch):
     # ADR-029: open the memory group so the lifecycle chooser runs.
     monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"memory"})
     monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-    monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
-    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "obsidian-only")
+    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "auto")
     monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "none")
     monkeypatch.setattr(_wiz, "_choose_agents_interactive", lambda: ["claude"])
     monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: False)
@@ -161,8 +160,7 @@ def _wizard_with_flag(monkeypatch, *, lifecycle: str, cli_cycles: int | None):
     # ADR-029: open the memory group so lifecycle/review choosers are exercised.
     monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"memory"})
     monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-    monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
-    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "obsidian-only")
+    monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "auto")
     monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: lifecycle)
     monkeypatch.setattr(_wiz, "_choose_review_cycles_interactive", lambda *a, **k: 2)
     monkeypatch.setattr(_wiz, "_choose_agents_interactive", lambda: ["claude"])

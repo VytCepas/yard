@@ -1,4 +1,4 @@
-"""PI-137: opt-in multi-agent overlays (Codex, Gemini, Ollama tier)."""
+"""PI-137: opt-in multi-agent overlays (Codex, Ollama tier)."""
 
 from __future__ import annotations
 
@@ -22,11 +22,6 @@ _LIFECYCLE_FALLBACK_SKILLS = (
     _REPO_ROOT / "templates" / "lifecycle-fallback" / "dot_agents" / "skills"
 )
 _CODEX_SKILLS = _REPO_ROOT / "templates" / "codex" / "dot_agents" / "skills"
-_ANTIGRAVITY_SKILLS = _REPO_ROOT / "templates" / "antigravity" / "dot_agents" / "skills"
-_AMP_SKILLS = _REPO_ROOT / "templates" / "amp" / "dot_agents" / "skills"
-_JUNIE_SKILLS = _REPO_ROOT / "templates" / "junie" / "dot_junie" / "skills"
-
-
 _BASE_PLAN = _REPO_ROOT / "templates" / "base" / "dot_agents" / "skills" / "plan" / "SKILL.md.tmpl"
 _BASE_VERIFY = (
     _REPO_ROOT / "templates" / "base" / "dot_agents" / "skills" / "verify-feature" / "SKILL.md.tmpl"
@@ -73,7 +68,7 @@ def _canonical_skill_map() -> dict[str, Path]:
 
 def _scaffold_agents(target: Path, *agent_names: str) -> Path:
     agents = ["claude", *agent_names]
-    preset = load_preset("obsidian-only")
+    preset = load_preset("auto")
     # lifecycle=True so the DAG guard library (dag_workflow.py) is scaffolded —
     # the agent_guard_adapter execs it for the main/master push block (#476).
     extra = overlay_layers(agents, no_plugin=False, lifecycle=True)
@@ -81,14 +76,8 @@ def _scaffold_agents(target: Path, *agent_names: str) -> Path:
     overrides = {
         "agents": ",".join(agents),
         "codex": "true" if "codex" in agents else "",
-        "antigravity": "true" if "antigravity" in agents else "",
-        "cursor": "true" if "cursor" in agents else "",
-        "amp": "true" if "amp" in agents else "",
-        "junie": "true" if "junie" in agents else "",
         "ollama": "true" if "ollama" in agents else "",
-        "multi_agent": "true"
-        if any(a in agents for a in ("codex", "antigravity", "cursor"))
-        else "",
+        "multi_agent": "true" if "codex" in agents else "",
         "other_agents": "true" if len(agents) > 1 else "",
     }
     scaffold(target, preset, make_variables(**overrides), strict=True)
@@ -97,12 +86,13 @@ def _scaffold_agents(target: Path, *agent_names: str) -> Path:
 
 class TestAgentSelection:
     def test_claude_always_included_and_ordered(self):
-        assert resolve_agents("antigravity,codex") == ["claude", "codex", "antigravity"]
+        assert resolve_agents("vscode,codex") == ["claude", "codex", "vscode"]
         assert resolve_agents("claude") == ["claude"]
 
-    def test_unknown_agent_rejected(self):
-        with pytest.raises(ValueError, match="windsurf"):
-            resolve_agents("codex,windsurf")
+    @pytest.mark.parametrize("name", ["windsurf", "cursor", "antigravity", "amp", "junie"])
+    def test_unknown_or_retired_agent_rejected(self, name: str):
+        with pytest.raises(ValueError, match=name):
+            resolve_agents(f"codex,{name}")
 
     def test_wizard_reprompts_on_invalid_agents(self, monkeypatch, capsys):
         """An invalid interactive selection must re-prompt, not silently
@@ -111,15 +101,14 @@ class TestAgentSelection:
 
         # "3.11" answers the target-Python prompt a python scaffold now asks (#628).
         prompt_answers = iter(["proj", "desc", "python", "3.11", "@owner", "none"])
-        ask_answers = iter(["4,10", "4"])
+        ask_answers = iter(["2,10", "2"])
         monkeypatch.setattr(_wiz, "_prompt", lambda *a, **k: next(prompt_answers))
         # ADR-029: open the integrations group so the surface chooser runs and
         # the Prompt.ask iterator feeds it (not the gateway).
         monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"integrations"})
         monkeypatch.setattr("rich.prompt.Prompt.ask", lambda *a, **k: next(ask_answers))
         monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-        monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
-        monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "obsidian-only")
+        monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "auto")
         monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "github")
         # PI-714: a lifecycle-on wizard now asks for review cycles.
         monkeypatch.setattr(_wiz, "_choose_review_cycles_interactive", lambda *a, **k: 2)
@@ -131,11 +120,8 @@ class TestAgentSelection:
         assert result.agents == ["claude", "codex"], "valid retry must be honored"
         assert "Invalid selection(s): 10." in capsys.readouterr().out
 
-    def test_only_codex_and_antigravity_contribute_layers(self):
-        assert agent_layers(["claude", "codex", "antigravity", "ollama"]) == [
-            "codex",
-            "antigravity",
-        ]
+    def test_only_codex_contributes_a_layer(self):
+        assert agent_layers(["claude", "codex", "ollama", "vscode"]) == ["codex"]
         assert agent_layers(["claude", "ollama"]) == []
 
     def test_overlay_layers_is_the_single_source(self):
@@ -144,15 +130,9 @@ class TestAgentSelection:
         from project_init.scaffold import overlay_layers
 
         assert overlay_layers(["claude", "codex"], no_plugin=False) == ["codex"]
-        assert overlay_layers("claude,codex,antigravity", no_plugin=False) == [
-            "codex",
-            "antigravity",
-        ]
+        assert overlay_layers("claude,codex,vscode", no_plugin=False) == ["codex"]
         assert overlay_layers(["claude"], no_plugin=True) == ["fallback"]
-        assert overlay_layers("claude,antigravity", no_plugin=True) == [
-            "fallback",
-            "antigravity",
-        ]
+        assert overlay_layers("claude,codex", no_plugin=True) == ["fallback", "codex"]
         assert overlay_layers(["claude", "ollama"], no_plugin=False) == []
         # agent_layers is now a thin delegator to the shared helper.
         assert agent_layers(["claude", "codex"]) == overlay_layers(
@@ -199,36 +179,6 @@ class TestCodexOverlay:
         assert "except (OSError, subprocess.SubprocessError, json.JSONDecodeError)" in text
 
 
-class TestAntigravityOverlay:
-    """PI-386: Antigravity is the Google surface — ships .agents/skills (layer) +
-    .agents/hooks.json (+ MCP) via surfaces; the dead Gemini-CLI overlay is gone."""
-
-    def test_ships_agents_skills(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "antigravity")
-        skills = sorted((target / ".agents" / "skills").glob("*/SKILL.md"))
-        assert skills, "antigravity overlay must ship .agents/skills"
-        canonical = _canonical_skill_map()
-        for skill in skills:
-            assert skill.read_bytes() == canonical[skill.parent.name].read_bytes()
-
-    def test_emits_hooks(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "antigravity")
-        config = json.loads((target / ".agents" / "hooks.json").read_text())
-        entry = config["safety-gate"]["PreToolUse"][0]
-        assert "admission_agent_adapter.py antigravity" in entry["hooks"][0]["command"]
-
-    def test_no_dead_gemini_cli_artifacts(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "antigravity")
-        assert not (target / ".gemini-extension").exists()
-        assert not (target / ".agents" / "scripts" / "setup_gemini.sh").exists()
-
-    def test_scaffolds_agents_md(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "antigravity")
-        agents_md = target / ".agents" / "AGENTS.md"
-        assert agents_md.exists(), ".agents/AGENTS.md must be scaffolded for Antigravity"
-        assert "[AGENTS.md](../AGENTS.md)" in agents_md.read_text()
-
-
 class TestOllamaTier:
     def test_instructions_level_only(self, tmp_path: Path):
         """Ollama adds documentation, never agent-specific wiring."""
@@ -241,7 +191,7 @@ class TestOllamaTier:
 
 class TestSupportTierDocs:
     def test_caveat_stated_for_any_overlay(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "codex", "antigravity")
+        target = _scaffold_agents(tmp_path / "p", "codex", "ollama")
         agents_md = (target / "AGENTS.md").read_text()
         assert "only the Claude Code path is functionally CI-tested" in agents_md
         onboarding = (
@@ -253,21 +203,6 @@ class TestSupportTierDocs:
         assert "Working from a phone or tablet" in onboarding
         assert "Remote Control" in onboarding
         assert "repo-committed config" in onboarding
-
-    def test_every_selected_surface_named_in_tiers_note(self, tmp_path: Path):
-        """2026-07 QA: a user who picked amp/junie/cursor read a tiers paragraph
-        that never mentioned them — every selected surface gets its own note."""
-        target = _scaffold_agents(tmp_path / "p", "cursor", "amp", "junie")
-        agents_md = (target / "AGENTS.md").read_text()
-        assert "Cursor:" in agents_md
-        assert "Amp:" in agents_md
-        assert "Junie:" in agents_md
-        # Each note names where its artifacts land.
-        assert ".cursor/hooks.json" in agents_md
-        assert ".junie/skills/" in agents_md
-        # No MCP config is generated (2026-11-26), so none is named.
-        assert ".amp/settings.json" not in agents_md
-        assert "mcp.json" not in agents_md
 
     def test_codex_hook_described_as_advisory(self, tmp_path: Path):
         """#430: codex 0.138.0 does not fire project-scoped hooks without an
@@ -289,23 +224,6 @@ class TestSupportTierDocs:
         assert "always blocks" not in agents_md
 
 
-class TestAmpJunieOverlay:
-    """PI-397: Amp and Junie ship a skills layer (no MCP files; see
-    tests/agent/unit/test_surfaces.py)."""
-
-    def test_amp_ships_agents_skills(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "amp")
-        assert sorted((target / ".agents" / "skills").glob("*/SKILL.md")), (
-            "amp overlay must ship .agents/skills"
-        )
-
-    def test_junie_ships_junie_skills(self, tmp_path: Path):
-        target = _scaffold_agents(tmp_path / "p", "junie")
-        assert sorted((target / ".junie" / "skills").glob("*/SKILL.md")), (
-            "junie overlay must ship .junie/skills"
-        )
-
-
 class TestSyncedCopiesInRepo:
     """The overlay sources are derived files — `just sync-plugin` keeps them
     aligned with templates/base/dot_agents/skills."""
@@ -318,17 +236,9 @@ class TestSyncedCopiesInRepo:
                 f"codex skill {name} drifted — run `just sync-plugin`"
             )
 
-    def test_antigravity_skill_sources_in_sync(self):
-        template = _canonical_skill_map()
-        assert set(template) == _agent_skill_names(_ANTIGRAVITY_SKILLS)
-        for name, path in template.items():
-            assert _agent_skill_body(_ANTIGRAVITY_SKILLS, name) == path.read_bytes(), (
-                f"antigravity skill {name} drifted — run `just sync-plugin`"
-            )
-
-    def test_base_plan_shipped_to_every_surface(self):
+    def test_base_plan_shipped_to_codex(self):
         """PI-491: the base `plan` skill (the one project-local skill on the
-        Claude path) is bundled to every non-Claude surface so the per-surface
+        Claude path) is bundled to Codex so its
         set matches the CAPABILITIES inventory. It is shipped verbatim as a
         rendered SKILL.md, which is only sound while plan carries no variables —
         guard that invariant here so a future `{{var}}` fails loudly."""
@@ -336,43 +246,21 @@ class TestSyncedCopiesInRepo:
             "plan gained a variable — it can no longer ship verbatim to surfaces; "
             "render it per-project or drop it from _ship_base_skill"
         )
-        for label, skills_dir in (
-            ("codex", _CODEX_SKILLS),
-            ("antigravity", _ANTIGRAVITY_SKILLS),
-            ("amp", _AMP_SKILLS),
-            ("junie", _JUNIE_SKILLS),
-        ):
-            plan = skills_dir / "plan" / "SKILL.md"
-            assert plan.is_file(), f"{label} missing the plan skill — run `just sync-plugin`"
-            assert plan.read_bytes() == _BASE_PLAN.read_bytes(), (
-                f"{label} plan skill drifted — run `just sync-plugin`"
-            )
-
-    def test_amp_and_junie_skill_sources_in_sync(self):
-        """PI-397: Amp (.agents/skills) and Junie (.junie/skills) carry the same
-        canonical SKILL.md set, synced via `just sync-plugin`."""
-        template = _canonical_skill_map()
-        for label, skills_dir in (("amp", _AMP_SKILLS), ("junie", _JUNIE_SKILLS)):
-            assert set(template) == _agent_skill_names(skills_dir), f"{label} skill set drifted"
-            for name, path in template.items():
-                assert _agent_skill_body(skills_dir, name) == path.read_bytes(), (
-                    f"{label} skill {name} drifted — run `just sync-plugin`"
-                )
+        plan = _CODEX_SKILLS / "plan" / "SKILL.md"
+        assert plan.is_file(), "codex misses the plan skill — run `just sync-plugin`"
+        assert plan.read_bytes() == _BASE_PLAN.read_bytes(), (
+            "codex plan skill drifted — run `just sync-plugin`"
+        )
 
 
 class TestAgentGuardAdapter:
-    """PI-385/388: the shared adapter parses each surface's REAL stdin shape and
-    translates a dag_workflow deny into that surface's dialect. `git push origin
-    main` blocks unconditionally (no redirect script)."""
+    """PI-385/388: the adapter parses Codex's REAL stdin shape and translates a
+    dag_workflow deny into its dialect. `git push origin main` blocks
+    unconditionally (no redirect script)."""
 
     def _run_adapter(self, target: Path, dialect: str, command: str) -> dict | None:
         adapter = target / ".agents" / "hooks" / "admission_agent_adapter.py"
-        # Each surface sends its own stdin shape (PI-385, confirmed from docs).
-        surface_payloads = {
-            "cursor": {"command": command},  # beforeShellExecution: top-level
-            "antigravity": {"toolCall": {"args": {"CommandLine": command}}},
-        }
-        payload = json.dumps(surface_payloads.get(dialect, {"tool_input": {"command": command}}))
+        payload = json.dumps({"tool_input": {"command": command}})
         proc = subprocess.run(
             [sys.executable, str(adapter), dialect],
             input=payload,
@@ -390,21 +278,6 @@ class TestAgentGuardAdapter:
         assert hso["hookEventName"] == "PreToolUse"
         assert hso["permissionDecision"] == "deny"
         assert "main/master" in hso["permissionDecisionReason"]
-
-    def test_cursor_emits_permission_deny(self, tmp_path: Path):
-        """PI-385: top-level `command` stdin → `{permission: deny, user_message}`."""
-        target = _scaffold_agents(tmp_path / "p", "cursor")
-        out = self._run_adapter(target, "cursor", "git push origin main")
-        assert out["permission"] == "deny"
-        assert "main/master" in out["user_message"]
-        assert "main/master" in out["agent_message"]
-
-    def test_antigravity_emits_decision_deny(self, tmp_path: Path):
-        """PI-385: `toolCall.args.CommandLine` stdin → `{decision: deny, reason}`."""
-        target = _scaffold_agents(tmp_path / "p", "antigravity")
-        out = self._run_adapter(target, "antigravity", "git push origin main")
-        assert out["decision"] == "deny"
-        assert "main/master" in out["reason"]
 
     def test_innocuous_command_not_blocked(self, tmp_path: Path):
         target = _scaffold_agents(tmp_path / "p", "codex")
@@ -451,29 +324,36 @@ class TestAgentGuardAdapter:
             f"ruff format --check exited {result.returncode}\n{result.stdout}{result.stderr}"
         )
 
-    @pytest.mark.parametrize(
-        ("dialect", "decision_key", "reason_key"),
-        [
-            ("codex", "hookSpecificOutput", "hookSpecificOutput"),
-            ("cursor", "permission", "user_message"),
-            ("antigravity", "decision", "reason"),
-        ],
-    )
-    def test_prod_guard_blocks_destructive_cross_surface(
-        self, tmp_path: Path, dialect: str, decision_key: str, reason_key: str
-    ):
-        """PI-394: prod_guard fires on EACH non-Claude surface via the adapter
-        (autonomous/block). `terraform destroy` is a prod_guard rule, NOT a
-        lifecycle rule — so a deny proves prod_guard ran. (Codex review: cover all
-        three dialects, not just codex.)"""
-        target = _scaffold_agents(tmp_path / "p", dialect)
+    def test_prod_guard_blocks_a_destructive_command(self, tmp_path: Path):
+        """PI-394: prod_guard fires through the adapter (autonomous/block).
+        `terraform destroy` is a prod_guard rule, NOT a lifecycle rule — so a
+        deny proves prod_guard ran."""
+        target = _scaffold_agents(tmp_path / "p", "codex")
         assert (target / ".agents" / "hooks" / "prod_guard.py").is_file(), (
             "prod_guard.py must ship to plugin-mode targets so the adapter can run it"
         )
-        out = self._run_adapter(target, dialect, "terraform destroy -auto-approve")
-        if decision_key == "hookSpecificOutput":  # codex documented shape
-            assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
-            assert "prod_guard" in out["hookSpecificOutput"]["permissionDecisionReason"]
-        else:  # cursor permission:deny / antigravity decision:deny
-            assert out[decision_key] == "deny"
-            assert "prod_guard" in out[reason_key]
+        out = self._run_adapter(target, "codex", "terraform destroy -auto-approve")
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "prod_guard" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+    @pytest.mark.parametrize("dialect", ["cursor", "antigravity"])
+    def test_an_old_surfaces_payload_is_let_through(self, tmp_path: Path, dialect: str):
+        """A hooks file an older scaffold left behind still calls the adapter. Its payload
+        is not Codex's, so the adapter gives no verdict and the surface runs the command;
+        git hooks and CI bind it (ADR-007)."""
+        target = _scaffold_agents(tmp_path / "p", "codex")
+        command = "terraform destroy -auto-approve"
+        payloads = {
+            "cursor": {"command": command},
+            "antigravity": {"toolCall": {"args": {"CommandLine": command}}},
+        }
+        adapter = target / ".agents" / "hooks" / "admission_agent_adapter.py"
+        done = subprocess.run(
+            [sys.executable, str(adapter), dialect],
+            input=json.dumps(payloads[dialect]),
+            capture_output=True,
+            text=True,
+            cwd=target,
+            check=False,
+        )
+        assert (done.returncode, done.stdout) == (0, "")

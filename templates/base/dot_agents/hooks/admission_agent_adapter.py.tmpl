@@ -1,29 +1,19 @@
 {{#if multi_agent}}#!/usr/bin/env python3
-"""Adapt non-Claude agent hook payloads for the shared dag_workflow guard.
+"""Adapt Codex hook payloads for the shared guards.
 
-Codex (PreToolUse via .codex/hooks.json) and the GUI surfaces (cursor,
-antigravity) reuse the same COMMAND_RULES enforcement Claude Code gets from
-admission-github-command.sh. Payloads differ slightly per surface, so this shim
-extracts the shell command, runs it through the Claude-side guards —
+Codex (PreToolUse via .codex/hooks.json) reuses the same COMMAND_RULES enforcement
+Claude Code gets from admission-github-command.sh. This shim extracts the shell
+command, runs it through the Claude-side guards:
 dag_workflow.py guard (lifecycle COMMAND_RULES), prod_guard.py
 (destructive-command deny-list, autonomous mode; PI-394), and admission_package.py
-(supply-chain package-existence check, autonomous mode; PI-564) — and
-translates a deny to the caller's dialect:
+(supply-chain package-existence check, autonomous mode; PI-564), and answers a
+deny in the documented PreToolUse schema, which Codex accepts:
+{"hookSpecificOutput": {permissionDecision: "deny", ...}}.
 
-  codex  -> {"hookSpecificOutput": {permissionDecision: "deny", ...}}
-            (the documented PreToolUse schema; Codex accepts it)
-  cursor -> {"permission": "deny", "user_message": ...}  (beforeShellExecution)
-  antigravity -> {"decision": "deny", "reason": ...}      (safety-gate PreToolUse)
+Fail-open by design: on any parse error the command proceeds; git hooks and CI
+remain the real enforcement boundary (ADR-007).
 
-Stdin differs per surface too (PI-385, confirmed from vendor docs): Codex/Claude
-send {"tool_input": {"command"}}, Cursor beforeShellExecution sends a top-level
-{"command"}, Antigravity sends {"toolCall": {"args": {"CommandLine"}}}.
-
-Fail-open by design: on any parse error the command proceeds — git hooks and CI
-remain the real enforcement boundary (ADR-007). The GUI surfaces keep this posture
-(no Cursor `failClosed`): a hook crash must never wedge a user's shell.
-
-Usage (wired by the scaffolded hook configs): admission_agent_adapter.py <dialect>
+Usage (wired by the scaffolded hook config): admission_agent_adapter.py codex
 """
 
 import json
@@ -33,9 +23,9 @@ from pathlib import Path
 
 
 def _extract_command(payload: dict) -> str:
-    """Pull the shell command out of whichever stdin shape the surface sent.
+    """Pull the shell command out of the PreToolUse payload.
 
-    Type-guards every level: malformed JSON (non-dict payload/tool_input/args)
+    Type-guards every level: malformed JSON (non-dict payload/tool_input)
     yields "" rather than raising, keeping the hook fail-open.
     """
     if not isinstance(payload, dict):
@@ -43,18 +33,7 @@ def _extract_command(payload: dict) -> str:
     tool_input = payload.get("tool_input") or payload.get("toolInput") or {}
     if not isinstance(tool_input, dict):
         tool_input = {}
-    tool_call = payload.get("toolCall")
-    call_args = tool_call.get("args") if isinstance(tool_call, dict) else None
-    if not isinstance(call_args, dict):
-        call_args = {}
-    command = (
-        tool_input.get("command")
-        or tool_input.get("cmd")
-        or payload.get("command")  # Cursor beforeShellExecution (top-level)
-        or call_args.get("CommandLine")  # Antigravity shell tool
-        or call_args.get("command")
-        or ""
-    )
+    command = tool_input.get("command") or tool_input.get("cmd") or ""
     if isinstance(command, list):
         command = " ".join(str(part) for part in command)
     return str(command)
@@ -95,7 +74,6 @@ def _deny_reason(verdict: object) -> str | None:
 
 
 def main() -> int:
-    dialect = sys.argv[1] if len(sys.argv) > 1 else "codex"
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError:
@@ -138,21 +116,13 @@ def main() -> int:
     if reason is None:
         return 0
 
-    if dialect == "cursor":
-        # Cursor beforeShellExecution deny (PI-385: permission + snake_case msgs).
-        out = {"permission": "deny", "user_message": reason, "agent_message": reason}
-    elif dialect == "antigravity":
-        # Antigravity safety-gate deny (PI-385).
-        out = {"decision": "deny", "reason": reason}
-    else:
-        # codex: the documented PreToolUse schema (Codex accepts it).
-        out = {
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
+    out = {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
         }
+    }
     sys.stdout.write(json.dumps(out))
     return 0
 

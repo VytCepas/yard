@@ -5,7 +5,7 @@ scaffold gave the agent (skills, hooks) plus the exact options
 chosen, derived from the canonical sources (the shared skill set, the scaffolded
 ``settings.json`` hooks) and the config record. No LLM
 (ADR-001); regenerated on every scaffold/upgrade so it never drifts. Readable by
-any surface — humans, Claude, Codex, Cursor, Antigravity — one source of truth.
+any surface — humans, Claude, Codex — one source of truth.
 """
 
 from __future__ import annotations
@@ -154,29 +154,6 @@ def canonical_hooks(variables: dict[str, str]) -> list[tuple[str, str]]:
     return out
 
 
-def surface_hooks(variables: dict[str, str]) -> list[tuple[str, str]]:
-    """(hook file, events) for the GUI surfaces selected via --agents (#366).
-
-    Reflects the per-surface hook configs scaffold() emits for cursor/antigravity
-    so the inventory shows them alongside the native Claude hooks.
-    """
-    from project_init import surfaces
-
-    agents = [a.strip() for a in variables.get("agents", "").split(",") if a.strip()]
-    rows: list[tuple[str, str]] = []
-    for name in agents:
-        spec = surfaces.SURFACES.get(name)
-        if not spec or not spec.get("hooks_file"):
-            continue
-        config = json.loads(spec["hooks_render"]())
-        events = list(config.get("hooks") or config.get("safety-gate") or {})
-        label = spec["hooks_file"]
-        if spec.get("experimental"):
-            label += " (experimental)"
-        rows.append((label, ", ".join(events)))
-    return rows
-
-
 def _chosen_options(variables: dict[str, str]) -> list[tuple[str, str]]:
     # Pairs (label, value) read straight from the config record / variables.
     g = variables.get
@@ -185,42 +162,25 @@ def _chosen_options(variables: dict[str, str]) -> list[tuple[str, str]]:
         ("Profile", g("profile", "individual") or "individual"),
         ("Delivery", g("delivery", "prototype") or "prototype"),
         ("Deploy", g("deploy_target", "none") or "none"),
-        ("IaC", g("iac", "none") or "none"),
         ("GitHub lifecycle", "on" if g("lifecycle") else "off"),
-        ("Multi-model (CCR)", "on" if g("multi_model") else "off"),
-        ("AI governance", "on" if g("governance") else "off"),
-        ("Observability", "on" if g("observability") else "off"),
         ("Distribution", "no-plugin" if g("no_plugin") else "plugin"),
-        ("Memory stack", g("memory_stack", "obsidian-only") or "obsidian-only"),
+        ("Memory stack", g("memory_stack", "auto") or "auto"),
     ]
 
 
 def _memory_descriptor(variables: dict[str, str]) -> list[tuple[str, str]]:
-    """The memory tier + resolved paths a root orchestrator reads (#498, ADR-024).
+    """The memory tier + resolved path a root orchestrator reads (#498, ADR-024).
 
-    Anchors are invariant across tiers; higher tiers only add retrieval surfaces.
     Derived from ``memory_stack`` exactly as the config record / gate vars are.
     """
-    # A legacy record with no memory_stack backfills to obsidian-only (the
-    # pre-#466 default, matching upgrade.py's backfill and _chosen_options — the
-    # two defaults disagreed before, 2026-07 review).
-    stack = variables.get("memory_stack", "obsidian-only") or "obsidian-only"
+    stack = variables.get("memory_stack", "auto") or "auto"
     if stack == "none":
         return [("Tier", "— (no memory backend)")]
-    rows = [
+    return [
         ("Tier", variables.get("memory_tier", "") or "?"),
         ("Stack", stack),
         ("memory_path", ".agents/memory"),
     ]
-    if variables.get("obsidian"):
-        rows.append(("vault_path", ".agents/vault"))
-    if variables.get("graphify"):
-        rows.append(("graph_path", "graphify-out/graph.json"))
-    if variables.get("rag"):
-        # Tier 3 (ADR-024 §4, ADR-026): the overlay is scaffolded; the endpoint is
-        # empty until the user runs setup-rag.sh (cocoindex-code, keyless/on-device).
-        rows.append(("rag_endpoint", "(unset — run .agents/scripts/setup-rag.sh)"))
-    return rows
 
 
 def _table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> list[str]:
@@ -249,7 +209,7 @@ def render(variables: dict[str, str]) -> str:
         "regenerated on every scaffold/upgrade. -->",
         "",
         "Surface-independent inventory of what the scaffold gave this project's",
-        "agent — readable on any surface (Claude, Codex, Cursor, Antigravity, …).",
+        "agent — readable on any surface (Claude, Codex, …).",
         "",
         "## Chosen options",
         "",
@@ -257,8 +217,8 @@ def render(variables: dict[str, str]) -> str:
         "",
         "## Memory",
         "",
-        "Tier + resolved paths a root orchestrator (#479) reads to introspect this",
-        "project. Anchors are invariant across tiers; higher tiers only add surfaces.",
+        "Tier + resolved path a root orchestrator (#479) reads to introspect this",
+        "project.",
         "",
         *_table(("Field", "Value"), _memory_descriptor(variables)),
         "",
@@ -279,14 +239,6 @@ def render(variables: dict[str, str]) -> str:
         lines += _table(("Event", "Script"), hooks)
     else:
         lines.append("_No hooks wired._")
-    gui_hooks = surface_hooks(variables)
-    if gui_hooks:
-        lines += [
-            "",
-            "### GUI surface hooks",
-            "",
-            *_table(("Config file", "Events"), gui_hooks),
-        ]
     lines.append("")
     return "\n".join(lines)
 

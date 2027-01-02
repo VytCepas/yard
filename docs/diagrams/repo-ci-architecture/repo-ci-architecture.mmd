@@ -29,7 +29,6 @@ flowchart TB
         REVSTATUS["review-status.yml\nmirrors PR review decision -> commit status"]
         BOARD["board-automation.yml\nissue/PR -> project board card moves"]
         DOCS["docs.yml\nmkdocs build -> GitHub Pages deploy"]
-        TPU["third-party-updates.yml\nscheduled dependency-update proposals"]
         TAGREL["tag-release.yml\nworkflow_dispatch: creates vX.Y.Z tag\n(works around GITHUB_TOKEN push not self-triggering)"]
         RELEASE["release.yml\ntrigger: push tag v* (or dispatch)\nverify tag==pyproject version -> uv build\n-> git-cliff changelog -> GitHub Release"]
         PUBLISH["publish-pypi job\nneeds: release · environment: pypi\nOIDC trusted publishing, no stored token (ADR-011)"]

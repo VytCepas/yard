@@ -55,7 +55,7 @@ class TestVariableContract:
     def test_backfill_defaults_on_for_legacy_record(self):
         # A pre-#477 record has neither field; both backfill ON (opt-out) so the
         # gated files re-render unchanged.
-        v = _backfill_variables({"memory_stack": "obsidian-only"})
+        v = _backfill_variables({"memory_stack": "auto"})
         assert (v["want_docs"], v["renovate"]) == ("true", "true")
 
     def test_backfill_preserves_recorded_optout(self):
@@ -220,7 +220,6 @@ class TestInteractiveFlags:
         # ADR-029: open the group under test so its prompts are reachable.
         monkeypatch.setattr(_wiz, "_choose_gateway_interactive", lambda pinned: {"quality"})
         monkeypatch.setattr(_wiz, "_choose_delivery_interactive", lambda language: "prototype")
-        monkeypatch.setattr(_wiz, "_choose_iac_interactive", lambda: "none")
         monkeypatch.setattr(_wiz, "_choose_memory_interactive", lambda *a, **k: "none")
         monkeypatch.setattr(_wiz, "_choose_lifecycle_interactive", lambda *a, **k: "github")
         # PI-714: a lifecycle-on wizard now asks for review cycles.
@@ -238,7 +237,6 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
             no_docs=True,
             no_renovate=True,
         )
@@ -251,7 +249,6 @@ class TestInteractiveFlags:
             default_name="proj",
             no_plugin=False,
             profile="individual",
-            cli_overlays=(None, None, None, False, False, False),
         )
         assert result.want_docs is True
         assert result.renovate is True

@@ -52,7 +52,7 @@ def fresh_scaffold(tmp_path_factory: pytest.TempPathFactory) -> Path:
             str(target),
             "--non-interactive",
             "--preset",
-            "obsidian-only",
+            "auto",
             "--name",
             "register-gate-test",
             "--description",

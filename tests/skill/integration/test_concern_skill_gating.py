@@ -1,22 +1,14 @@
-"""PI-526: concern-decoupled skills must be gated by their concern.
+"""PI-526: a skill that depends on a concern must be gated by it.
 
-Three skills were advertised/shipped even when their concern was declined:
-- ``save-memory`` and ``status`` depend on the memory tier (``.agents/memory/``);
-- ``session-summary`` depends on the Obsidian vault (``.agents/vault/``), which
-  exists only for ``obsidian-only`` and richer — NOT for ``none`` or ``auto``.
-
-These tests scaffold ``--no-plugin`` projects at each memory tier and assert the
-rendered skill catalogs (INDEX.md, skills/README.md, project-init.md) advertise a
-skill only when its concern is present, while the skill *bodies* always carry a
-presence-check so the static plugin copy (which cannot be ``{{#if}}``-gated) is
+``save-memory`` depends on agent memory (``.agents/memory/``). The rendered skill
+catalog advertises it only when memory is on, while its *body* always carries a
+presence check, so the static plugin copy (which cannot be ``{{#if}}``-gated) is
 still safe.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-
-import pytest
 
 from project_init.scaffold import load_preset, overlay_layers, scaffold
 from tests.helpers import make_variables
@@ -48,31 +40,6 @@ class TestMemoryGating:
         index = _read(target, ".agents/skills/index.md")
         assert "save-memory" in index
 
-    def test_status_always_advertised(self, tmp_path: Path):
-        # status has non-memory utility (git state, commits, TODOs) — it stays
-        # in the catalog at every tier; only its memory READ is presence-guarded.
-        for stack in ("none", "auto", "obsidian-only"):
-            target = _scaffold_no_plugin(tmp_path / stack, stack)
-            assert "status" in _read(target, ".agents/skills/index.md")
-
-
-class TestVaultGating:
-    @pytest.mark.parametrize("stack", ["none", "auto"])
-    def test_session_summary_absent_without_vault(self, tmp_path: Path, stack: str):
-        target = _scaffold_no_plugin(tmp_path, stack)
-        # Advertised in all three catalogs only when a vault exists.
-        assert "session-summary" not in _read(target, ".agents/skills/index.md")
-        assert "session-summary" not in _read(target, ".agents/skills/README.md")
-        assert "session-summary" not in _read(target, ".agents/project-init.md")
-        assert not (target / ".agents/vault").exists()
-
-    def test_session_summary_present_with_vault(self, tmp_path: Path):
-        target = _scaffold_no_plugin(tmp_path, "obsidian-only")
-        assert "session-summary" in _read(target, ".agents/skills/index.md")
-        assert "session-summary" in _read(target, ".agents/skills/README.md")
-        assert "session-summary" in _read(target, ".agents/project-init.md")
-        assert (target / ".agents/vault").is_dir()
-
 
 class TestDefensiveBodies:
     """The plugin copy ships unconditionally and cannot be {{#if}}-gated, so each
@@ -82,13 +49,3 @@ class TestDefensiveBodies:
         target = _scaffold_no_plugin(tmp_path, "none")
         body = _read(target, ".agents/skills/save-memory/SKILL.md")
         assert ".agents/memory/` does not exist" in body
-
-    def test_session_summary_body_guards_missing_vault(self, tmp_path: Path):
-        target = _scaffold_no_plugin(tmp_path, "none")
-        body = _read(target, ".agents/skills/session-summary/SKILL.md")
-        assert ".agents/vault/` does not exist" in body
-
-    def test_status_body_presence_checks_memory(self, tmp_path: Path):
-        target = _scaffold_no_plugin(tmp_path, "none")
-        body = _read(target, ".agents/skills/status/SKILL.md")
-        assert "if `.agents/memory/MEMORY.md` exists" in body

@@ -15,20 +15,11 @@ Templates live in `templates/` and are copied into target projects by the scaffo
 ```
 templates/
 ├── base/               # always copied into target projects
-├── auto/               # agent memory files (memory tiers `auto` and higher)
+├── auto/               # agent memory files (--memory auto)
 ├── fallback/           # shared hooks/skills — rendered only with --no-plugin (ADR-010)
 ├── lifecycle/          # GitHub lifecycle enforcement (default; --lifecycle none opts out)
 ├── lifecycle-fallback/ # lifecycle guard hooks + skills for --no-plugin
-├── obsidian/           # vault overlay for both Obsidian-* presets
-├── graphify/           # Graphify overlay (implies obsidian)
-├── rag/                # tier-3 RAG memory overlay
-├── multi_model/        # CCR model-switching overlay (--multi-model)
-├── governance/         # AI governance overlay (--governance)
-├── observability/      # transcript metrics overlay (--observability)
-├── codex/              # per-surface wiring overlay (--agents codex)
-├── antigravity/        # per-surface wiring overlay (--agents antigravity)
-├── amp/                # per-surface wiring overlay (--agents amp)
-├── junie/              # per-surface wiring overlay (--agents junie)
+├── codex/              # Codex hooks and skills (--agents codex)
 └── presets/            # TOML preset definitions
 ```
 
@@ -61,9 +52,9 @@ Variables are defined by the wizard (`src/project_init/__main__.py`) and passed 
 
 ## Idempotency
 
-Re-running the wizard merges scaffold files into the target project. It does not delete unrelated project files, and it does not overwrite files in `memory/` or `vault/` (user content). `README.md` files inside those dirs are always refreshed.
+Re-running the wizard merges scaffold files into the target project. It does not delete unrelated project files, and it does not overwrite files in `memory/` (user content), nor in a `vault/` from an older scaffold. The `README.md` inside `memory/` is always refreshed.
 
-`main()` always passes a `conflicts` list into `scaffold(..., conflicts=...)`, which turns on overwrite protection (PI-179). `scaffold()` treats a file as user-owned — and so writes the fresh render as a `<file>.new` sibling instead of clobbering it — when the file already exists with differing content and either this is the **first** scaffold (no `.agents/config.yaml` recorded yet) or an unresolved `.new` sibling from an earlier run is still pending. The second condition keeps a re-run from silently overwriting a hand-written `CLAUDE.md` or `.agents/settings.json` that the user has not merged yet, so the data-loss window does not simply move to the second run. Protected paths are reported to the user as `(original, sibling)` pairs (the same conflict convention `project-init upgrade` uses). On an ordinary re-run with no pending conflicts, project-init-managed files are refreshed in place while `memory/`/`vault/` stay user-owned. For preserving local edits to managed files across template updates, use `project-init upgrade`, which does a full manifest-hash three-way diff.
+`main()` always passes a `conflicts` list into `scaffold(..., conflicts=...)`, which turns on overwrite protection (PI-179). `scaffold()` treats a file as user-owned — and so writes the fresh render as a `<file>.new` sibling instead of clobbering it — when the file already exists with differing content and either this is the **first** scaffold (no `.agents/config.yaml` recorded yet) or an unresolved `.new` sibling from an earlier run is still pending. The second condition keeps a re-run from silently overwriting a hand-written `CLAUDE.md` or `.agents/settings.json` that the user has not merged yet, so the data-loss window does not simply move to the second run. Protected paths are reported to the user as `(original, sibling)` pairs (the same conflict convention `project-init upgrade` uses). On an ordinary re-run with no pending conflicts, project-init-managed files are refreshed in place while `memory/` stays user-owned. For preserving local edits to managed files across template updates, use `project-init upgrade`, which does a full manifest-hash three-way diff.
 
 ## Strict mode
 
@@ -80,7 +71,7 @@ Strict mode renders all scaffold files into a temporary directory first. If vali
 | `created_date` | Auto | `2026-04-27` |
 | `project_init_url` | Package constant | `https://github.com/VytCepas/project-init` |
 | `language` | Wizard prompt | `python` |
-| `memory_stack` | Preset `vars.memory_stack` | `obsidian-only` |
+| `memory_stack` | Preset `vars.memory_stack` | `auto` |
 | `installed_mcps` | Always `none` — no MCP servers ship (2026-11-26) | `none` |
 | `installed_mcps_yaml` | Always `[]` (the descriptor's `mcps.installed` record) | `[]` |
 | `lint_command` | Derived from language | `uv run ruff check .` |
@@ -89,8 +80,6 @@ Strict mode renders all scaffold files into a temporary directory first. If vali
 | `python` | `"true"` if python, else `""` | conditional flag |
 | `node` | `"true"` if node, else `""` | conditional flag |
 | `go` | `"true"` if go, else `""` | conditional flag |
-| `graphify` | `"true"` if graphify preset, else `""` | conditional flag |
-| `obsidian` | `"true"` if obsidian layer, else `""` | conditional flag |
 
 ## Adding a new template variable
 

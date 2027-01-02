@@ -68,7 +68,7 @@ class TestSkillIndex:
         scaffold(target, preset, fallback_variables())
         content = (target / ".agents" / "skills" / "index.md").read_text()
         assert "start-task" in content
-        assert "session-summary" in content
+        assert "save-memory" in content
         assert "add-hook" in content
         assert "add-command" in content
         assert "github-workflow" in content

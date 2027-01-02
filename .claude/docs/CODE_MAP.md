@@ -32,7 +32,6 @@ Deterministic capabilities inventory (PI-374, ADR-017).
 - `def canonical_skills_with_source` — Return (name, source, description) for every skill the scaffold ships.
 - `def canonical_skills` — Return (name, description) for every skill the scaffold ships.
 - `def canonical_hooks` — (event, script) pairs for the always-on hooks.
-- `def surface_hooks` — (hook file, events) for the GUI surfaces selected via --agents (#366).
 - `def render` — The CAPABILITIES.md content for a scaffold described by *variables*.
 - `def emit` — Write .agents/CAPABILITIES.md.
 
@@ -78,14 +77,6 @@ Central rich styling for the interactive wizard.
 - `def check_branch_protection` — The ``ci-gate`` job's check is required on the default branch, where GitHub can be read.
 - `def collect_checks` — Run every check against *target* and return the results in report order.
 - `def run_doctor` — Print the health-check report for *target*; return 1 if any check FAILs.
-
-### `project_init/governance.py`
-
-Deterministic AIBOM generation for the governance overlay (ADR-018, #412).
-
-- `def extract_ccr_routes` — Parse a claude-code-router ``config.json`` into detected routes.
-- `def render_aibom` — Build the AIBOM markdown from the recorded selection + emitted overlays.
-- `def emit` — Write ``.agents/governance/ai-bom.generated.md``.
 
 ### `project_init/host_profile.py`
 
@@ -174,7 +165,7 @@ Core scaffolding logic — pure functions, no user interaction.
 - `def generate_preset` — Write a starter company preset that extends *extends* (#252).
 - `def normalize_memory_stack` — Canonical stack name for *memory_stack*, resolving permanent aliases.
 - `def memory_tier` — Descriptor tier number for *memory_stack* (#498, ADR-024).
-- `def memory_layers` — Template layers contributed by the memory backend (#466, #497).
+- `def memory_layers` — Template layers contributed by the memory backend (#466, #497): ``auto`` or none.
 - `def overlay_layers` — Extra template layers appended to a preset beyond its base definition.
 - `def marketplace_source_vars` — Host-aware plugin-marketplace source fields for settings.json (ADR-013, #248).
 - `def slugify` — Kebab-case *name* for identifier-ish template slots (deploy app names).
@@ -189,24 +180,12 @@ Core scaffolding logic — pure functions, no user interaction.
 Stable access to the machine-readable descriptor contract schemas (#786).
 
 - `def descriptor_schema_path` — Absolute path to the descriptor (``config.yaml``) JSON Schema.
-- `def usage_event_schema_path` — Absolute path to the usage-event (``usage.jsonl`` line) JSON Schema.
 - `def load_descriptor_schema` — Parsed descriptor JSON Schema — validate an emitted ``config.yaml`` against it.
-- `def load_usage_event_schema` — Parsed usage-event JSON Schema — validate one ``usage.jsonl`` line against it.
 
 ### `project_init/subcommands.py`
 
 project-init subcommands: upgrade / add / remove / preset / doctor.
 
-
-### `project_init/surfaces.py`
-
-Per-surface agent-config generation (ADR-017, PI-366).
-
-- `def render_cursor_hooks` — Render `.cursor/hooks.json` (version 1).
-- `def render_antigravity_hooks` — Render `.agents/hooks.json` for Antigravity's ``safety-gate`` model.
-- `def surface_files` — All files to write for a selected *surface*: {relpath: content}.
-- `def planned_files` — Map a selection to ``{relpath: content}``.
-- `def emit` — Write the per-surface config files into *target*.
 
 ### `project_init/upgrade.py`
 
@@ -233,10 +212,8 @@ Per-surface agent-config generation (ADR-017, PI-366).
 project-init variable resolution: flag→prompt→preset precedence + template context.
 
 - `class ScaffoldInputs` — The resolved wizard inputs as one named record (PI-190).
-- `def rag_gate_variables` — The rag_wired/rag_unwired template gates (#849).
 - `def resolve_delivery` — Normalize a delivery value; default 'prototype'.
 - `def resolve_deploy` — Normalize a deploy target; default 'none'.
-- `def resolve_iac` — Normalize an --iac value; default 'none'. Raises ValueError on an unknown tool.
 - `def resolve_agents` — Parse/validate an --agents value; claude is always included first.
 - `def agent_layers` — Template layers contributed by the selected agents (no fallback).
 - `def deploy_identity_error` — Schema-pattern gate for the captured deploy identity (PI-899).

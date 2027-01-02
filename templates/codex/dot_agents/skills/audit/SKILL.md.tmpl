@@ -90,7 +90,7 @@ For every SKILL.md in `.agents/skills/*/`:
    - None: no lint/test steps expected
 2. **PR validation workflow** — if `validate-pr.yml` exists, check its title regex matches the format in project-init.md
 
-### 2.8 Memory and vault
+### 2.8 Memory
 
 1. **MEMORY.md exists** and is a valid index (links to files that exist)
 2. **Broken links** — any `[text](file.md)` in MEMORY.md where file.md doesn't exist → `[FAIL]`

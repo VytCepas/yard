@@ -37,11 +37,9 @@ import json
 import os
 import re
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 # (the first two words of a command, ecosystem)
 _INSTALL_VERBS: dict[tuple[str, str], str] = {
@@ -337,60 +335,6 @@ _WAY_FOR_A_RIGHT_NAME = (
     "and install from that file (`uv sync`, `npm install`, `bun install`, "
     "`pip install -r requirements.txt`, `cargo build`)"
 )
-
-
-def _find_obs_dir(start: Path) -> Path | None:
-    """Locate the overlay marker dir (.agents/observability/), or None.
-
-    Prefers ``$CLAUDE_PROJECT_DIR``; otherwise walks up from *start* (the Bash
-    cwd, which may be a subdirectory after ``cd``), mirroring ``_find_config``.
-    """
-    env = os.environ.get("CLAUDE_PROJECT_DIR")
-    if env:
-        obs = Path(env) / ".agents" / "observability"
-        return obs if obs.is_dir() else None
-    for candidate in (start, *start.parents):
-        obs = candidate / ".agents" / "observability"
-        if obs.is_dir():
-            return obs
-    return None
-
-
-def _redact_command(command: str) -> str:
-    """Truncate to 500 chars and redact common secret patterns."""
-    cmd = command[:500]
-    cmd = re.sub(r"(?i)(token|key|secret|password|auth|api_key)=[\w-]+", r"\1=***", cmd)
-    return re.sub(r"://[^@]+@", r"://***@", cmd)
-
-
-def usage_log(payload: dict, root: Path, decision: str, command: str) -> None:
-    """Append a self-log line iff the observability overlay is installed (#406).
-
-    Shipped-always-dormant: no-ops unless ``.agents/observability/`` exists.
-    Uses the *already-parsed* ``payload`` (no second stdin read) and is fully
-    fail-open — it must never raise or block the guard.
-    """
-    try:
-        obs = _find_obs_dir(root)
-        if obs is None:
-            return
-        line = {
-            # time.gmtime keeps this portable across every Python 3 (no
-            # datetime.UTC, which is 3.11+) — scaffolded projects may run older.
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "hook": "package_guard",
-            "event": "PreToolUse",
-            "project": str(obs.parent.parent),
-            "decision": decision,
-            "command": _redact_command(command),
-        }
-        session = payload.get("session_id") or os.environ.get("CLAUDE_SESSION_ID")
-        if session:
-            line["session"] = session
-        with (obs / "usage.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(line) + "\n")
-    except Exception:  # noqa: BLE001 — logging must never break the guard
-        return
 
 
 def _quoted(text: str, i: int, escapes: bool) -> int:
@@ -746,20 +690,10 @@ def main() -> int:
     if not command:
         return 0
     mode = payload.get("permission_mode") or payload.get("permissionMode") or ""
-    root = Path(payload.get("cwd") or ".")
     try:
         verdict = evaluate(command, mode)
     except Exception:  # noqa: BLE001 — guardrail must never break the session
         verdict = None
-
-    decision = "allow"
-    if verdict is not None:
-        raw_decision = verdict.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
-        decision = "block" if raw_decision == "deny" else raw_decision
-
-    # Self-log this firing from the same parsed payload (no second stdin read,
-    # #406). Dormant unless the observability overlay is installed; fail-open.
-    usage_log(payload, root, decision, command)
 
     if verdict is not None:
         sys.stdout.write(json.dumps(verdict))

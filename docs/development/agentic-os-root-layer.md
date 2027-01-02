@@ -10,6 +10,9 @@ One-page sketch of the cross-project layer that sits *above* `project_init`.
 Decision recorded in [ADR-025](../decisions/0025-agentic-os-root-layer.md);
 this note is the buildable picture for when it is greenlit. **Not built yet.**
 
+> **2027-01:** [ADR-035](../decisions/0035-remove-unused-options.md) retired the vault, graph and RAG tiers, so new projects
+> have tier 0 only. Read every mention of tiers 1–3 below as history.
+
 ## Shape (one diagram)
 
 ```

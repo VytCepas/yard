@@ -18,13 +18,12 @@ AGENTS.md	governance	redirects every agent to CLAUDE.md
 .claude/**	governance	the generated mirror of .agents/ that Claude Code actually loads
 .claude-plugin/**	installer	the plugin marketplace manifest: what every install of the plugins fetches
 plugins/**	hook	the plugin payloads (guard hooks, their wiring, skills) installed into Claude Code on users' machines, and their version locks
-templates/**/hooks/**	hook	every hook shipped into scaffolded projects: prod_guard, package_guard, the lifecycle and graphify guards, git hooks
-templates/**/scripts/**	hook	scripts shipped into scaffolded projects: lifecycle push/merge scripts, hook installers, governance and memory gates
+templates/**/hooks/**	hook	every hook shipped into scaffolded projects: prod_guard, package_guard, the lifecycle guards, git hooks
+templates/**/scripts/**	hook	scripts shipped into scaffolded projects: lifecycle push/merge scripts, hook installers, memory gates
 templates/**/skills/**	instructions	agent instructions shipped into every project and synced into plugins/; github_workflow and start_task carry the merge lifecycle
 templates/**/rules/**	instructions	agent rules loaded into every scaffolded project's sessions
 templates/base/AGENTS.md.tmpl	instructions	the canonical instructions of every scaffolded project
 templates/base/CLAUDE.md.tmpl	instructions	the Claude Code entry point of every scaffolded project
-templates/antigravity/dot_agents/AGENTS.md.tmpl	instructions	the Antigravity surface's instructions
 templates/base/dot_agents/project-init.md.tmpl	instructions	workflow and lifecycle rules of every scaffolded project
 templates/base/dot_agents/agents/**	instructions	subagent specs shipped into every project, the code reviewer included
 templates/base/dot_agents/settings.json.tmpl	hook	wires the shipped guards to Claude Code events
@@ -51,10 +50,6 @@ tools/sync_plugin.py	installer	builds the plugin payloads from templates/ and re
 tools/sync_agents_from_templates.py	installer	declares which .agents/ files must equal their templates, and writes them
 tools/sync_claude_dir.py	installer	writes the .claude/ mirror Claude Code loads
 tools/generate_codeowners.py	ci-gate	derives .github/CODEOWNERS from this register
-tools/pinned-third-party.toml	installer	pinned versions of the third-party tools the scaffold installs
-tools/check-third-party-updates.py	ci-gate	run by a scheduled workflow with write permission
-tools/propose-third-party-bumps.sh	ci-gate	run by a scheduled workflow with write permission; opens bump PRs
-tools/approve-pending-bump-runs.sh	approval	approves queued workflow runs on bot PRs
 .githooks/**	ci-gate	this repo's pre-commit and pre-push gates
 justfile	ci-gate	the command surface CI and the git hooks run
 pyproject.toml	release	package version, dependencies, wheel contents, and the ruff/pytest/coverage config CI enforces

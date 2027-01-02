@@ -41,7 +41,7 @@ _OUR_RECORD = "# ADR-009: a decision the team wrote\n"
 _SCAFFOLD_ARGS = [
     "--non-interactive",
     "--preset",
-    "obsidian-only",
+    "auto",
     "--name",
     "renames",
     "--description",
@@ -49,11 +49,8 @@ _SCAFFOLD_ARGS = [
     "--language",
     "python",
     "--no-plugin",
-    "--governance",
-    "--iac",
-    "opentofu",
     "--agents",
-    "claude,codex,junie",
+    "claude,codex",
 ]
 
 
@@ -143,7 +140,7 @@ def upgraded(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, set[str]]:
 def test_the_scaffold_before_had_the_old_names(upgraded: tuple[Path, set[str]]) -> None:
     """Guards the fixture: a scaffold that never had the old names proves nothing."""
     _target, had = upgraded
-    for must in (".agents/scripts/monitor_pr.sh", ".agents/hooks/_py.sh", "PLAN.md", "infra"):
+    for must in (".agents/scripts/monitor_pr.sh", ".agents/hooks/_py.sh", "PLAN.md"):
         assert must in had, f"the {_BEFORE[:7]} scaffold has no {must}"
 
 
@@ -188,11 +185,14 @@ _OLD_TOKEN = re.compile(
         for o, _n in sorted(RENAMED_LEAVES, key=lambda p: -len(p[0]))
         if o not in {Path(s).name for s in SHIMMED_OLD_PATHS}
     )
-    + r"|docs/adr/|\.agents/docs/decisions/|skills/INDEX\.md|CODE_MAP\.md|NIST_RMF_CROSSWALK|AI_USAGE_POLICY"
-    + r"|working-directory: infra|\"infra/\*\*\")(?![A-Za-z0-9_])"
+    + r"|docs/adr/|\.agents/docs/decisions/|skills/INDEX\.md|CODE_MAP\.md)(?![A-Za-z0-9_])"
 )
 # Never compared or touched by an upgrade, or not the project's own text.
 _UNREAD = (".git/", ".agents/memory/", ".agents/vault/", "vendor/", "gates/naming.baseline")
+# Skills ADR-035 removed: the upgrade leaves the project's copies as they were.
+_RETIRED = re.compile(
+    r"^\.(agents|claude)/skills/(diagram|report_upstream_issue|session_summary|status)/"
+)
 
 
 def test_nothing_in_the_project_names_an_old_path(upgraded: tuple[Path, set[str]]) -> None:
@@ -201,12 +201,15 @@ def test_nothing_in_the_project_names_an_old_path(upgraded: tuple[Path, set[str]
     hits: list[str] = []
     for f in sorted(p for p in target.rglob("*") if p.is_file()):
         rel = f.relative_to(target).as_posix()
-        if rel.startswith(_UNREAD) or rel in SHIMMED_OLD_PATHS:
+        if rel.startswith(_UNREAD) or rel in SHIMMED_OLD_PATHS or _RETIRED.match(rel):
             continue
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
+        if f.name == ".upgrade-base.json":
+            kept = {k: v for k, v in json.loads(text).items() if not _RETIRED.match(k)}
+            text = json.dumps(kept)
         hits += [f"{rel}: {m.group(1)}" for m in _OLD_TOKEN.finditer(text)]
     assert not hits, "old names still referenced:\n" + "\n".join(hits[:40])
 

@@ -25,13 +25,11 @@ from project_init.scaffold import (
 from project_init.schema import (
     descriptor_schema_path,
     load_descriptor_schema,
-    load_usage_event_schema,
-    usage_event_schema_path,
 )
 from project_init.variables import _MEMORY_STACKS
 
 
-def _render_full(tmp_path: Path, memory: str = "obsidian-graphify-rag") -> dict:
+def _render_full(tmp_path: Path, memory: str = "auto") -> dict:
     """Render a scaffold exercising every contract surface and return its config."""
     inputs = ScaffoldInputs(
         project_name="conformance-service",
@@ -49,8 +47,6 @@ def _render_full(tmp_path: Path, memory: str = "obsidian-graphify-rag") -> dict:
         lifecycle="github",
         delivery="service",
         deploy="cloud-run",
-        governance=True,
-        observability=True,
     )
     preset = load_preset("core")
     variables = _build_variables(preset, inputs)
@@ -76,7 +72,7 @@ def test_scaffolded_config_validates_against_descriptor_schema(tmp_path: Path):
         agents=["claude"],
         no_plugin=False,
         profile="individual",
-        memory="obsidian-graphify-rag",
+        memory="auto",
         lifecycle="github",
         delivery="service",
     )
@@ -127,11 +123,7 @@ class TestContractSurfaceLocations:
         mem = _render_full(tmp_path)["memory"]["memory_path"]
         assert mem.startswith(".agents/"), f"memory_path relocated: {mem}"
 
-    def test_observability_path_declared_under_agents(self, tmp_path: Path):
-        obs = _render_full(tmp_path)["observability"]["path"]
-        assert obs.startswith(".agents/"), f"observability.path relocated: {obs}"
-
-    @pytest.mark.parametrize("surface", ["config.yaml", "memory", "governance"])
+    @pytest.mark.parametrize("surface", ["config.yaml", "memory", "vault", "governance"])
     def test_single_source_surfaces_excluded_from_claude(self, tmp_path: Path, surface: str):
         _render_full(tmp_path)
         # These live in exactly one place (.agents/); the .claude/ projection
@@ -152,10 +144,12 @@ class TestContractVersionAndBlocks:
         assert config["deploy"]["target"] == "cloud-run"
         assert config["deploy"]["app"], "deploy.app drives the cloud-status probe"
 
-    def test_emits_hooks_expected_and_observability_path(self, tmp_path: Path):
+    def test_emits_hooks_expected(self, tmp_path: Path):
         config = _render_full(tmp_path)
         assert config["hooks"]["expected"]
-        assert config["observability"]["path"]
+        assert "observability" not in config, (
+            "retired in ADR-035: read from old files, never written"
+        )
 
     def test_emits_ci_block(self, tmp_path: Path):
         # PI-828: the optional non-forge CI endpoint. Emitted empty — a reader
@@ -222,10 +216,8 @@ class TestContractVersionAndBlocks:
             assert "silent" in lowered, f"{surface} does not say what happens where it is silent"
 
     def test_does_not_overload_the_governance_boolean(self, tmp_path: Path):
-        # harbor contracts/marker.md: `governance` is already a project-init
-        # boolean (the ADR-018 overlay gate). The marker must not reuse the name
-        # — this scaffold renders WITH governance=True, so a collision would
-        # show up here as a stray top-level key.
+        # harbor contracts/marker.md: `governance` was a project-init boolean
+        # (ADR-018) that old configs still carry. The marker must not reuse the name.
         assert "governance" not in _render_full(tmp_path)
 
 
@@ -271,12 +263,8 @@ class TestSchemaAccessor:
         }
         jsonschema.validate(instance=descriptor, schema=schema)
 
-    def test_usage_event_schema_loads(self):
-        assert load_usage_event_schema()["type"] == "object"
-
     def test_schema_files_resolve_to_existing_paths(self):
         assert descriptor_schema_path().is_file()
-        assert usage_event_schema_path().is_file()
 
     def test_schemas_are_force_included_in_the_wheel(self):
         # The accessor resolves from an installed package only if the JSON ships
@@ -303,9 +291,15 @@ def _valid(descriptor: dict) -> bool:
     return jsonschema.Draft7Validator(load_descriptor_schema()).is_valid(descriptor)
 
 
-# Every stack a memory block can carry: the recognised stacks and their permanent
-# aliases, minus `none`, which contract v2 expresses by having no block at all.
-_LADDER_STACKS = tuple(s for s in (*_MEMORY_STACKS, *_MEMORY_STACK_ALIASES.keys()) if s != "none")
+# Every stack a memory block can carry, with its tier. Only `auto` is written today; the
+# rest are retired (ADR-035) but stay valid, because contract v2 is additive only.
+_LADDER = {
+    "auto": 0,
+    "obsidian": 1,
+    "obsidian-only": 1,
+    "obsidian-graphify": 2,
+    "obsidian-graphify-rag": 3,
+}
 
 
 class TestMemoryStackIsTheSourceOfTruth:
@@ -334,22 +328,23 @@ class TestMemoryStackIsTheSourceOfTruth:
         # the reverse) is the drift #988 item 1 measured.
         schema = load_descriptor_schema()
         enum = schema["properties"]["memory"]["properties"]["stack"]["enum"]
-        assert set(enum) == set(_LADDER_STACKS)
+        assert set(enum) == set(_LADDER)
+        assert set(enum) == {s for s in (*_MEMORY_STACKS, *_MEMORY_STACK_ALIASES) if s != "none"}
 
-    @pytest.mark.parametrize("stack", _LADDER_STACKS)
+    @pytest.mark.parametrize("stack", _LADDER)
     @pytest.mark.parametrize("tier", range(4))
-    def test_schema_accepts_exactly_the_tier_the_scaffolder_derives(self, stack: str, tier: int):
-        # Behavioural, so the schema's allOf and memory_tier() are checked as one
-        # table without parsing either.
+    def test_schema_accepts_exactly_the_tier_of_each_stack(self, stack: str, tier: int):
         memory = {"tier": tier, "stack": stack, "memory_path": ".agents/memory"}
-        assert _valid(_memory_descriptor(memory)) is (tier == int(memory_tier(stack)))
+        assert _valid(_memory_descriptor(memory)) is (tier == _LADDER[stack])
+
+    def test_the_scaffolder_derives_the_tier_the_schema_wants(self):
+        assert int(memory_tier("auto")) == _LADDER["auto"]
 
     def test_the_one_character_tier_edit_is_invalid(self, tmp_path: Path):
-        # The issue's reproduction: a tier-2 project with `tier` edited to 0 and
-        # `stack` left at obsidian-graphify.
-        config = _render_full(tmp_path, memory="obsidian-graphify")
+        # The issue's reproduction: `tier` edited while `stack` still names the profile.
+        config = _render_full(tmp_path)
         assert _valid(config), "control: the unedited render must be valid"
-        config["memory"]["tier"] = 0
+        config["memory"]["tier"] = 1
         assert not _valid(config)
 
     def test_none_is_expressed_by_absence_never_as_a_stack(self):

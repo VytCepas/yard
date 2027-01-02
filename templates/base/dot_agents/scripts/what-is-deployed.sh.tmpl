@@ -1,4 +1,4 @@
-{{#if deploy_container}}#!/usr/bin/env bash
+{{#if deploy_cloud_run}}#!/usr/bin/env bash
 # what-is-deployed.sh — show what's deployed where, from the GitHub Deployments API
 # (ADR-015). The DESIRED model is deploy/environments.yaml; the ACTUAL state is
 # the latest deployment + status per environment. An agent reads this instead of
@@ -58,4 +58,4 @@ if [ "$any" -eq 0 ]; then
   echo "No GitHub Deployments found. If a platform (Vercel/Render/Fly/…) owns your"
   echo "deploy, check its dashboard/CLI for live state — GitHub won't have records."
 fi
-{{/if deploy_container}}
+{{/if deploy_cloud_run}}

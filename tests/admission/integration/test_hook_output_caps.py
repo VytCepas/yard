@@ -42,7 +42,7 @@ def _make_workdir(tmp_path: Path, *hooks: str) -> Path:
     work = tmp_path / "work"
     hooks_dir = work / ".agents" / "hooks"
     hooks_dir.mkdir(parents=True)
-    for name in (*hooks, "usage-log.sh"):
+    for name in hooks:
         shutil.copy(_HOOKS_SRC / name, hooks_dir / name)
     # python-resolve.sh lives in the base layer (always copied by the scaffolder).
     shutil.copy(

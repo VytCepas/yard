@@ -64,6 +64,9 @@ from project_init.cli_parser import (
     _reject_retired_mcp_flags as _reject_retired_mcp_flags,
 )
 from project_init.cli_parser import (
+    _reject_retired_options as _reject_retired_options,
+)
+from project_init.cli_parser import (
     _require_non_interactive_args as _require_non_interactive_args,
 )
 from project_init.cli_parser import (
@@ -123,25 +126,10 @@ from project_init.variables import (
     _DELIVERY_SUMMARY as _DELIVERY_SUMMARY,
 )
 from project_init.variables import (
-    _DEPLOY_CONTAINER as _DEPLOY_CONTAINER,
-)
-from project_init.variables import (
-    _DEPLOY_OIDC as _DEPLOY_OIDC,
-)
-from project_init.variables import (
     _DEPLOY_SUMMARY as _DEPLOY_SUMMARY,
 )
 from project_init.variables import (
     _DEPLOY_TARGETS as _DEPLOY_TARGETS,
-)
-from project_init.variables import (
-    _IAC_ALIASES as _IAC_ALIASES,
-)
-from project_init.variables import (
-    _IAC_OPTIONS as _IAC_OPTIONS,
-)
-from project_init.variables import (
-    _IAC_SUMMARY as _IAC_SUMMARY,
 )
 from project_init.variables import (
     _LANGUAGE_COMMANDS as _LANGUAGE_COMMANDS,
@@ -206,9 +194,6 @@ from project_init.variables import (
     _validate_review_cycles as _validate_review_cycles,
 )
 from project_init.variables import (
-    _warn_unevaluated_memory_tier as _warn_unevaluated_memory_tier,
-)
-from project_init.variables import (
     agent_layers as agent_layers,
 )
 from project_init.variables import (
@@ -222,9 +207,6 @@ from project_init.variables import (
 )
 from project_init.variables import (
     resolve_deploy as resolve_deploy,
-)
-from project_init.variables import (
-    resolve_iac as resolve_iac,
 )
 
 # Re-exported for backward compat (importers of project_init.__main__).
@@ -250,12 +232,6 @@ from project_init.wizard_prompts import (
     _choose_docs_interactive as _choose_docs_interactive,
 )
 from project_init.wizard_prompts import (
-    _choose_governance_interactive as _choose_governance_interactive,
-)
-from project_init.wizard_prompts import (
-    _choose_iac_interactive as _choose_iac_interactive,
-)
-from project_init.wizard_prompts import (
     _choose_lifecycle_interactive as _choose_lifecycle_interactive,
 )
 from project_init.wizard_prompts import (
@@ -263,12 +239,6 @@ from project_init.wizard_prompts import (
 )
 from project_init.wizard_prompts import (
     _choose_mise_interactive as _choose_mise_interactive,
-)
-from project_init.wizard_prompts import (
-    _choose_multi_model_interactive as _choose_multi_model_interactive,
-)
-from project_init.wizard_prompts import (
-    _choose_observability_interactive as _choose_observability_interactive,
 )
 from project_init.wizard_prompts import (
     _choose_preset_interactive as _choose_preset_interactive,
@@ -310,9 +280,6 @@ from project_init.wizard_prompts import (
     _prompt_validated as _prompt_validated,
 )
 from project_init.wizard_prompts import (
-    _resolve_iac_interactive as _resolve_iac_interactive,
-)
-from project_init.wizard_prompts import (
     _resolve_overlays_interactive as _resolve_overlays_interactive,
 )
 from project_init.wizard_prompts import (
@@ -323,10 +290,6 @@ from project_init.wizard_prompts import (
 # to the `KNOWN` list in templates/base/dot_github/workflows/ci.yml.tmpl, which
 # derives the test matrix from it — test_python_version_pins.py fails on drift.
 # The first entry is the default floor when nothing else declares one.
-
-
-# Per-tier "you run later" next-step for the chosen memory backend (#497). Only
-# obsidian-graphify needs a one-time install; the rest are pure files.
 
 
 # Wizard-explanation standard (#472, ADR-023): every selectable concern explains
@@ -424,6 +387,7 @@ def _cli(argv: list[str]) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     _reject_retired_mcp_flags(args, parser)
+    _reject_retired_options(args, parser)
 
     presets = list_presets()
     if not presets:
@@ -465,9 +429,8 @@ def _cli(argv: list[str]) -> int:
     # should fail without leaving an empty dir behind.
     preset = _select_preset(args, parser, presets)
     # Memory backend fallback when --memory is absent (#466): the preset's stack
-    # (obsidian-only/obsidian-graphify/core's "none"), default auto; a tier above 0
-    # needs --unevaluated-memory-tiers (I10, ADR-033).
-    preset_memory = _resolve_preset_memory(preset, parser, args)
+    # (core's "none"), default auto.
+    preset_memory = _resolve_preset_memory(preset, parser)
     # Lifecycle-tier fallback when --lifecycle is absent (#476): the preset's
     # tier (a preset may set lifecycle = "none" to be minimal), default "github".
     preset_lifecycle = _resolve_preset_lifecycle(preset, parser)
@@ -500,26 +463,12 @@ def _cli(argv: list[str]) -> int:
             cli_deploy_region=args.deploy_region,
             cli_deploy_health_url=args.deploy_health_url,
             target=target,
-            preset_name=str(preset.get("name", "")),
             # BOX-1 (harbor contracts/host-profile.md): advisory defaults from
             # the box; every failure path is None and changes nothing.
             box_profile=load_box_profile(),
-            cli_overlays=(
-                args.delivery,
-                args.deploy,
-                args.iac,
-                args.multi_model,
-                # Pre-seed governance from the CLI flag OR the chosen preset's
-                # [vars] so a `governed`-preset run skips the prompt instead of
-                # asking and then silently overriding the answer (the preset var
-                # enables the layer regardless). Keeps the prompt honest and the
-                # recorded variable aligned with the effective layer set.
-                args.governance or bool(preset.get("vars", {}).get("governance")),
-                args.observability,
-            ),
+            cli_overlays=(args.delivery, args.deploy),
             memory_flag=_normalize_memory(args.memory),
             preset_memory=preset_memory,
-            allow_unevaluated_memory=args.unevaluated_memory_tiers,
             lifecycle_flag=_normalize_lifecycle(args.lifecycle),
             preset_lifecycle=preset_lifecycle,
             no_docs=args.no_docs,
@@ -547,19 +496,11 @@ def _cli(argv: list[str]) -> int:
     # restores the shared hooks/skills copies via the fallback layer
     # (PI-165, ADR-010 cutover). The preset dict is copied so the loaded
     # definition stays pristine.
-    # Governance can be turned on by the CLI flag OR by the `governed` preset's
-    # [vars] (ADR-018, #410). The flag wins; otherwise fall back to the preset
-    # var. Resolve it here so the appended layer matches the recorded variable
-    # that _build_variables() computes with the same precedence.
-    governance_on = inputs.governance or bool(preset.get("vars", {}).get("governance"))
     extra_layers = overlay_layers(
         inputs.agents,
         no_plugin=inputs.no_plugin,
         memory_stack=inputs.memory,
         lifecycle=inputs.lifecycle != "none",
-        multi_model=inputs.multi_model,
-        governance=governance_on,
-        observability=inputs.observability,
     )
     if extra_layers:
         preset = {**preset, "layers": list(preset["layers"]) + extra_layers}

@@ -6,7 +6,7 @@ project-init itself puts in the target directory.
 
 The lifecycle-on case is a distinct guard: the default scaffold enables the
 GitHub lifecycle overlay, which ships ``.agents/hooks/dag_workflow.py`` — a file
-the base/obsidian-only case never emits. Since the scaffolded ``ruff.toml``
+the base case never emits. Since the scaffolded ``ruff.toml``
 selects ``S`` (bandit) and lints ``.agents/**``, that hook's ``subprocess.run``
 calls tripped ``S603`` and turned a fresh project's ``just lint`` red on the
 first push until the calls were annotated. Lint the config the CLI actually
@@ -71,7 +71,7 @@ def _ruff_check(target: Path) -> subprocess.CompletedProcess:
 def test_ruff_passes_on_freshly_scaffolded_python_project(tmp_target: Path):
     scaffold(
         tmp_target,
-        load_preset("obsidian-only"),
+        load_preset("auto"),
         make_variables(language="python", python="true", node="", go=""),
     )
     assert (tmp_target / "ruff.toml").is_file()
@@ -88,10 +88,10 @@ def test_ruff_passes_with_lifecycle_hooks(tmp_target: Path):
 
     Reproduces the CLI's layer assembly (preset + lifecycle overlay) so
     ``.agents/hooks/dag_workflow.py`` is emitted and actually linted — the file
-    the obsidian-only guard above never covers.
+    the guard above never covers.
     """
-    preset = load_preset("obsidian-only")
-    stack = preset.get("vars", {}).get("memory_stack", "obsidian-only")
+    preset = load_preset("auto")
+    stack = preset.get("vars", {}).get("memory_stack", "auto")
     extra = overlay_layers([], no_plugin=False, memory_stack=stack, lifecycle=True)
     preset = {**preset, "layers": [*preset["layers"], *extra]}
     scaffold(

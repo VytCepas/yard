@@ -187,8 +187,3 @@ code-map:
 install *ARGS:
     uv run --no-python-downloads --no-project --python '>=3.11' python tools/host_install.py "$@"
 
-# advisory: show drift between personal ~/.claude/skills copies and their
-# template source (PI-681). Not a gate — the personal dir is outside VCS.
-[doc("show drift between personal ~/.claude/skills copies and their template source (advisory)")]
-skill-drift:
-    uv run python tools/skill_drift.py

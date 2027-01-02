@@ -10,7 +10,6 @@ start-docs-dir	.agents/docs/`](.agents/docs/)	none	-	pointer, not a rule
 start-code-map	what each module does	none	-	reading order; CI only checks the map is current (Python)
 start-code-map-make	generates a module map	none	-	reading order; nothing can observe a read
 start-capabilities	generated inventory of the hooks and skills	none	-	pointer, not a rule
-start-vault	human workspace	none	-	pointer, not a rule
 start-generated-wiring	do not hand-edit it	none	-	no drift check in a scaffold; upgrade parks an edited file as a conflict
 skills-load	load only the one that matches	none	-	choice of skill is not observable from the repo
 precedence	**Precedence**	none	-	an instruction about which text wins; nothing deterministic to check

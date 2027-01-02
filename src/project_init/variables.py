@@ -1,6 +1,6 @@
 """project-init variable resolution: flag→prompt→preset precedence + template context.
 
-ScaffoldInputs, the pure resolvers (delivery/deploy/iac/agents/profile), the
+ScaffoldInputs, the pure resolvers (delivery/deploy/agents/profile), the
 per-language command table, and _build_variables/_resolve_inputs live here so the
 most bug-prone surface (the ignored-flags class the 2026-07 review flagged) is a
 leaf module, isolated from the CLI spine (__main__) and the wizard prompts
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -52,11 +51,9 @@ class ScaffoldInputs:
     no_plugin: bool
     profile: str
     no_egress: bool = False
-    # Memory backend (#466): the resolved memory_stack — "obsidian-only",
-    # "obsidian-graphify", or "none" (vault-free). Drives the obsidian/graphify
-    # overlays via overlay_layers() and the memory/obsidian/graphify gate vars.
-    # Resolved with precedence flag > interactive > preset var > "obsidian-only".
-    memory: str = "obsidian-only"
+    # Memory backend (#466): the resolved memory_stack, "auto" or "none".
+    # Resolved with precedence flag > interactive > preset var > "auto".
+    memory: str = "auto"
     # GitHub lifecycle tier (#476, ADR-021): "github" ships the issue→branch→PR
     # →review→merge automation (DAG hooks/scripts, board/wiki/validation
     # workflows, issue/PR templates, lifecycle skills); "none" declines it for a
@@ -77,19 +74,6 @@ class ScaffoldInputs:
     deploy_app: str = ""
     deploy_region: str = ""
     deploy_health_url: str = ""
-    # IaC overlay (ADR-015, opt-in): none | opentofu. Independent of delivery.
-    iac: str = "none"
-    # Multi-model switching overlay (ADR-016, epic #315, opt-in): scaffolds the
-    # claude-code-router config + setup-models.sh installer. Off by default.
-    multi_model: bool = False
-    # AI-governance overlay (ADR-018, epic #276, opt-in): scaffolds the
-    # governance-as-code layer (AUP/system-card docs + CI gate). Off by default.
-    # Distinct from the PI-145 CODEOWNERS/LICENSE governance prompts.
-    governance: bool = False
-    # Observability overlay (ADR-019, epic #269 Track A, opt-in): scaffolds the
-    # file-based usage-report layer (transcript parser + guarded self-log +
-    # stdlib HTML report). Off by default; no Docker/OTEL.
-    observability: bool = False
     # Docs tooling axis (#477, ADR-022): gates the local docs-preview configs
     # (mkdocs for python, typedoc for node) so a project can decline them. Opt-OUT
     # — default ON; the per-tool language gate still applies (mkdocs→python,
@@ -193,30 +177,6 @@ def _declared_python_floor(target: Path | None) -> str | None:
     return _python_floor_from_pyproject(target) or _python_floor_from_version_file(target)
 
 
-def rag_gate_variables(memory_stack: str, target: Path | None) -> dict[str, str]:
-    """The rag_wired/rag_unwired template gates (#849).
-
-    The full rag.md rule (~1.9KB) auto-loads every session, but until
-    `memory.rag_endpoint` is set in .agents/config.yaml the stack it describes
-    isn't wired — emit a one-line pointer instead. rag_endpoint is the durable
-    signal setup-rag.sh tells the operator to set (the index cache itself is
-    gitignored, so it can't gate re-renders on a fresh clone).
-    """
-    is_rag = memory_stack == "obsidian-graphify-rag"
-    wired = False
-    if is_rag and target:
-        cfg = target / ".agents" / "config.yaml"
-        if cfg.exists():
-            import re
-
-            m = re.search(r"(?m)^\s*rag_endpoint:([^#\n]*)", cfg.read_text(encoding="utf-8"))
-            wired = bool(m and m.group(1).strip())
-    return {
-        "rag_wired": "true" if (is_rag and wired) else "",
-        "rag_unwired": "true" if (is_rag and not wired) else "",
-    }
-
-
 def _python_floor_from_pyproject(target: Path | None) -> str | None:
     """The requires-python floor declared by an existing pyproject.toml, if any.
 
@@ -281,23 +241,14 @@ def _resolve_review_cycles(args: argparse.Namespace, effective_lifecycle: str) -
     return 2 if args.review_cycles is None else args.review_cycles
 
 
-_MEMORY_STACKS = (
-    "none",
-    "auto",
-    "obsidian-only",
-    "obsidian-graphify",
-    "obsidian-graphify-rag",
-)
+_MEMORY_STACKS = ("none", "auto")
 
 
 def _normalize_memory(value: str | None) -> str | None:
     """Normalize a --memory value to a canonical memory_stack, or None if unset.
 
-    Accepts the friendly ``obsidian`` alias for ``obsidian-only`` (#466).
-
     Delegates to ``scaffold.normalize_memory_stack`` rather than repeating the
-    mapping: two copies of the alias table is how #958 happened — this one was
-    right and the upgrade emit paths never consulted anything.
+    mapping: two copies of the alias table is how #958 happened.
     """
     if not value:
         return None
@@ -352,22 +303,12 @@ def resolve_delivery(raw: str | None, language: str) -> str:
     return value
 
 
-_DEPLOY_TARGETS = ("none", "cloud-run", "fly", "k8s", "registry", "custom")
-
-
-_DEPLOY_CONTAINER = ("cloud-run", "fly", "k8s", "custom")
-
-
-_DEPLOY_OIDC = ("cloud-run",)
+_DEPLOY_TARGETS = ("none", "cloud-run")
 
 
 _DEPLOY_SUMMARY = {
     "none": "my platform/PaaS deploys it, or not deployed via Actions yet (default)",
     "cloud-run": "Google Cloud Run (build one image, ship that exact image to prod)",
-    "fly": "Fly.io (build one image, ship that exact image to prod)",
-    "k8s": "Kubernetes (kubectl/helm set image to the built image)",
-    "registry": ("publish the image to GitHub Container Registry (GHCR) only — not a deployment"),
-    "custom": "container deploy with a TODO ship step you fill in",
 }
 
 
@@ -389,55 +330,13 @@ def resolve_deploy(raw: str | None, delivery: str) -> str:
     return value
 
 
-_IAC_OPTIONS = ("none", "opentofu")
-
-
-_IAC_ALIASES = {"tofu": "opentofu", "terraform": "opentofu"}
-
-
-_IAC_SUMMARY = {
-    "none": "no infrastructure-as-code scaffolding (default)",
-    "opentofu": (
-        "OpenTofu (open-source Terraform) starter under infrastructure/ + a plan preview "
-        "on each PR; applying stays manual"
-    ),
-}
-
-
-def resolve_iac(raw: str | None) -> str:
-    """Normalize an --iac value; default 'none'. Raises ValueError on an unknown tool.
-
-    `tofu`/`terraform` alias to `opentofu` (we always emit plain HCL run by the
-    OpenTofu binary — the license-safe default; ADR-015).
-    """
-    value = (raw or "").strip().lower() or "none"
-    value = _IAC_ALIASES.get(value, value)
-    if value not in _IAC_OPTIONS:
-        valid = ", ".join(_IAC_OPTIONS)
-        raise ValueError(f"invalid iac tool '{raw}'. Choose one of: {valid}")
-    return value
-
-
-_VALID_AGENTS = (
-    "claude",
-    "codex",
-    "ollama",
-    "cursor",
-    "antigravity",
-    "vscode",
-    "amp",
-    "junie",
-)
+_VALID_AGENTS = ("claude", "codex", "ollama", "vscode")
 
 
 _AGENT_SURFACES = (
     ("vscode", "VS Code (Claude extension; nothing extra is generated)"),
-    ("cursor", "Cursor (generated hooks)"),
-    ("antigravity", "Antigravity (skills layer + generated hooks)"),
     ("codex", "Codex (native overlay)"),
-    ("amp", "Amp (skills layer)"),
-    ("junie", "Junie (skills layer)"),
-    ("ollama", "Ollama (portable AGENTS.md; full harness via --multi-model)"),
+    ("ollama", "Ollama (portable AGENTS.md)"),
 )
 
 
@@ -666,17 +565,10 @@ def _build_variables(
     vscode = inputs.vscode
     agents = inputs.agents
     no_plugin = inputs.no_plugin
-    # Memory backend variable contract (#466) — derived from the resolved
-    # memory_stack, NOT the preset name/layers (which no longer carry obsidian/
-    # graphify). none → all empty; obsidian-only → obsidian; obsidian-graphify →
-    # obsidian + graphify. _backfill_variables and _migrate_semantic_config emit
-    # the same table so scaffold + upgrade never diverge.
+    # Memory backend variable contract (#466), derived from the resolved memory_stack,
+    # NOT the preset name. _backfill_variables and _migrate_semantic_config emit the
+    # same table so scaffold + upgrade never diverge.
     memory_stack = inputs.memory
-    # Tier 3 (obsidian-graphify-rag, ADR-024 §4) is a strict superset of tier 2,
-    # so it lights up obsidian + graphify too, then adds the rag seam on top.
-    is_rag = memory_stack == "obsidian-graphify-rag"
-    has_obsidian = memory_stack in ("obsidian-only", "obsidian-graphify", "obsidian-graphify-rag")
-    is_graphify = memory_stack in ("obsidian-graphify", "obsidian-graphify-rag")
     has_memory = memory_stack != "none"
     # GitHub lifecycle gate (#476, ADR-021): drives the lifecycle/lifecycle-fallback
     # overlays + every {{#if lifecycle}} block (settings hooks, pre-push branch
@@ -716,7 +608,6 @@ def _build_variables(
     python_image_tag = _pinned_python_patch(target) or python_floor
 
     return {
-        **rag_gate_variables(memory_stack, target),
         "python_floor": python_floor,
         "python_image_tag": python_image_tag,
         "python_version_pin": python_version_pin,
@@ -755,9 +646,8 @@ def _build_variables(
         "delivery_library": "true" if inputs.delivery == "library" else "",
         "delivery_service": "true" if inputs.delivery == "service" else "",
         "not_delivery_service": "" if inputs.delivery == "service" else "true",
-        # Deploy overlay (ADR-015, opt-in): the deploy.yml / environments.yaml
-        # templates gate on these. deploy_container = build-once-by-digest graph;
-        # deploy_registry = publish-image-only; both imply deploy_enabled.
+        # Deploy overlay (ADR-015, opt-in): deploy.yml, environments.yaml, their two
+        # scripts and the cloud-integration guide gate on deploy_cloud_run.
         "deploy_target": inputs.deploy,
         # Deploy identity (PI-899): captured values with derivations preserving
         # the pre-capture rendering (app = slug, region = us-central1,
@@ -766,18 +656,7 @@ def _build_variables(
         "deploy_app": inputs.deploy_app or (slugify(inputs.project_name) or "my-app"),
         "deploy_region": inputs.deploy_region or "us-central1",
         "deploy_health_url": inputs.deploy_health_url,
-        "deploy_enabled": "true" if inputs.deploy != "none" else "",
-        "deploy_container": "true" if inputs.deploy in _DEPLOY_CONTAINER else "",
-        "deploy_registry": "true" if inputs.deploy == "registry" else "",
         "deploy_cloud_run": "true" if inputs.deploy == "cloud-run" else "",
-        "deploy_fly": "true" if inputs.deploy == "fly" else "",
-        "deploy_k8s": "true" if inputs.deploy == "k8s" else "",
-        # IaC overlay (ADR-015, opt-in): infrastructure/ HCL skeleton + infrastructure.yml gate on this.
-        "iac": inputs.iac,
-        "iac_enabled": "true" if inputs.iac != "none" else "",
-        # Cloud-OIDC integration seam (#326): set whenever a deploy or IaC workflow
-        # authenticates to a cloud via OIDC, so the contract doc ships for them.
-        "cloud_oidc": ("true" if (inputs.deploy in _DEPLOY_OIDC or inputs.iac != "none") else ""),
         "memory_stack": memory_stack,
         "memory_tier": memory_tier(memory_stack),
         "memory": "true" if has_memory else "",
@@ -831,38 +710,11 @@ def _build_variables(
         "agents": ",".join(agents),
         "codex": "true" if "codex" in agents else "",
         "ollama": "true" if "ollama" in agents else "",
-        # Antigravity has a flag (it ships an .agents/skills layer + an AGENTS.md
-        # support note, PI-386). No flag for vscode: it generates nothing
-        # ("vscode" here would also collide with the VS Code var). Cursor/Amp/
-        # Junie flags gate only their AGENTS.md support-tier notes (2026-07 QA);
-        # Cursor's hooks are generated by surfaces.emit.
-        "antigravity": "true" if "antigravity" in agents else "",
-        "cursor": "true" if "cursor" in agents else "",
-        "amp": "true" if "amp" in agents else "",
-        "junie": "true" if "junie" in agents else "",
-        # The guard adapter is needed by every surface that wires a hook to it
-        # (codex + the GUI surfaces cursor/antigravity); PI-366.
-        "multi_agent": "true"
-        if any(a in agents for a in ("codex", "cursor", "antigravity"))
-        else "",
+        # No flag for vscode: it generates nothing, and one would collide with the
+        # VS Code var below.
+        # The guard adapter ships for the surface that wires a hook to it (PI-366).
+        "multi_agent": "true" if "codex" in agents else "",
         "other_agents": "true" if len(agents) > 1 else "",
-        # Multi-model switching overlay (ADR-016, #351): gates the multi_model
-        # layer; recorded in config.yaml's variables block so `upgrade` re-derives
-        # the same layer set (PI-189), exactly like the agents overlay.
-        "multi_model": "true" if inputs.multi_model else "",
-        # AI-governance overlay (ADR-018, #410): gates the governance layer and is
-        # recorded so `upgrade` re-derives the same set. Unlike multi_model it can
-        # also come from a preset's [vars] (the `governed` preset) — the CLI flag
-        # takes precedence, falling back to the preset var. Mirror this resolution
-        # in overlay_layers() at the call sites (scaffold + upgrade) so the layer
-        # and the recorded variable can never disagree.
-        "governance": "true"
-        if (inputs.governance or preset.get("vars", {}).get("governance"))
-        else "",
-        # Observability overlay (ADR-019, #404): gates the observability layer
-        # and is recorded so `upgrade` re-derives the same set, exactly like
-        # multi_model. A flag-only overlay (no preset var in v1).
-        "observability": "true" if inputs.observability else "",
         # Distribution profile (ADR-013, #247): recorded + drives delivery.
         # Enforcement is hard for every profile (ADR-031); is_enforcement_lowered
         # records an explicit --enforcement advisory so it is never by omission.
@@ -887,9 +739,6 @@ def _build_variables(
         # Inverse flag: the template engine has no else-branch, and without
         # --vscode the gitignore must keep personal .vscode/ fully ignored.
         "vscode_off": "" if vscode else "true",
-        "graphify": "true" if is_graphify else "",
-        "obsidian": "true" if has_obsidian else "",
-        "rag": "true" if is_rag else "",
         "license_mit": "true" if license_choice == "mit" else "",
         "license_apache": "true" if license_choice == "apache-2.0" else "",
         "license_proprietary": "true" if license_choice == "proprietary" else "",
@@ -926,7 +775,6 @@ def _resolve_inputs(
     try:
         delivery = resolve_delivery(args.delivery, args.language or "none")
         deploy = resolve_deploy(args.deploy, delivery)
-        iac = resolve_iac(args.iac)
     except ValueError as e:
         parser.error(str(e))
     # #714: the tier this run actually scaffolds — a preset may set it, with no
@@ -954,10 +802,6 @@ def _resolve_inputs(
         deploy_app=args.deploy_app,
         deploy_region=args.deploy_region,
         deploy_health_url=args.deploy_health_url,
-        iac=iac,
-        multi_model=args.multi_model,
-        governance=args.governance,
-        observability=args.observability,
         memory=_normalize_memory(args.memory) or preset_memory,
         lifecycle=effective_lifecycle,
         want_docs=not args.no_docs,
@@ -970,14 +814,11 @@ def _resolve_inputs(
 def _resolve_preset_memory(
     preset: dict[str, Any],
     parser: argparse.ArgumentParser,
-    args: argparse.Namespace | None = None,
 ) -> str:
     """Normalize + validate a preset's ``memory_stack`` (#466).
 
-    Normalizes the friendly ``obsidian`` alias and rejects a typo'd stack up
-    front — otherwise a bad preset memory_stack silently yields a ``memory=true``
-    config with no obsidian/graphify/rag gate set and zero memory files
-    (PI review 2026-07).
+    Rejects a typo'd stack up front — otherwise a bad preset memory_stack silently
+    yields a ``memory=true`` config with zero memory files (PI review 2026-07).
     """
     raw = preset.get("vars", {}).get("memory_stack", "auto")
     resolved = _normalize_memory(raw) or "auto"
@@ -986,32 +827,7 @@ def _resolve_preset_memory(
             f"preset {preset['name']!r} declares an invalid memory_stack "
             f"{raw!r}; valid: {', '.join(_MEMORY_STACKS)}"
         )
-    if args is not None:
-        _warn_unevaluated_memory_tier(args, resolved, parser)
     return resolved
-
-
-def _warn_unevaluated_memory_tier(
-    args: argparse.Namespace, preset_memory: str, parser: argparse.ArgumentParser
-) -> None:
-    """Warn when a run explicitly names a memory tier above 0 (I10, ADR-033).
-
-    No evaluation shows the vault, the Graphify graph or RAG improve agent recall,
-    so only implicit paths (the default, the wizard, Enter-through) are held to
-    tier 0. A preset or ``--memory`` that names a tier is an explicit choice: kept,
-    with one stderr line. ``--unevaluated-memory-tiers`` silences it and unlocks
-    the tiers in the wizard. ``parser`` is kept for the caller's signature.
-    """
-    if not (args.non_interactive or args.memory):
-        return
-    effective_memory = _normalize_memory(args.memory) or preset_memory
-    tier = memory_tier(effective_memory)
-    if args.unevaluated_memory_tiers or tier in ("", "0"):
-        return
-    sys.stderr.write(
-        f"warning: unevaluated memory tier {tier} ({effective_memory}): no evaluation shows "
-        "it improves agent recall (ADR-033); tier 0 (auto) is the default.\n"
-    )
 
 
 def _resolve_preset_lifecycle(preset: dict[str, Any], parser: argparse.ArgumentParser) -> str:
